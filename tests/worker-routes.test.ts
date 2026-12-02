@@ -188,6 +188,11 @@ describe("/favicon.*", () => {
 });
 
 describe("landing page", () => {
+  it.each(["/", "/?ref=agentbuffs.com"])("gives %s the public landing-page canonical", async (path) => {
+    const res = await get(path);
+    expect(await res.text()).toContain('<link rel="canonical" href="https://music-studio.linxule.com/">');
+  });
+
   it("serves HTML carrying the version, connect instructions and favicon link", async () => {
     const res = await get("/");
     expect(res.status).toBe(200);

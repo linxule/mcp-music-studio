@@ -1974,6 +1974,7 @@ Content-Signal: search=yes, ai-input=yes, ai-train=yes
 <html><head>
 <meta charset="utf-8">
 <title>MCP Music Studio</title>
+<link rel="canonical" href="https://music-studio.linxule.com/">
 <link rel="icon" type="image/png" href="/favicon.png">
 </head><body style="font-family:system-ui;max-width:520px;margin:40px auto;color:#333">
 <h1>MCP Music Studio v${VERSION}</h1>
