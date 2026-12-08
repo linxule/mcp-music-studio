@@ -1,16 +1,12 @@
-import { liveStudioSchemas, scoreStudioSchemas } from "../src/studio-schemas";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { App } from "@modelcontextprotocol/ext-apps";
-import { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
-import { InMemoryTransport } from "@modelcontextprotocol/client";
 import { z } from "zod";
 import {
   createWidgetToolRelay, findModelContext, registerWebMcpTool, toWebMcpValue,
   type WebMcpContext, type WebMcpTool, type WidgetTool, type WidgetToolBridge, type WidgetToolResult,
 } from "../src/webmcp-relay";
-import { registerStudioAppTools } from "../src/studio-app-tools";
-import { createStudioSession, type StudioSnapshot, type StudioState } from "../src/studio-session";
+import { type StudioState } from "../src/studio-session";
 import { RELAY_AFTER_PLAY_PRESS, shareRelayAnnotations, shareRelayExclude } from "../src/share-relay-policy";
+import { mountStudioApp } from "./helpers/studio-harness";
 
 /** document.modelContext as the spec and Chromium 153 behave: abort unregisters, a duplicate name rejects. */
 function fakeContext() {
@@ -367,22 +363,9 @@ describe("relaying the real studio app tools over App/AppBridge", () => {
   afterEach(async () => { for (const fn of cleanup.splice(0)) await fn(); });
 
   async function mounted() {
-    const snapshot: StudioSnapshot = { args: { code: 's("bd")', title: "First" }, playback: "stopped", status: "Ready", error: null };
-    const play = vi.fn(async () => { snapshot.playback = "playing"; });
-    const session = createStudioSession({
-      read: () => structuredClone(snapshot),
-      apply: async (args) => { snapshot.args = args; snapshot.playback = "stopped"; },
-      play,
-      stop: () => { snapshot.playback = "stopped"; },
-    }, { mode: "live", schemas: liveStudioSchemas });
-    const app = new App({ name: "Test widget", version: "1" }, { tools: { listChanged: true } }, { autoResize: false });
-    registerStudioAppTools(app, session);
-    const bridge = new AppBridge(null, { name: "Test host", version: "1" }, {});
-    const [hostTransport, appTransport] = InMemoryTransport.createLinkedPair();
-    await bridge.connect(hostTransport);
-    await app.connect(appTransport);
-    cleanup.push(async () => { session.dispose(); await app.close(); await bridge.close(); });
-    return { app, bridge, play, snapshot };
+    const w = await mountStudioApp({ mode: "live", args: { code: 's("bd")', title: "First" } });
+    cleanup.push(w.dispose);
+    return { app: w.app, bridge: w.host, play: w.play, snapshot: w.state };
   }
 
   it("lists the widget's tools minus the review pair, then plays by the widget's own rules", async () => {
@@ -438,20 +421,13 @@ describe("a score share page relays the sheet widget's studio tools", () => {
   ];
 
   it("lists the 7 score studio tools; the share policy offers them minus the review pair, play after a press", async () => {
-    const snapshot: StudioSnapshot = { args: { abcNotation: "X:1\nK:C\nCDEF|" }, playback: "stopped", status: "Click ▶ to play", error: null, playPressed: false };
-    const play = vi.fn(async () => { snapshot.playback = "playing"; });
-    const session = createStudioSession({
-      read: () => structuredClone(snapshot),
-      apply: async (args) => { snapshot.args = args; },
-      play,
-      stop: () => { snapshot.playback = "stopped"; },
-    }, { mode: "score", schemas: scoreStudioSchemas });
-    const app = new App({ name: "Sheet widget", version: "1" }, { tools: { listChanged: true } }, { autoResize: false });
-    registerStudioAppTools(app, session);
-    const bridge = new AppBridge(null, { name: "Share page", version: "1" }, {});
-    const [hostTransport, appTransport] = InMemoryTransport.createLinkedPair();
-    await bridge.connect(hostTransport);
-    await app.connect(appTransport);
+    const w = await mountStudioApp({
+      mode: "score",
+      args: { abcNotation: "X:1\nK:C\nCDEF|" },
+      status: "Click ▶ to play",
+    });
+    w.state.playPressed = false;
+    const { app, host: bridge, state: snapshot } = w;
     try {
       // Parity: what the widget lists is exactly the score studio set.
       expect((await bridge.listTools({})).tools.map((t) => t.name).sort()).toEqual(SCORE_TOOLS);
@@ -477,9 +453,8 @@ describe("a score share page relays the sheet widget's studio tools", () => {
       expect(played.playback).toBe("playing");
       relay.dispose();
     } finally {
-      session.dispose();
-      await app.close();
-      await bridge.close();
+      await w.dispose();
+      void app;
     }
   });
 });

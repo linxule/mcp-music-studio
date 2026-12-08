@@ -12,10 +12,16 @@
 // DeviceOrientationEvent.requestPermission() prompt, and a host frame whose
 // permission policy blocks sensors (claude.ai) — the fake-window unit tests in
 // tests/stage-runtime.test.ts cover both paths' logic.
-import { engine } from "./lib/engine.mjs";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  createReporter,
+  engine,
+  loadHarness,
+  openPage,
+  sleep,
+} from "./lib/verify-harness.mjs";
 
 // Chromium's default fake microphone is near-silent; feed it a 440 Hz tone.
 function toneWav(seconds = 2, rate = 48000) {
@@ -33,12 +39,7 @@ function toneWav(seconds = 2, rate = 48000) {
 const TONE = toneWav();
 
 const HARNESS = process.env.HARNESS ?? "http://localhost:5179/";
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const fail = (msg) => {
-  console.error(`✗ ${msg}`);
-  process.exitCode = 1;
-};
-const ok = (msg) => console.log(`✓ ${msg}`);
+const { ok, fail } = createReporter();
 
 const CODE = `setcps(0.5)
 const room = mic('room')
@@ -46,31 +47,25 @@ const lean = tilt('lean')
 s("hh*8").gain(room.fmap(v => 0.2 + v * 0.6)).pan(lean.x)`;
 
 async function open(browser, permissions) {
-  const context = await browser.newContext({ viewport: { width: 900, height: 900 } });
-  // Count real microphone requests in every frame (Kimi review: the
-  // "not before a tap" claim was only read off the strip).
-  await context.addInitScript(() => {
-    globalThis.__gum = 0;
-    const md = navigator.mediaDevices;
-    if (md?.getUserMedia) {
-      const real = md.getUserMedia.bind(md);
-      md.getUserMedia = (c) => {
-        globalThis.__gum++;
-        return real(c);
-      };
-    }
+  const { context, page } = await openPage(browser, {
+    viewport: { width: 900, height: 900 },
+    // Count real microphone requests in every frame (Kimi review: the
+    // "not before a tap" claim was only read off the strip).
+    initScripts: [() => {
+      globalThis.__gum = 0;
+      const md = navigator.mediaDevices;
+      if (md?.getUserMedia) {
+        const real = md.getUserMedia.bind(md);
+        md.getUserMedia = (c) => {
+          globalThis.__gum++;
+          return real(c);
+        };
+      }
+    }],
+    permissions,
+    permissionsOrigin: new URL(HARNESS).origin,
   });
-  if (permissions) await context.grantPermissions(permissions, { origin: new URL(HARNESS).origin });
-  const page = await context.newPage();
-  await page.goto(HARNESS);
-  await page.waitForFunction(() => document.getElementById("state")?.textContent?.startsWith("connected"), null, { timeout: 30000 });
-  await page.fill("#args", JSON.stringify({ code: CODE, autoplay: true }));
-  await page.click("#send");
-  let frame;
-  for (let i = 0; i < 100 && !frame; i++) {
-    await sleep(100);
-    frame = page.frames().find((f) => f.url().includes("/widgets/"));
-  }
+  const { widget: frame } = await loadHarness(page, HARNESS, { args: { code: CODE, autoplay: true } });
   await frame.waitForSelector(".ms-controls", { timeout: 20000 });
   return { context, page, frame };
 }

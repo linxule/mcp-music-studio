@@ -9,11 +9,22 @@ import { installStudioReviewPanel } from "./studio-review-panel";
  */
 import {
   App,
-  applyDocumentTheme,
   applyHostFonts,
-  applyHostStyleVariables,
   type McpUiHostContext,
 } from "@modelcontextprotocol/ext-apps";
+import {
+  applyHostThemeAndVars,
+  createModelContextSender,
+  downloadWidgetResource,
+  el,
+  enablePlaybackAudioSession,
+  errorMessage,
+  readBoolPref,
+  runBusyButton,
+  sendWidgetMessage,
+  type WidgetDisplayMode,
+  writeBoolPref,
+} from "./widget-host";
 import ABCJS from "abcjs";
 import type { NoteTimingEvent, CursorControl, SynthOptions } from "abcjs";
 import "abcjs/abcjs-audio.css";
@@ -190,16 +201,8 @@ const isStale = (generation: number): boolean =>
  * resets the transport.
  */
 function destroySynthControl(control: ABCJS.SynthObjectController): void {
-  try {
-    control.pause();
-  } catch {
-    // Never loaded — nothing to pause.
-  }
-  try {
-    (control as unknown as { destroy?: () => void }).destroy?.();
-  } catch {
-    // destroy() is best-effort; abcjs guards most of it but not all.
-  }
+  try { control.pause(); } catch { /* never loaded */ }
+  try { (control as unknown as { destroy?: () => void }).destroy?.(); } catch { /* best-effort */ }
 }
 
 /**
@@ -366,6 +369,10 @@ function followSwing(controller: unknown): void {
   });
 }
 
+function currentProgramOverride(): number | null {
+  return state.instrumentOverride ? (INSTRUMENTS[state.currentInstrument] ?? null) : null;
+}
+
 /**
  * The ABC abcjs actually renders and plays: `state.currentAbc` (never
  * rewritten) with the style preset and, after a pick from the Instrument
@@ -376,9 +383,7 @@ function followSwing(controller: unknown): void {
 function effectiveAbc(raw: string): string {
   return deriveEffectiveAbc(raw, {
     style: state.currentStyle,
-    programOverride: state.instrumentOverride
-      ? (INSTRUMENTS[state.currentInstrument] ?? null)
-      : null,
+    programOverride: currentProgramOverride(),
   });
 }
 
@@ -404,9 +409,7 @@ const editorMessageEl = document.getElementById("editor-message")!;
 // Audio Session
 // =============================================================================
 
-if ("audioSession" in navigator) {
-  (navigator.audioSession as { type: string }).type = "playback";
-}
+enablePlaybackAudioSession();
 
 // =============================================================================
 // Cursor Control (note highlighting during playback)
@@ -561,17 +564,37 @@ function followPlayback(ev: NoteTimingEvent): void {
   });
 }
 
-const instrumentSelect = document.createElement("select");
-instrumentSelect.id = "instrument-select";
-instrumentSelect.className = "control-select";
-
-for (const name of Object.keys(INSTRUMENTS)) {
-  const option = document.createElement("option");
-  option.value = name;
-  option.textContent = name;
-  if (name === state.currentInstrument) option.selected = true;
-  instrumentSelect.appendChild(option);
+function buildSelectControl(
+  container: HTMLElement,
+  id: string,
+  labelText: string,
+  items: Array<{ value: string; label: string; title?: string; selected?: boolean }>,
+) {
+  const select = el("select", { id, className: "control-select" });
+  for (const item of items) {
+    const opt = document.createElement("option");
+    opt.value = item.value;
+    opt.textContent = item.label;
+    if (item.title) opt.title = item.title;
+    if (item.selected) opt.selected = true;
+    select.appendChild(opt);
+  }
+  const label = el("label", { className: "control-label", text: labelText, attrs: { for: id } });
+  container.append(label, select);
+  return { select, label };
 }
+
+const instrumentControl = buildSelectControl(
+  instrumentSelectorEl,
+  "instrument-select",
+  "Instrument",
+  Object.keys(INSTRUMENTS).map((name) => ({
+    value: name,
+    label: name,
+    selected: name === state.currentInstrument,
+  })),
+);
+const instrumentSelect = instrumentControl.select;
 
 /** Stands in for a score program with no GM name (e.g. 128); never pickable. */
 const SCORE_PROGRAM_VALUE = "__score__";
@@ -828,20 +851,11 @@ async function applySettingsNow(keepPosition = false): Promise<void> {
 }
 
 // Build instrument selector
-const instrumentLabel = document.createElement("label");
-instrumentLabel.className = "control-label";
-instrumentLabel.htmlFor = "instrument-select";
-instrumentLabel.textContent = "Instrument";
-instrumentSelectorEl.appendChild(instrumentLabel);
-instrumentSelectorEl.appendChild(instrumentSelect);
+const instrumentLabel = instrumentControl.label;
 
 // =============================================================================
 // Style Selector
 // =============================================================================
-
-const styleSelect = document.createElement("select");
-styleSelect.id = "style-select";
-styleSelect.className = "control-select";
 
 // "No preset accompaniment", not "melody only": abcjs still synthesises bass
 // and chords from any chord symbols ("C", "Am7") in the ABC, because the
@@ -851,19 +865,18 @@ styleSelect.className = "control-select";
 // option and was rejected — the chord symbols are the composer's, the style
 // preset is the widget's, and this selector only chooses among the widget's.
 // Someone who wants a bare melody removes the chord symbols.
-const noneOption = document.createElement("option");
-noneOption.value = "";
-noneOption.textContent = "No preset accompaniment";
-noneOption.title =
-  "Turns off the style preset. Chord symbols in the ABC still play.";
-styleSelect.appendChild(noneOption);
-
-for (const name of Object.keys(STYLE_PRESETS)) {
-  const option = document.createElement("option");
-  option.value = name;
-  option.textContent = name.charAt(0).toUpperCase() + name.slice(1);
-  styleSelect.appendChild(option);
-}
+const styleControl = buildSelectControl(styleSelectorEl, "style-select", "Style", [
+  {
+    value: "",
+    label: "No preset accompaniment",
+    title: "Turns off the style preset. Chord symbols in the ABC still play.",
+  },
+  ...Object.keys(STYLE_PRESETS).map((name) => ({
+    value: name,
+    label: name.charAt(0).toUpperCase() + name.slice(1),
+  })),
+]);
+const styleSelect = styleControl.select;
 
 styleSelect.addEventListener("change", () => {
   state.currentStyle = styleSelect.value;
@@ -879,12 +892,8 @@ styleSelect.addEventListener("change", () => {
   void renderAbc(state.currentAbc, undefined, { autoplay, carry });
 });
 
-const styleLabel = document.createElement("label");
-styleLabel.className = "control-label";
-styleLabel.htmlFor = "style-select";
-styleLabel.textContent = "Style";
-styleSelectorEl.appendChild(styleLabel);
-styleSelectorEl.appendChild(styleSelect);
+const styleLabel = styleControl.label;
+void styleLabel;
 
 // =============================================================================
 // Sound Font Selector
@@ -901,17 +910,18 @@ styleSelectorEl.appendChild(styleSelect);
 // src/abcjs-sound-cache.ts and tests/soundfont-cache.test.ts: two banks, one
 // request). Emptying the cache first is what makes that comment true.
 
-const soundFontSelect = document.createElement("select");
-soundFontSelect.id = "soundfont-select";
-soundFontSelect.className = "control-select";
-
-for (const [name, font] of Object.entries(SOUNDFONTS)) {
-  const option = document.createElement("option");
-  option.value = name;
-  option.textContent = font.label;
-  if (name === state.currentSoundFont) option.selected = true;
-  soundFontSelect.appendChild(option);
-}
+const soundFontControl = buildSelectControl(
+  soundFontSelectorEl,
+  "soundfont-select",
+  "Sound",
+  Object.entries(SOUNDFONTS).map(([value, font]) => ({
+    value,
+    label: font.label,
+    selected: value === state.currentSoundFont,
+  })),
+);
+const soundFontSelect = soundFontControl.select;
+const soundFontLabel = soundFontControl.label;
 
 /**
  * Disable the Sound selector and say why.
@@ -965,16 +975,9 @@ soundFontSelect.addEventListener("change", () => {
       setStatus(withTransposeNote(playing ? "Playing..." : "Click ▶ to play"));
     })
     .catch((err) =>
-      setStatus(`Sound change failed: ${(err as Error).message}`, true),
+      setStatus(`Sound change failed: ${errorMessage(err)}`, true),
     );
 });
-
-const soundFontLabel = document.createElement("label");
-soundFontLabel.className = "control-label";
-soundFontLabel.htmlFor = "soundfont-select";
-soundFontLabel.textContent = "Sound";
-soundFontSelectorEl.appendChild(soundFontLabel);
-soundFontSelectorEl.appendChild(soundFontSelect);
 
 // =============================================================================
 // Room — a light reverb under the synth (src/room-reverb.ts)
@@ -984,15 +987,7 @@ soundFontSelectorEl.appendChild(soundFontSelect);
 // needs no re-prime and never interrupts playback. The choice is this viewer's
 // convenience, kept in localStorage when that works.
 
-function readRoomPref(): boolean {
-  try {
-    return localStorage.getItem(ROOM_PREF_KEY) !== "off";
-  } catch {
-    return true;
-  }
-}
-
-const liveRoom = new LiveRoom(readRoomPref());
+const liveRoom = new LiveRoom(readBoolPref(ROOM_PREF_KEY, true));
 
 const roomBtn = document.createElement("button");
 roomBtn.className = "toolbar-btn toolbar-btn-text room-btn";
@@ -1010,9 +1005,7 @@ roomBtn.addEventListener("click", () => {
   const on = !liveRoom.isEnabled;
   liveRoom.setEnabled(on, audioContext());
   syncRoomButton();
-  try {
-    localStorage.setItem(ROOM_PREF_KEY, on ? "on" : "off");
-  } catch { /* the preference just isn't remembered */ }
+  writeBoolPref(ROOM_PREF_KEY, on);
 });
 toolbarEl.appendChild(roomBtn);
 
@@ -1050,9 +1043,7 @@ function scoreOffsets(): AbcOffsetMap | null {
   if (state.currentAbc === null) return null;
   const map = abcOffsetMap(state.currentAbc, {
     style: state.currentStyle,
-    programOverride: state.instrumentOverride
-      ? (INSTRUMENTS[state.currentInstrument] ?? null)
-      : null,
+    programOverride: currentProgramOverride(),
   });
   return map && map.effective === engravedAbc ? map : null;
 }
@@ -1112,15 +1103,17 @@ const scoreTap = new TapTracker();
     const e = event as PointerEvent & TouchEvent;
     return e.touches?.[0] ?? e;
   };
-  const listen = (type: string, handler: (event: Event) => void) =>
-    sheetMusicEl.addEventListener(type, handler, { capture: true, passive: true });
-  listen("pointerdown", (e) => scoreTap.start(point(e).clientX, point(e).clientY));
-  listen("touchstart", (e) => {
-    if (!scoreTap.active) scoreTap.start(point(e).clientX, point(e).clientY);
-  });
-  listen("pointermove", (e) => scoreTap.move(point(e).clientX, point(e).clientY));
-  listen("touchmove", (e) => scoreTap.move(point(e).clientX, point(e).clientY));
-  listen("pointercancel", () => scoreTap.cancel());
+  const onStart = (e: Event) => scoreTap.start(point(e).clientX, point(e).clientY);
+  const onMove = (e: Event) => scoreTap.move(point(e).clientX, point(e).clientY);
+  for (const [type, fn] of [
+    ["pointerdown", onStart],
+    ["touchstart", (e) => { if (!scoreTap.active) onStart(e); }],
+    ["pointermove", onMove],
+    ["touchmove", onMove],
+    ["pointercancel", () => scoreTap.cancel()],
+  ] as Array<[string, (e: Event) => void]>) {
+    sheetMusicEl.addEventListener(type, fn, { capture: true, passive: true });
+  }
   // Shift-click extends OUR selection. Left to the browser, a Shift-press
   // outside the focused editor first extends the textarea's own selection to
   // its end (measured in Chromium), and the click then extended that.
@@ -1483,18 +1476,11 @@ sheetSectionEl.before(stageView.el);
 let stageTimeline: StageFeed | null = null;
 let stageDirty = true;
 
-function readStagePref(): boolean {
-  try {
-    return localStorage.getItem(STAGE_PREF_KEY) === "on";
-  } catch {
-    return false;
-  }
-}
-
-const stageBtn = document.createElement("button");
-stageBtn.className = "toolbar-btn toolbar-btn-text stage-toggle";
-stageBtn.textContent = "Stage";
-stageBtn.title = "Stage: watch the instruments play the score — press them to play along";
+const stageBtn = el("button", {
+  className: "toolbar-btn toolbar-btn-text stage-toggle",
+  text: "Stage",
+  title: "Stage: watch the instruments play the score — press them to play along",
+});
 
 function syncStageButton(): void {
   stageBtn.setAttribute("aria-pressed", String(stageView.visible));
@@ -1504,9 +1490,7 @@ function syncStageButton(): void {
 stageBtn.addEventListener("click", () => {
   const on = !stageView.visible;
   setStageVisible(on);
-  try {
-    localStorage.setItem(STAGE_PREF_KEY, on ? "on" : "off");
-  } catch { /* the preference just isn't remembered */ }
+  writeBoolPref(STAGE_PREF_KEY, on);
 });
 toolbarEl.appendChild(stageBtn);
 
@@ -1573,7 +1557,7 @@ function feedStageTimeline(controller: unknown): void {
 
 /** Sound one pressed note through the widget's synth settings and the Room. */
 
-setStageVisible(readStagePref());
+setStageVisible(readBoolPref(STAGE_PREF_KEY, false));
 
 // =============================================================================
 // ABC Source Editor
@@ -1611,14 +1595,17 @@ let lastEditReported = "";
 /** Whether the host accepts `ui/update-model-context` (set after connect). */
 let contextUpdateSupported = false;
 
-const editBtn = document.createElement("button");
-editBtn.className = "toolbar-btn toolbar-btn-text";
-editBtn.textContent = "Edit";
-editBtn.title = "Edit the ABC notation";
-editBtn.setAttribute("aria-label", "Edit the ABC notation");
-editBtn.setAttribute("aria-pressed", "false");
-editBtn.setAttribute("aria-expanded", "false");
-editBtn.setAttribute("aria-controls", "editor-pane");
+const editBtn = el("button", {
+  className: "toolbar-btn toolbar-btn-text",
+  text: "Edit",
+  title: "Edit the ABC notation",
+  attrs: {
+    "aria-label": "Edit the ABC notation",
+    "aria-pressed": "false",
+    "aria-expanded": "false",
+    "aria-controls": "editor-pane",
+  },
+});
 toolbarEl.appendChild(editBtn);
 
 /** Keep the textarea in step with externally supplied ABC (tool input). */
@@ -1689,29 +1676,21 @@ function withTransposeNote(text: string): string {
   return transposeNote ? `${text} · ${transposeNote}` : text;
 }
 
+const contextReporter = createModelContextSender(
+  () => appInstance,
+  () => contextUpdateSupported,
+);
+
 /** Tell the model the printed score was NOT transposed, only the playback. */
 function reportTransposeToModel(warning: string | null): void {
-  if (!warning || !contextUpdateSupported) return;
-  void app
-    .updateModelContext({
-      content: [{ type: "text", text: `Sheet-music widget: ${warning}` }],
-    })
-    .catch(() => {
-      /* context updates are best-effort */
-    });
+  if (warning) contextReporter.send(`Sheet-music widget: ${warning}`);
 }
 
 /** Tell the model the score on screen is no longer the one it wrote. */
 function reportEditToModel(abc: string, soundsLoaded = true): void {
-  if (!contextUpdateSupported || abc === lastEditReported) return;
+  if (abc === lastEditReported) return;
   lastEditReported = abc;
-  void app
-    .updateModelContext({
-      content: [{ type: "text", text: editContextText(abc, soundsLoaded) }],
-    })
-    .catch(() => {
-      /* context updates are best-effort */
-    });
+  contextReporter.send(editContextText(abc, soundsLoaded));
 }
 
 /**
@@ -1905,12 +1884,12 @@ editorEl.addEventListener("keydown", (event) => {
 
 let appInstance: App | null = null;
 
-const fullscreenBtn = document.createElement("button");
-fullscreenBtn.className = "toolbar-btn";
-fullscreenBtn.textContent = "⛶";
-fullscreenBtn.title = "Toggle fullscreen";
-fullscreenBtn.setAttribute("aria-label", "Toggle fullscreen");
-fullscreenBtn.setAttribute("aria-pressed", "false");
+const fullscreenBtn = el("button", {
+  className: "toolbar-btn",
+  text: "⛶",
+  title: "Toggle fullscreen",
+  attrs: { "aria-label": "Toggle fullscreen", "aria-pressed": "false" },
+});
 
 // The call used to be fire-and-forget, asking only ever for "fullscreen": a
 // host that declined (or doesn't implement the method — it answers -32601)
@@ -1924,7 +1903,7 @@ fullscreenBtn.addEventListener("click", () => {
 toolbarEl.appendChild(fullscreenBtn);
 
 /** The mode the host says we are in; drives the toggle and the button state. */
-let displayMode: "inline" | "fullscreen" | "pip" = "inline";
+let displayMode: WidgetDisplayMode = "inline";
 let availableDisplayModes: readonly string[] | null = null;
 
 /**
@@ -1977,11 +1956,12 @@ async function toggleDisplayMode(): Promise<void> {
 // Download Button
 // =============================================================================
 
-const downloadBtn = document.createElement("button");
-downloadBtn.className = "toolbar-btn";
-downloadBtn.textContent = "↓";
-downloadBtn.title = "Download audio (WAV)";
-downloadBtn.setAttribute("aria-label", "Download audio as WAV");
+const downloadBtn = el("button", {
+  className: "toolbar-btn",
+  text: "↓",
+  title: "Download audio (WAV)",
+  attrs: { "aria-label": "Download audio as WAV" },
+});
 downloadBtn.disabled = true;
 toolbarEl.appendChild(downloadBtn);
 
@@ -2020,7 +2000,7 @@ function renderTitle(): void {
   pieceTitleEl.hidden = title.length === 0;
 }
 
-downloadBtn.addEventListener("click", async () => {
+downloadBtn.addEventListener("click", () => {
   if (!state.synthControl) return;
   // getAudioBuffer() lives on the internal CreateSynth (midiBuffer), not on SynthController
   const midiBuffer = (state.synthControl as any).midiBuffer;
@@ -2029,31 +2009,21 @@ downloadBtn.addEventListener("click", async () => {
     setStatus("Play first to generate audio", true);
     return;
   }
-  downloadBtn.disabled = true;
-  downloadBtn.textContent = "...";
-  try {
-    // The file sounds like the playback: the room is rendered in, tail and all.
-    const rendered = liveRoom.isEnabled ? await renderWithRoom(audioBuffer) : audioBuffer;
-    const wavBase64 = audioBufferToWavBase64(rendered);
-    const title = downloadStem();
-    await app.downloadFile({
-      contents: [
-        {
-          type: "resource",
-          resource: {
-            uri: `file:///${title}.wav`,
-            mimeType: "audio/wav",
-            blob: wavBase64,
-          },
-        },
-      ],
-    });
-  } catch (err) {
-    setStatus(`Download failed: ${(err as Error).message}`, true);
-  } finally {
-    downloadBtn.disabled = false;
-    downloadBtn.textContent = "↓";
-  }
+  void runBusyButton(
+    downloadBtn,
+    "...",
+    async () => {
+      // The file sounds like the playback: the room is rendered in, tail and all.
+      const rendered = liveRoom.isEnabled ? await renderWithRoom(audioBuffer) : audioBuffer;
+      const wavBase64 = audioBufferToWavBase64(rendered);
+      await downloadWidgetResource(app, {
+        uri: `file:///${downloadStem()}.wav`,
+        mimeType: "audio/wav",
+        blob: wavBase64,
+      });
+    },
+    (err) => setStatus(`Download failed: ${errorMessage(err)}`, true),
+  );
 });
 
 // =============================================================================
@@ -2087,14 +2057,12 @@ downloadBtn.addEventListener("click", async () => {
 // instead, in the tooltip and again in the status line after each download, so
 // nobody discovers the difference by ear in another program.
 
-const midiBtn = document.createElement("button");
-midiBtn.className = "toolbar-btn toolbar-btn-text";
-midiBtn.textContent = "MIDI";
-midiBtn.title = "Score MIDI (no swing) — notes as written, without swing or the tempo slider";
-midiBtn.setAttribute(
-  "aria-label",
-  "Download score MIDI — no swing or tempo warp",
-);
+const midiBtn = el("button", {
+  className: "toolbar-btn toolbar-btn-text",
+  text: "MIDI",
+  title: "Score MIDI (no swing) — notes as written, without swing or the tempo slider",
+  attrs: { "aria-label": "Download score MIDI — no swing or tempo warp" },
+});
 midiBtn.disabled = true;
 toolbarEl.appendChild(midiBtn);
 
@@ -2115,79 +2083,54 @@ function midiExportOptions(): ABCJS.MidiFileOptions {
   } as ABCJS.MidiFileOptions;
 }
 
-midiBtn.addEventListener("click", async () => {
+midiBtn.addEventListener("click", () => {
   const tune = state.visualObj?.[0];
   if (!tune) {
     setStatus("Nothing to export yet", true);
     return;
   }
-  midiBtn.disabled = true;
-  midiBtn.textContent = "...";
-  try {
-    // midiOutputType "binary" returns a Uint8Array (abcjs get-midi-file.js).
-    const midi = ABCJS.synth.getMidiFile(tune, midiExportOptions()) as
-      | Uint8Array
-      | undefined;
-    if (!midi || midi.length === 0) {
-      throw new Error("MIDI generation produced no data");
-    }
-    const title = downloadStem();
-    await app.downloadFile({
-      contents: [
-        {
-          type: "resource",
-          resource: {
-            uri: `file:///${title}.mid`,
-            mimeType: "audio/midi",
-            blob: bytesToBase64(midi),
-          },
-        },
-      ],
-    });
-    setStatus("Score MIDI saved — notes as written, without swing or tempo warp.");
-  } catch (err) {
-    setStatus(`MIDI download failed: ${(err as Error).message}`, true);
-  } finally {
-    midiBtn.disabled = false;
-    midiBtn.textContent = "MIDI";
-  }
+  void runBusyButton(
+    midiBtn,
+    "...",
+    async () => {
+      // midiOutputType "binary" returns a Uint8Array (abcjs get-midi-file.js).
+      const midi = ABCJS.synth.getMidiFile(tune, midiExportOptions()) as Uint8Array | undefined;
+      if (!midi || midi.length === 0) throw new Error("MIDI generation produced no data");
+      await downloadWidgetResource(app, {
+        uri: `file:///${downloadStem()}.mid`,
+        mimeType: "audio/midi",
+        blob: bytesToBase64(midi),
+      });
+      setStatus("Score MIDI saved — notes as written, without swing or tempo warp.");
+    },
+    (err) => setStatus(`MIDI download failed: ${errorMessage(err)}`, true),
+  );
 });
 
 // =============================================================================
 // Send to Chat Button (roundtrip edited ABC back to the conversation)
 // =============================================================================
 
-const sendBtn = document.createElement("button");
-sendBtn.className = "toolbar-btn";
-sendBtn.textContent = "↗";
-sendBtn.title = "Send this ABC to chat";
-sendBtn.setAttribute("aria-label", "Send this ABC notation to the chat");
+const sendBtn = el("button", {
+  className: "toolbar-btn",
+  text: "↗",
+  title: "Send this ABC to chat",
+  attrs: { "aria-label": "Send this ABC notation to the chat" },
+});
 sendBtn.disabled = true;
 // Start hidden; revealed only after the host confirms ui/message support
 // (matches the Strudel widget, avoids a flash on unsupported hosts).
 sendBtn.hidden = true;
 toolbarEl.appendChild(sendBtn);
 
-sendBtn.addEventListener("click", async () => {
+sendBtn.addEventListener("click", () => {
   if (!state.currentAbc) return;
-  sendBtn.disabled = true;
-  sendBtn.textContent = "...";
-  try {
-    await app.sendMessage({
-      role: "user",
-      content: [
-        {
-          type: "text",
-          text: "Here's my ABC notation:\n```\n" + state.currentAbc + "\n```",
-        },
-      ],
-    });
-  } catch (err) {
-    setStatus(`Send failed: ${(err as Error).message}`, true);
-  } finally {
-    sendBtn.disabled = false;
-    sendBtn.textContent = "↗";
-  }
+  void runBusyButton(
+    sendBtn,
+    "...",
+    () => sendWidgetMessage(app, "Here's my ABC notation:\n```\n" + state.currentAbc + "\n```"),
+    (err) => setStatus(`Send failed: ${errorMessage(err)}`, true),
+  );
 });
 
 // =============================================================================
@@ -2205,17 +2148,14 @@ function setLoading(text: string): void {
   setStatus(text);
   if (!state.visualObj) {
     // Build via DOM API (not innerHTML) so this never becomes an injection sink.
-    const skeleton = document.createElement("div");
-    skeleton.className = "loading-skeleton";
-    skeleton.setAttribute("role", "status");
-    skeleton.setAttribute("aria-live", "polite");
-    const spinner = document.createElement("span");
-    spinner.className = "spinner";
-    spinner.setAttribute("aria-hidden", "true");
-    const label = document.createElement("span");
-    label.textContent = text;
-    skeleton.append(spinner, label);
-    sheetMusicEl.replaceChildren(skeleton);
+    sheetMusicEl.replaceChildren(
+      el(
+        "div",
+        { className: "loading-skeleton", attrs: { role: "status", "aria-live": "polite" } },
+        el("span", { className: "spinner", attrs: { "aria-hidden": "true" } }),
+        el("span", { text }),
+      ),
+    );
   }
 }
 
@@ -2556,26 +2496,32 @@ app.ontoolinput = (params) => {
   void applyScoreInput(args, { autoplay: args.autoplay !== false, permit }).catch(console.error);
 };
 
+function resetScoreControls(
+  prepared: ReturnType<typeof prepareToolInput>,
+  title: unknown,
+  instrumentOverride: boolean,
+): void {
+  state.currentInstrument = prepared.instrument;
+  instrumentSelect.value = prepared.instrument;
+  state.currentStyle = prepared.style;
+  styleSelect.value = prepared.style;
+  state.instrumentOverride = instrumentOverride;
+  const argTitle = typeof title === "string" ? title.trim() : "";
+  state.toolTitle = argTitle.length > 0 ? argTitle : null;
+}
+
 async function applyScoreInput(args: Record<string, unknown>, transport: RenderTransport, instrumentOverride = false, onCommit?: () => void) {
   cancelPartialRender();
   const preparedInput = prepareToolInput(args);
   // A new tool call replaces the previous one's transposition caveat, if any.
   transposeNote = null;
 
-  state.currentInstrument = preparedInput.instrument;
   // A new piece plays every voice, and loops nothing.
   resetJoin();
   voiceMutes.setVoiceCount(0);
   practiceLoop = null;
   // A new tool call hands the instrument back to the score (#25).
-  state.instrumentOverride = instrumentOverride;
-  instrumentSelect.value = preparedInput.instrument;
-
-  state.currentStyle = preparedInput.style;
-  styleSelect.value = preparedInput.style;
-
-  const argTitle = typeof args.title === "string" ? args.title.trim() : "";
-  state.toolTitle = argTitle.length > 0 ? argTitle : null;
+  resetScoreControls(preparedInput, args.title, instrumentOverride);
 
   if (preparedInput.abcNotation) {
     // Transpose the notation itself (score + key signature), not just the MIDI
@@ -2726,6 +2672,7 @@ app.onteardown = () => {
   cancelPartialRender();
   // A pending edit render must not fire into a discarded widget.
   cancelEditRender();
+  contextReporter.cancel();
   stopAudition();
   // Not just pause(): the timer and primed buffer have to go too, or a late
   // beat callback keeps running against a detached document.
@@ -2734,10 +2681,7 @@ app.onteardown = () => {
 };
 
 function handleHostContextChanged(ctx: McpUiHostContext) {
-  // Follow the host-driven theme (which may differ from the OS preference).
-  if (ctx.theme) {
-    applyDocumentTheme(ctx.theme);
-  }
+  applyHostThemeAndVars(ctx);
   // The host is the authority on the display mode — it can put us in or out of
   // fullscreen without our asking — so follow it rather than tracking our own.
   if (ctx.displayMode) {
@@ -2746,10 +2690,6 @@ function handleHostContextChanged(ctx: McpUiHostContext) {
   }
   if (ctx.availableDisplayModes) {
     availableDisplayModes = ctx.availableDisplayModes;
-  }
-  // Apply host-provided CSS variable tokens, if any.
-  if (ctx.styles?.variables) {
-    applyHostStyleVariables(ctx.styles.variables);
   }
   // The host's font faces, so `--font-sans` / `--font-mono` resolve.
   if (ctx.styles?.css?.fonts) {
@@ -2763,39 +2703,34 @@ function handleHostContextChanged(ctx: McpUiHostContext) {
 
 app.onhostcontextchanged = handleHostContextChanged;
 
+function disableUnsupported(btn: HTMLButtonElement, title: string, hide = false): void {
+  if (hide) btn.hidden = true;
+  btn.disabled = true;
+  btn.title = title;
+}
+
 function onMusicAppConnected() {
+  const caps = app.getHostCapabilities();
   // Gate the download button on host capability — Claude mobile lacks
   // downloadFile, so calling it returns -32601. Hide the button there.
-  downloadSupported = Boolean(app.getHostCapabilities()?.downloadFile);
+  downloadSupported = Boolean(caps?.downloadFile);
   if (!downloadSupported) {
-    downloadBtn.hidden = true;
-    downloadBtn.disabled = true;
-    downloadBtn.title = "Audio download isn't supported by this host";
+    disableUnsupported(downloadBtn, "Audio download isn't supported by this host", true);
     // Same capability gates the MIDI export.
-    midiBtn.hidden = true;
-    midiBtn.disabled = true;
-    midiBtn.title = "File download isn't supported by this host";
+    disableUnsupported(midiBtn, "File download isn't supported by this host", true);
   }
+
+  // Runtime feedback to the model when the user edits the score in the widget.
+  contextUpdateSupported = Boolean(caps?.updateModelContext);
 
   // Gate the Send-to-chat button on the host's message capability so it can't
   // throw -32601 on hosts that don't advertise ui/message. Reveal only when supported.
-  // Runtime feedback to the model when the user edits the score in the widget.
-  contextUpdateSupported = Boolean(
-    app.getHostCapabilities()?.updateModelContext,
-  );
-
-  messageSupported = Boolean(app.getHostCapabilities()?.message);
-  if (messageSupported) {
-    sendBtn.hidden = false;
-  } else {
-    sendBtn.disabled = true;
-    sendBtn.title = "Sending to chat isn't supported by this host";
-  }
+  messageSupported = Boolean(caps?.message);
+  if (messageSupported) sendBtn.hidden = false;
+  else disableUnsupported(sendBtn, "Sending to chat isn't supported by this host");
 
   const ctx = app.getHostContext();
-  if (ctx) {
-    handleHostContextChanged(ctx);
-  }
+  if (ctx) handleHostContextChanged(ctx);
 }
 
 // Source access uses the host link API inside sandboxed MCP widgets.
@@ -2843,11 +2778,8 @@ const studioSession = createStudioSession({
     if (args.abcNotation === "") {
       newGeneration(); cancelEditRender(); cancelPartialRender(); retireSynthControl();
       const prepared = prepareToolInput(args);
-      state.currentInstrument = prepared.instrument; instrumentSelect.value = prepared.instrument;
-      state.currentStyle = prepared.style; styleSelect.value = prepared.style;
-      state.instrumentOverride = settings?.instrumentOverride === true;
+      resetScoreControls(prepared, args.title, settings?.instrumentOverride === true);
       state.toolSynthOpts = prepared.synthOptions;
-      state.toolTitle = typeof args.title === "string" && args.title.trim() ? args.title.trim() : null;
       studioEmptyTransport = { warp: Number(settings?.warp ?? 100), loop: settings?.loop === true };
       syncEditor(""); state.currentAbc = ""; sheetMusicEl.replaceChildren(); renderTitle();
       setEditorMessage(null, "error");
@@ -2906,21 +2838,25 @@ void app.connect().then(onMusicAppConnected).catch(console.error);
 if (document.documentElement.dataset.studio) {
   // Local writing layout: feedback owns its own bounded region. Moving the
   // existing nodes preserves live validation, transport status, and ARIA updates.
-  const feedback = document.createElement("section");
-  feedback.className = "editor-feedback";
-  feedback.setAttribute("aria-label", "Notation and playback feedback");
-  const feedbackTitle = document.createElement("h2");
-  feedbackTitle.className = "feedback-title";
-  feedbackTitle.textContent = "Notation and playback";
-  const feedbackContent = document.createElement("div");
-  feedbackContent.className = "feedback-content";
+  const feedbackContent = el(
+    "div",
+    {
+      className: "feedback-content",
+      attrs: { role: "region", "aria-label": "Current editor feedback" },
+    },
+    statusEl,
+    editorMessageEl,
+  );
   feedbackContent.tabIndex = 0;
-  feedbackContent.setAttribute("role", "region");
-  feedbackContent.setAttribute("aria-label", "Current editor feedback");
-  feedbackContent.append(statusEl, editorMessageEl);
-  const hint = document.getElementById("editor-hint")!;
-  feedback.append(feedbackTitle, feedbackContent, hint);
-  editorPaneEl.after(feedback);
+  editorPaneEl.after(
+    el(
+      "section",
+      { className: "editor-feedback", attrs: { "aria-label": "Notation and playback feedback" } },
+      el("h2", { className: "feedback-title", text: "Notation and playback" }),
+      feedbackContent,
+      document.getElementById("editor-hint")!,
+    ),
+  );
   editorEl.setAttribute("wrap", "off");
   editorPaneEl.hidden = false;
   editBtn.setAttribute("aria-pressed", "true");

@@ -1,6 +1,6 @@
 /** @file Stage figures: necks (split from src/stage/figures.ts; see its header for conventions). */
 import { decal, part, type Box3, type Part, type Vec3 } from "../iso";
-import { FLOAT, type Figure, type FigureKind, fold } from "./common";
+import { FLOAT, cell, crVal, fold, mirrorX, type Figure, type FigureKind } from "./common";
 
 // -----------------------------------------------------------------------------
 // Strings: guitar, bass guitar, violin family
@@ -126,19 +126,13 @@ export function neckParts(n: NeckSpec): Part[] {
       const w = spacing;
       const r = Math.min(1.6, spacing * 0.42, (top - bottom) * 0.38);
       parts.push(
-        part("cell", [], {
-          key: `s${i}f${k}`,
-          cls: "cell",
-          pri: 6,
-          shadow: false,
-          decals: [
-            decal([xc, front + 0.2, zc], [1, 0, 0], [0, 0, -1],
-              `<rect class="hit" x="${-w / 2}" y="${-(top - zc)}" width="${w}" height="${top - bottom}"/>` +
-              (k === 0 ? `<circle class="dot open" r="${r}"/>` : `<circle class="dot" r="${r}"/>`) +
-              (n.finger ? `<text class="fing" y="${r * 0.42}" font-size="${r * 1.25}" text-anchor="middle">${n.finger(k)}</text>` : ""),
-              [-w / 2, -(top - zc), w / 2, zc - bottom]),
-          ],
-        }),
+        cell(`s${i}f${k}`, "cell", 6, [
+          decal([xc, front + 0.2, zc], [1, 0, 0], [0, 0, -1],
+            `<rect class="hit" x="${-w / 2}" y="${-(top - zc)}" width="${w}" height="${top - bottom}"/>` +
+            `<circle class="dot${k === 0 ? " open" : ""}" r="${r}"/>` +
+            (n.finger ? `<text class="fing" y="${r * 0.42}" font-size="${r * 1.25}" text-anchor="middle">${n.finger(k)}</text>` : ""),
+            [-w / 2, -(top - zc), w / 2, zc - bottom]),
+        ]),
       );
     }
   }
@@ -182,14 +176,8 @@ export function bodyOutline(ctrl: readonly (readonly [number, number])[], z0: nu
     // Catmull-Rom through the control points: smooth across them. (Cosine easing between
     // pairs flattened the edge at every control point, and a cello's sides rippled.)
     const [zp, wp] = ctrl[Math.max(0, i - 1)], [zn, wn] = ctrl[Math.min(ctrl.length - 1, i + 2)];
-    for (let s = 0; s < 8; s++) {
-      const t = s / 8, t2 = t * t, t3 = t2 * t;
-      const cr = (p0: number, p1: number, p2: number, p3: number) =>
-        0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (3 * p1 - p0 - 3 * p2 + p3) * t3);
-      right.push([Math.max(0, cr(wp, wa, wb, wn)), z0 + cr(zp, za, zb, zn)]);
-    }
+    for (let s = 0; s < 8; s++) right.push([Math.max(0, crVal(wp, wa, wb, wn, s / 8)), z0 + crVal(zp, za, zb, zn, s / 8)]);
   }
   right.push([ctrl[ctrl.length - 1][1], z0 + ctrl[ctrl.length - 1][0]]);
-  const left = right.slice(1, -1).reverse().map(([x, z]) => [-x, z] as [number, number]);
-  return right.concat(left);
+  return mirrorX(right) as [number, number][];
 }

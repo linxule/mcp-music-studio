@@ -9,43 +9,24 @@
 //   bun run build
 //   (cd worker && bunx wrangler dev --port 8798)
 //   bun scripts/verify-share-player.mjs
-import { engine } from "./lib/engine.mjs";
+import {
+  LEVEL_TAP,
+  createReporter,
+  engine,
+  openPage,
+  sessionApi,
+  sleep,
+} from "./lib/verify-harness.mjs";
 
 const ORIGIN = process.env.ORIGIN ?? "http://127.0.0.1:8798";
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const fail = (msg) => {
-  console.error(`✗ ${msg}`);
-  process.exitCode = 1;
-};
-const ok = (msg) => console.log(`✓ ${msg}`);
-
-const LEVEL_TAP = `(() => {
-  if (!globalThis.BaseAudioContext) return;
-  const desc = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'destination');
-  const taps = new WeakMap();
-  globalThis.__peak = 0;
-  Object.defineProperty(BaseAudioContext.prototype, 'destination', { configurable: true, get() {
-    if (this instanceof OfflineAudioContext) return desc.get.call(this);
-    let t = taps.get(this);
-    if (!t) {
-      const real = desc.get.call(this), g = this.createGain(), a = this.createAnalyser();
-      a.fftSize = 512; g.connect(real); g.connect(a);
-      Object.defineProperty(g, 'maxChannelCount', { value: real.maxChannelCount || 2 });
-      const buf = new Float32Array(512);
-      setInterval(() => { a.getFloatTimeDomainData(buf); let p = 0; for (const v of buf) p = Math.max(p, Math.abs(v)); globalThis.__peak = Math.max(globalThis.__peak, p); }, 10);
-      t = g; taps.set(this, t);
-    }
-    return t;
-  } });
-})();`;
+const { ok, fail } = createReporter();
+const api = sessionApi(ORIGIN);
 
 const b64 = (s) => Buffer.from(s, "utf8").toString("base64url");
 const CODE = `const vol = fader('vol', { init: 0.9 })\ns("bd*4, hh*8").gain(vol).pianoroll()`;
 
 const browser = await engine.launch({ headless: true, args: ["--autoplay-policy=no-user-gesture-required"] });
-const context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
-await context.addInitScript(LEVEL_TAP);
-const page = await context.newPage();
+const { context, page } = await openPage(browser, { viewport: { width: 1000, height: 800 }, initScripts: [LEVEL_TAP] });
 const errors = [];
 page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 page.on("pageerror", (e) => errors.push(String(e)));
@@ -85,10 +66,8 @@ const strip = await frame.evaluate(() => document.querySelectorAll(".ms-controls
 strip === 1 ? ok("the controls strip renders on the share page") : fail(`controls strip: ${strip}`);
 
 // ---- /s/<id>: a live session's second screen ----
-const post = async (path, body) =>
-  (await fetch(`${ORIGIN}${path}`, { method: "POST", headers: { "content-type": "text/plain" }, body: body && JSON.stringify(body) })).json();
-const { id } = await post("/session/new");
-await post(`/session/${id}/update`, { code: 's("cp*2").gain(0.8)', quantize: 1 });
+const id = await api.create();
+await api.update(id, { code: 's("cp*2").gain(0.8)', quantize: 1 });
 const sPage = await context.newPage();
 const sRes = await sPage.goto(`${ORIGIN}/s/${id}`);
 sRes.status() === 200 ? ok(`/s/${id} answers 200`) : fail(`/s answered ${sRes.status()}`);
@@ -101,7 +80,7 @@ await sFrame
 const sCode = await sFrame.evaluate(() => document.querySelector("strudel-editor")?.editor?.code ?? "");
 sCode.includes('s("cp*2")') ? ok("it loaded the session's current pattern") : fail(`session code: ${sCode}`);
 await sleep(1500);
-const state = (await (await fetch(`${ORIGIN}/session/${id}/state?peek=1`)).json()).text;
+const state = await api.state(id, "?peek=1");
 /player on Music Studio share page/.test(state) ? ok("get-session sees the share page as a player") : fail(`state:\n${state}`);
 (await (await fetch(`${ORIGIN}/s/aaaaaaaaaaaaaaaa`)).status) === 404 ? ok("an unknown session 404s") : fail("unknown session did not 404");
 

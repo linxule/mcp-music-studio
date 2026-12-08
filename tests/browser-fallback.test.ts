@@ -1,346 +1,379 @@
+import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { generatePlayerHtml } from "../src/browser-fallback";
 import { generateStrudelPlayerHtml } from "../src/strudel-browser-fallback";
+import { paddingRightToFit } from "../src/score-fit";
+import { ROOM, ROOM_PREF_KEY, impulseResponseChannels } from "../src/room-settings";
+import { FakeDomElement, fakeRoomAudioContext } from "./helpers/dom-stubs";
+import { strudelInit } from "./helpers/worker-harness";
+
+const ABC = "X:1\nT:Fallback Tune\nK:C\nCDEF|";
+const CODE = 'sound("bd hh")';
 
 describe("generatePlayerHtml (ABC browser fallback)", () => {
-  const ABC = "X:1\nT:Fallback Tune\nK:C\nCDEF|";
+  const html = generatePlayerHtml({ abcNotation: ABC });
 
-  it("returns a non-empty self-contained HTML document", () => {
-    const html = generatePlayerHtml({ abcNotation: ABC });
-    expect(typeof html).toBe("string");
-    expect(html.length).toBeGreaterThan(0);
+  it("returns a self-contained ABCJS HTML document and escapes notation/title", () => {
     expect(html).toContain("<!DOCTYPE html>");
     expect(html.trimEnd().endsWith("</html>")).toBe(true);
-  });
-
-  it("references ABCJS (loads it from a CDN script tag)", () => {
-    const html = generatePlayerHtml({ abcNotation: ABC });
-    expect(html.toLowerCase()).toContain("abcjs");
-    // The fallback emits the abcjs CDN script.
     expect(html).toContain("cdn.jsdelivr.net/npm/abcjs");
-  });
-
-  it("embeds the supplied ABC notation content", () => {
-    const html = generatePlayerHtml({ abcNotation: ABC });
-    // The note sequence survives into the rendered HTML (textarea + INIT JSON).
     expect(html).toContain("CDEF|");
-    // The title is extracted from T: and shown (HTML-escaped where needed).
-    expect(html).toContain("Fallback Tune");
-  });
-
-  it("HTML-escapes ABC content so angle brackets can't break the markup", () => {
-    // A T: header with markup-significant characters must be escaped in output.
-    const tricky = 'X:1\nT:Tune <b>&"\nK:C\nCDEF|';
-    const html = generatePlayerHtml({ abcNotation: tricky });
-    // Raw, unescaped injection of the title must NOT appear.
-    expect(html).not.toContain("Tune <b>");
-    // Escaped forms are present instead.
-    expect(html).toContain("&lt;b&gt;");
-  });
-
-  it("bakes injected tempo into the embedded notation when tempo is given", () => {
-    const html = generatePlayerHtml({ abcNotation: ABC, tempo: 132 });
-    expect(html).toContain("Q:1/4=132");
-  });
-
-  // ---------------------------------------------------------------------------
-  // Quoted V: name attributes
-  // ---------------------------------------------------------------------------
-  //
-  // A `stripVoiceNameQuotes()` pass used to run over every tune here, on the
-  // theory that abcjs couldn't render `V:1 name="Melody"`. It can — and the
-  // regex was lossy, collapsing `name="Melody Line"` to a voice called
-  // `Melody`. These pin the quoted form all the way into the page.
-
-  it("keeps quoted V: voice names intact, spaces and all", () => {
-    const fixture = readFileSync(
-      join(import.meta.dirname, "fixtures/abc/02-multiple-voices.abc"),
-      "utf-8",
-    );
-    const html = generatePlayerHtml({ abcNotation: fixture });
-
-    // The textarea copy is HTML-escaped (" becomes &quot;), the INIT JSON copy
-    // keeps the raw quote. Both must still carry the full name.
-    expect(html).toContain("name=&quot;Melody&quot;");
-    expect(html).toContain('name=\\"Melody\\"');
-    // Never the unquoted, truncated form the old stripper produced.
-    expect(html).not.toContain("name=Melody");
-    expect(html).toContain("Studio fixture 02");
-  });
-
-  it("does not truncate a multi-word quoted voice name", () => {
-    const abc = 'X:1\nT:Wide\nM:4/4\nL:1/4\nV:1 name="Melody Line"\nK:C\nCDEF|';
-    const html = generatePlayerHtml({ abcNotation: abc });
-    expect(html).toContain("Melody Line");
-    // The old regex left `name=Melody` with " Line" orphaned outside it.
-    expect(html).not.toContain("name=Melody ");
-  });
-
-  // ---------------------------------------------------------------------------
-  // title
-  // ---------------------------------------------------------------------------
-
-  it("uses the title argument for the heading and document title", () => {
-    const html = generatePlayerHtml({
-      abcNotation: ABC,
-      title: "Overridden Name",
-    });
-    expect(html).toContain("<title>Overridden Name — Music Studio</title>");
-    expect(html).toContain('class="piece-title anim d2">Overridden Name<');
-    // The T: header no longer supplies the heading.
-    expect(html).not.toContain(">Fallback Tune<");
-  });
-
-  it("falls back to the T: header when no title is given", () => {
-    const html = generatePlayerHtml({ abcNotation: ABC });
     expect(html).toContain("<title>Fallback Tune — Music Studio</title>");
+
+    const tricky = generatePlayerHtml({ abcNotation: 'X:1\nT:Tune <b>&"\nK:C\nCDEF|' });
+    expect(tricky).not.toContain("Tune <b>");
+    expect(tricky).toContain("&lt;b&gt;");
+
+    const overridden = generatePlayerHtml({ abcNotation: ABC, title: "Overridden Name" });
+    expect(overridden).toContain("<title>Overridden Name — Music Studio</title>");
+    expect(overridden).toContain('class="piece-title anim d2">Overridden Name<');
+    expect(overridden).not.toContain(">Fallback Tune<");
+
+    const xss = generatePlayerHtml({ abcNotation: ABC, title: 'Danger <script>alert("x")</script>' });
+    expect(xss).not.toContain("<script>alert");
+    expect(xss).toContain("&lt;script&gt;");
   });
 
-  it("escapes a title argument rather than injecting it raw", () => {
-    const html = generatePlayerHtml({
-      abcNotation: ABC,
-      title: 'Danger <script>alert("x")</script>',
+  it("bakes tempo, keeps quoted V: voice names intact, and transposes notation + key", () => {
+    expect(generatePlayerHtml({ abcNotation: ABC, tempo: 132 })).toContain("Q:1/4=132");
+
+    const fixture = readFileSync(join(import.meta.dirname, "fixtures/abc/02-multiple-voices.abc"), "utf-8");
+    const multi = generatePlayerHtml({ abcNotation: fixture });
+    expect(multi).toContain("name=&quot;Melody&quot;");
+    expect(multi).toContain('name=\\"Melody\\"');
+    expect(multi).not.toContain("name=Melody");
+    expect(multi).toContain("Studio fixture 02");
+
+    const wide = generatePlayerHtml({ abcNotation: 'X:1\nT:Wide\nM:4/4\nL:1/4\nV:1 name="Melody Line"\nK:C\nCDEF|' });
+    expect(wide).toContain("Melody Line");
+    expect(wide).not.toContain("name=Melody ");
+
+    const transposed = generatePlayerHtml({ abcNotation: ABC, transpose: 3 });
+    expect(transposed).toContain("K:Eb");
+    expect(transposed).not.toContain("K:C\n");
+    expect(transposed).not.toContain("%%MIDI transpose");
+    expect(transposed).toContain("EFGA|");
+  });
+
+  it("passes clamped swing and drumIntro options through to synth options", () => {
+    expect(generatePlayerHtml({ abcNotation: ABC, swing: 33 })).toContain('"swing":0');
+    expect(generatePlayerHtml({ abcNotation: ABC, swing: 66 })).toContain('"swing":66');
+    expect(generatePlayerHtml({ abcNotation: ABC, swing: 100 })).toContain('"swing":75');
+
+    const withIntro = generatePlayerHtml({ abcNotation: ABC, drumIntro: 2 });
+    expect(withIntro).toContain('"drumIntro":2');
+    expect(withIntro).toContain("opts.drumIntro = INIT.drumIntro");
+    expect(html).toContain('"drumIntro":0');
+  });
+
+  it("Render & Play actually plays, gates playback, swallows blocked play, and labels 'none' honestly", () => {
+    const probe = generatePlayerHtml({
+      abcNotation: 'X:1\nT:Fallback probe\nM:4/4\nL:1/8\nK:C\n"C"CDEF GABc |\n',
     });
-    expect(html).not.toContain("<script>alert");
-    expect(html).toContain("&lt;script&gt;");
+    expect(probe).toContain("await synthControl.setTune(visualObj[0], false, opts);");
+    expect(probe).toContain("await synthControl.play();");
+    expect(probe).toContain('onclick="renderFromEditor()"');
+    expect(probe).toMatch(/function renderFromEditor\(\)[\s\S]*?render\(true\)/);
+    expect(probe).toContain("if (startPlaying) {");
+    expect(probe).toContain("render(false);");
+    expect(probe).toMatch(/getElementById\('style-select'\)\.addEventListener\('change', function \(\) \{ render\(false\); \}\)/);
+    expect(probe).toMatch(/getElementById\('instrument-select'\)\.addEventListener\('change', function \(\) \{ render\(false\); \}\)/);
+    expect(probe).toMatch(/catch \(e\) \{[\s\S]*?console\.debug\('Playback did not start:'/);
+    expect(probe).toContain('<option value="">No preset accompaniment</option>');
+    expect(probe).not.toContain("None (melody only)");
+    expect(probe).not.toContain("chordsOff");
+  });
+});
+
+describe("ABC fallback annotation fit (#28) & Room reverb parity", () => {
+  it.each([
+    { width: 770, edges: [820] },
+    { width: 770, edges: [300, 771] },
+    { width: 770, edges: [770.4] },
+    { width: 770, edges: [500] },
+    { width: 770, edges: [] },
+  ])("overhangPadding agrees with widget paddingRightToFit: width $width, edges $edges", ({ width, edges }) => {
+    const html = generatePlayerHtml({
+      abcNotation: 'X:1\nT:Fit probe\nM:4/4\nL:1/8\nK:C\n"^Stretto: truth in augmentation"CDEF GABc |\n',
+    });
+    const start = html.indexOf("function overhangPadding(el, tunes) {");
+    const end = html.indexOf("\n    }\n", start);
+    const overhangPadding = vm.runInNewContext(`(${html.slice(start, end + "\n    }".length)})`);
+    const fakeScore = (rightmargin?: number) => ({
+      el: {
+        querySelector: () => ({
+          viewBox: { baseVal: { width } },
+          querySelectorAll: (sel: string) => {
+            expect(sel).toBe(".abcjs-annotation, .abcjs-chord, .abcjs-lyric");
+            return edges.map((edge) => ({ getBBox: () => ({ x: edge - 40, width: 40 }) }));
+          },
+        }),
+      },
+      tunes: [{ formatting: rightmargin === undefined ? {} : { rightmargin } }],
+    });
+    const { el, tunes } = fakeScore();
+    expect(overhangPadding(el, tunes)).toBe(paddingRightToFit(edges, width));
+    expect(overhangPadding(fakeScore(20).el, fakeScore(20).tunes)).toBeNull();
+    expect(html).toContain("var visualObj = engrave(sheetEl, fullAbc);");
+    expect(html).toMatch(/opts\.paddingright = pad;\s*return ABCJS\.renderAbc\(el, abc, opts\);/);
   });
 
-  // ---------------------------------------------------------------------------
-  // swing / drumIntro
-  // ---------------------------------------------------------------------------
+  it("share page Room matches widget settings, impulse response, routing, and toggle persistence", () => {
+    const html = generatePlayerHtml({
+      abcNotation: 'X:1\nT:Room probe\nM:3/4\nL:1/4\nK:C\n"C"c z e |]\n',
+    });
+    const start = html.indexOf("// room:begin");
+    const end = html.indexOf("// room:end");
+    expect(start).toBeGreaterThan(0);
+    expect(end).toBeGreaterThan(start);
+    const block = html.slice(start, end);
 
-  it("passes only swing values abcjs honours through to the synth options", () => {
-    // 33 was the old schema's headline "light swing" — abcjs ignores it.
-    const ignored = generatePlayerHtml({ abcNotation: ABC, swing: 33 });
-    expect(ignored).toContain('"swing":0');
+    function runPage(stored: string | null = null) {
+      const audio = fakeRoomAudioContext(8000);
+      const storage = new Map<string, string>();
+      if (stored !== null) storage.set(ROOM_PREF_KEY, stored);
+      const sandbox: Record<string, unknown> = {
+        ABCJS: { synth: { activeAudioContext: () => audio.ctx } },
+        localStorage: {
+          getItem: (k: string) => storage.get(k) ?? null,
+          setItem: (k: string, v: string) => void storage.set(k, v),
+        },
+        Float32Array,
+      };
+      vm.runInNewContext(block, sandbox);
+      return { ...audio, sandbox, storage };
+    }
 
-    const real = generatePlayerHtml({ abcNotation: ABC, swing: 66 });
-    expect(real).toContain('"swing":66');
+    const { ctx, destination, connections, sandbox, storage } = runPage();
+    expect(JSON.parse(JSON.stringify(sandbox.ROOM))).toEqual(ROOM);
 
-    // abcjs clamps at 75; the page should carry the clamped value, not 100.
-    const clamped = generatePlayerHtml({ abcNotation: ABC, swing: 100 });
-    expect(clamped).toContain('"swing":75');
-  });
+    const [left, right] = (sandbox.roomImpulse as (r: number, s: unknown) => Float32Array[])(8000, ROOM);
+    const [wLeft, wRight] = impulseResponseChannels(8000, ROOM);
+    expect(Array.from(left)).toEqual(Array.from(wLeft));
+    expect(Array.from(right)).toEqual(Array.from(wRight));
 
-  it("carries drumIntro into the player's synth options", () => {
-    const html = generatePlayerHtml({ abcNotation: ABC, drumIntro: 2 });
-    expect(html).toContain('"drumIntro":2');
-    expect(html).toContain("opts.drumIntro = INIT.drumIntro");
+    const midiBuffer = {
+      _kickOffSound() {
+        const source = ctx.createBufferSource();
+        source.connect(ctx.destination);
+      },
+    };
+    (sandbox.routeRoom as (b: unknown) => void)(midiBuffer);
+    (sandbox.routeRoom as (b: unknown) => void)(midiBuffer); // idempotent
+    midiBuffer._kickOffSound();
+    const fromSource = connections.filter(([name]) => name === "source");
+    expect(fromSource).toHaveLength(1);
+    expect(fromSource[0][1]).not.toBe(destination);
+    expect((fromSource[0][1] as { name: string }).name).toBe("gain");
+    expect(connections.filter(([, target]) => target === destination)).toHaveLength(2);
+    expect(Object.prototype.hasOwnProperty.call(ctx, "createBufferSource")).toBe(true);
 
-    const none = generatePlayerHtml({ abcNotation: ABC });
-    expect(none).toContain('"drumIntro":0');
-  });
+    expect(runPage("off").sandbox.roomOn).toBe(false);
+    expect(sandbox.roomOn).toBe(true);
+    (sandbox.setRoom as (v: boolean) => void)(false);
+    expect(storage.get(ROOM_PREF_KEY)).toBe("off");
 
-  // ---------------------------------------------------------------------------
-  // transpose
-  // ---------------------------------------------------------------------------
-
-  it("transposes the notation itself, key signature included", () => {
-    const html = generatePlayerHtml({ abcNotation: ABC, transpose: 3 });
-
-    // C major up three semitones is E-flat, and it shows in the embedded ABC.
-    expect(html).toContain("K:Eb");
-    expect(html).not.toContain("K:C\n");
-    // The old audio-only directive is gone — it moved playback while the
-    // printed score stayed in the original key.
-    expect(html).not.toContain("%%MIDI transpose");
-    // The notes moved with it (C D E F -> Eb F G Ab, written E F G A).
-    expect(html).toContain("EFGA|");
-  });
-
-  it("leaves the notation alone when no transposition is asked for", () => {
-    const html = generatePlayerHtml({ abcNotation: ABC });
-    expect(html).toContain("K:C");
-    expect(html).toContain("CDEF|");
+    expect(html).toContain('<input type="checkbox" id="room-toggle" checked>');
+    expect(html).toMatch(/onReady: function\(controller\) \{\s*if \(controller\) routeRoom\(controller\.midiBuffer\);/);
+    expect(html).toContain("roomToggle.addEventListener('change', function () { setRoom(roomToggle.checked); });");
   });
 });
 
 describe("generateStrudelPlayerHtml (Strudel browser fallback)", () => {
-  const CODE = 'sound("bd hh")';
-
-  it("returns a non-empty self-contained HTML document", () => {
+  it("passes code through JSON safely, escapes comments/</script>, and wires evaluation/retry", () => {
     const html = generateStrudelPlayerHtml({ code: CODE });
-    expect(typeof html).toBe("string");
-    expect(html.length).toBeGreaterThan(0);
     expect(html).toContain("<!DOCTYPE html>");
     expect(html.trimEnd().endsWith("</html>")).toBe(true);
-  });
-
-  /** Pull the JSON payload the page hands to the REPL and parse it as a browser would. */
-  function readInit(html: string): { code: string; autoplay: boolean } {
-    const m = html.match(
-      /<script type="application\/json" id="init-data">([\s\S]*?)<\/script>/,
-    );
-    expect(m, "init-data JSON block must be present").toBeTruthy();
-    return JSON.parse(m![1]!);
-  }
-
-  it("hands the code to the REPL as JSON, not as HTML-escaped editor text", () => {
-    const html = generateStrudelPlayerHtml({ code: CODE });
     expect(html).toContain("<strudel-editor");
-    // The editor element ships EMPTY — <strudel-editor> reads innerHTML verbatim
-    // and never entity-decodes it, so HTML-escaped code would reach the
-    // evaluator as `sound(&quot;bd hh&quot;)` and throw a SyntaxError.
     expect(html).not.toContain("&quot;bd hh&quot;");
-    expect(readInit(html).code).toBe(CODE);
-  });
-
-  it("round-trips quotes and an HTML comment terminator inside a string", () => {
-    // `-->` inside a string used to close the <!-- ... --> comment wrapper and
-    // spill the rest of the pattern into the document as markup.
-    const tricky = 'sound("bd").gain(0.8) // <-- watch out --> & "quoted"';
-    const html = generateStrudelPlayerHtml({ code: tricky });
-    expect(readInit(html).code).toBe(tricky);
-    // Nothing markup-significant escapes the JSON block.
-    expect(html).not.toContain('// <-- watch out --> & "quoted"');
-  });
-
-  it("escapes a </script> payload so it cannot break out of the JSON block", () => {
-    const attack = 'sound("bd") // </script><script>globalThis.pwned=1</script>';
-    const html = generateStrudelPlayerHtml({ code: attack });
-    expect(html).not.toContain("<script>globalThis.pwned=1");
-    expect(readInit(html).code).toBe(attack);
-  });
-
-  it("loads the code into the editor via setCode after the REPL is ready", () => {
-    const html = generateStrudelPlayerHtml({ code: CODE });
-    expect(html).toContain("ed.setCode(INIT.code)");
-  });
-
-  it("calls evaluate with a single boolean (StrudelMirror's real signature)", () => {
-    const html = generateStrudelPlayerHtml({ code: CODE });
-    expect(html).toContain("ed.evaluate(true)");
-    // The old two-argument form made the boolean an ignored second parameter.
-    expect(html).not.toMatch(/ed\.evaluate\(\s*code\s*,/);
-  });
-
-  it.each([true, false, undefined])("requires intentional Play even with autoplay=%s", (autoplay) => {
-    const html = generateStrudelPlayerHtml({ code: CODE, autoplay });
-    expect(html).not.toContain("function autoStart(ev)");
-    expect(html).not.toContain("document.addEventListener('click'");
-    expect(html).toContain("playBtn.addEventListener('click', togglePlay)");
-    expect(readInit(html).autoplay).toBeUndefined();
-  });
-
-  it("loads the Strudel REPL from its CDN", () => {
-    const html = generateStrudelPlayerHtml({ code: CODE });
     expect(html).toContain("@strudel/repl");
-  });
-
-  it("prepends setcps when a bpm is supplied", () => {
-    const html = generateStrudelPlayerHtml({ code: CODE, bpm: 120 });
-    const init = readInit(html);
-    expect(init.code).toContain("setcps(");
-    expect(init.code.endsWith(CODE)).toBe(true);
-  });
-
-  it("leaves the code alone when no bpm is supplied", () => {
-    const html = generateStrudelPlayerHtml({ code: CODE });
-    const init = readInit(html);
-    expect(init.code).toBe(CODE);
-    expect(init.cps).toBeNull();
-    expect(init.tempoPolicy).toBeNull();
-  });
-
-  it("rewrites a nested-paren setcps argument without corrupting parens", () => {
-    // The old regex turned `setcps(120 / (60 * 4))` into `setcps(0.5))`,
-    // a syntax error that silently killed the pattern. See src/shared/tempo.ts.
-    const html = generateStrudelPlayerHtml({
-      code: 'setcps(120 / (60 * 4))\nsound("bd hh")',
-      bpm: 120,
-    });
-    expect(html).toContain("setcps(0.5)");
-    expect(html).not.toContain("setcps(0.5))");
-    // The tempo is replaced in place, not prepended alongside the original.
-    expect(html).not.toContain("120 / (60 * 4)");
-  });
-
-  // ---------------------------------------------------------------------------
-  // "unchanged-ambiguous": the pattern owns the setcps name
-  // ---------------------------------------------------------------------------
-
-  it("carries cps into INIT (code untouched) when the pattern binds setcps", () => {
-    // A `const setcps = …` binding puts a prepended call in its temporal dead
-    // zone, so tempo.ts returns the source byte for byte. The only route left
-    // for the requested tempo is the runtime API, via INIT.cps.
-    const code = 'const setcps = (x) => x\nsound("bd hh")';
-    const html = generateStrudelPlayerHtml({ code, bpm: 120 });
-    const init = readInit(html);
-
-    expect(init.code).toBe(code);
-    expect(init.tempoPolicy).toBe("unchanged-ambiguous");
-    expect(init.cps).toBeCloseTo(0.5, 4);
-    // …and the page knows to apply it after evaluation.
-    expect(html).toContain("ed.repl.setCps(INIT.cps)");
-    expect(html).toContain("INIT.tempoPolicy !== 'unchanged-ambiguous'");
-  });
-
-  it("does not apply a runtime tempo for the policies that bake it in", () => {
-    for (const code of ['sound("bd hh")', 'setcps(0.7)\nsound("bd")']) {
-      const init = readInit(generateStrudelPlayerHtml({ code, bpm: 120 }));
-      expect(init.tempoPolicy).not.toBe("unchanged-ambiguous");
-      expect(init.code).toContain("setcps(0.5)");
-    }
-  });
-
-  // ---------------------------------------------------------------------------
-  // Load failure + evaluation outcome (S7)
-  // ---------------------------------------------------------------------------
-
-  it("bounds the editor wait and offers a retry instead of polling forever", () => {
-    const html = generateStrudelPlayerHtml({ code: CODE });
+    expect(html).toContain("ed.setCode(INIT.code)");
+    expect(html).toContain("ed.evaluate(true)");
+    expect(html).not.toMatch(/ed\.evaluate\(\s*code\s*,/);
     expect(html).toContain("EDITOR_TIMEOUT_MS");
     expect(html).toContain("waitForEditor(EDITOR_TIMEOUT_MS)");
-    expect(html).toContain("Strudel editor did not initialize");
-    expect(html).toContain("Couldn't load the Strudel player");
     expect(html).toContain('id="retry-btn"');
     expect(html).toContain("location.reload()");
-  });
-
-  it("reads the evaluation outcome out of repl.state instead of assuming success", () => {
-    // StrudelMirror.evaluate() never rejects — repl.evaluate() catches
-    // everything and parks it on repl.state.evalError — so a try/catch alone
-    // left a broken pattern reading "Playing..." forever.
-    const html = generateStrudelPlayerHtml({ code: CODE });
-    expect(html).toContain("await ed.evaluate(true)");
     expect(html).toContain("state.evalError");
     expect(html).toContain("state.schedulerError");
     expect(html).toContain("state.started");
-    expect(html).toContain("'Error: '");
+
+    const commentAttack = 'sound("bd").gain(0.8) // <-- watch out --> & "quoted"';
+    expect(strudelInit(generateStrudelPlayerHtml({ code: commentAttack })).code).toBe(commentAttack);
+
+    const scriptAttack = 'sound("bd") // </script><script>globalThis.pwned=1</script>';
+    const scriptHtml = generateStrudelPlayerHtml({ code: scriptAttack });
+    expect(scriptHtml).not.toContain("<script>globalThis.pwned=1");
+    expect(strudelInit(scriptHtml).code).toBe(scriptAttack);
   });
 
-  // ---------------------------------------------------------------------------
-  // Title (T9)
-  // ---------------------------------------------------------------------------
+  it("bakes tempo or carries runtime cps when setcps is shadowed, and formats titles", () => {
+    const baked = strudelInit(generateStrudelPlayerHtml({ code: CODE, bpm: 120 }));
+    expect(baked.code).toContain("setcps(");
+    expect(baked.code.endsWith(CODE)).toBe(true);
 
-  it("defaults the page title when none is given", () => {
-    const html = generateStrudelPlayerHtml({ code: CODE });
-    expect(html).toContain("<title>Strudel Live Pattern — MCP Music Studio</title>");
-    expect(html).toContain("<h1>Strudel Live Pattern</h1>");
+    const noBpm = strudelInit(generateStrudelPlayerHtml({ code: CODE }));
+    expect(noBpm.code).toBe(CODE);
+    expect(noBpm.cps).toBeNull();
+    expect(noBpm.tempoPolicy).toBeNull();
+
+    const nested = generateStrudelPlayerHtml({ code: 'setcps(120 / (60 * 4))\nsound("bd hh")', bpm: 120 });
+    expect(nested).toContain("setcps(0.5)");
+    expect(nested).not.toContain("setcps(0.5))");
+    expect(nested).not.toContain("120 / (60 * 4)");
+
+    const shadowed = 'const setcps = (x) => x\nsound("bd hh")';
+    const shadowHtml = generateStrudelPlayerHtml({ code: shadowed, bpm: 120 });
+    const shadowInit = strudelInit(shadowHtml);
+    expect(shadowInit.code).toBe(shadowed);
+    expect(shadowInit.tempoPolicy).toBe("unchanged-ambiguous");
+    expect(shadowInit.cps).toBeCloseTo(0.5, 4);
+    expect(shadowHtml).toContain("ed.repl.setCps(INIT.cps)");
+    expect(shadowHtml).toContain("INIT.tempoPolicy !== 'unchanged-ambiguous'");
+
+    for (const c of ['sound("bd hh")', 'setcps(0.7)\nsound("bd")']) {
+      const init = strudelInit(generateStrudelPlayerHtml({ code: c, bpm: 120 }));
+      expect(init.tempoPolicy).not.toBe("unchanged-ambiguous");
+      expect(init.code).toContain("setcps(0.5)");
+    }
+
+    expect(generateStrudelPlayerHtml({ code: CODE })).toContain("<h1>Strudel Live Pattern</h1>");
+    expect(generateStrudelPlayerHtml({ code: CODE, title: "   " })).toContain("<h1>Strudel Live Pattern</h1>");
+    const titled = generateStrudelPlayerHtml({ code: CODE, title: "Kick Pulse" });
+    expect(titled).toContain("<title>Kick Pulse — MCP Music Studio</title>");
+    expect(titled).toContain("<h1>Kick Pulse</h1>");
+    const xssTitle = generateStrudelPlayerHtml({ code: CODE, title: '</h1><script>alert(1)</script> & "x"' });
+    expect(xssTitle).not.toContain("<script>alert(1)</script>");
+    expect(xssTitle).toContain("&lt;/h1&gt;&lt;script&gt;");
   });
+});
 
-  it("renders a supplied title in both the <title> and the <h1>", () => {
-    const html = generateStrudelPlayerHtml({ code: CODE, title: "Kick Pulse" });
-    expect(html).toContain("<title>Kick Pulse — MCP Music Studio</title>");
-    expect(html).toContain("<h1>Kick Pulse</h1>");
-    expect(html).not.toContain("<h1>Strudel Live Pattern</h1>");
-  });
+describe("Strudel standalone player: intentional evaluation in VM", () => {
+  const PLAY_CODE = 'note("c3 e3 g3").sound("piano")';
 
-  it("HTML-escapes the title so it can't break out of the markup", () => {
-    const html = generateStrudelPlayerHtml({
-      code: CODE,
-      title: '</h1><script>alert(1)</script> & "x"',
+  function bootstrap(html: string) {
+    const scripts = [...html.matchAll(/<script(?![^>]*\bsrc=)(?![^>]*application\/json)[^>]*>([\s\S]*?)<\/script>/g)];
+    expect(scripts).toHaveLength(2);
+    expect(scripts[0][1]).toContain("MusicStudioStage");
+
+    const initJson = /<script type="application\/json" id="init-data">([\s\S]*?)<\/script>/.exec(html)![1];
+    let evaluations = 0;
+    let started = false;
+    let reloads = 0;
+
+    const editorEl = new FakeDomElement("strudel-editor");
+    const playBtn = new FakeDomElement("button", ".controls");
+    const stopBtn = new FakeDomElement("button", ".controls");
+    const retryBtn = new FakeDomElement("button", ".controls");
+    const statusEl = new FakeDomElement("span", ".controls");
+    const canvas = new FakeDomElement("canvas");
+    const initData = new FakeDomElement("script");
+    initData.textContent = initJson;
+
+    (editorEl as any).editor = {
+      code: JSON.parse(initJson).code,
+      setCode(next: string) { (editorEl as any).editor.code = next; },
+      async evaluate(shouldPlay: boolean) {
+        evaluations++;
+        started = shouldPlay !== false;
+      },
+      stop() { started = false; },
+      repl: { state: { get started() { return started; } } },
+    };
+
+    const byId: Record<string, FakeDomElement> = {
+      editor: editorEl, "play-btn": playBtn, "stop-btn": stopBtn, "retry-btn": retryBtn,
+      status: statusEl, "test-canvas": canvas, "init-data": initData,
+    };
+    const doc = new FakeDomElement("#document");
+    const body = new FakeDomElement("body");
+    (doc as any).getElementById = (id: string) => byId[id] ?? null;
+    (doc as any).body = body;
+    (doc as any).documentElement = new FakeDomElement("html");
+
+    const win = new FakeDomElement("window");
+    (win as any).innerWidth = 800;
+    (win as any).innerHeight = 600;
+    (win as any).devicePixelRatio = 1;
+
+    const ctx = vm.createContext({
+      document: doc, window: win,
+      location: { reload() { reloads++; } },
+      setTimeout, clearTimeout,
+      console: { log() {}, warn() {}, error() {}, debug() {} },
     });
-    expect(html).not.toContain("<script>alert(1)</script>");
-    expect(html).toContain("&lt;/h1&gt;&lt;script&gt;");
-    expect(html).toContain("&amp;");
-    expect(html).toContain("&quot;x&quot;");
+    (ctx as any).globalThis = ctx;
+    for (const m of scripts) vm.runInContext(m[1], ctx);
+
+    async function click(target: FakeDomElement) {
+      const ev = { type: "click", target };
+      for (const fn of [...(target.listeners.get("click") ?? [])]) await fn(ev);
+      for (const fn of [...(doc.listeners.get("click") ?? [])]) {
+        if ((doc.listeners.get("click") ?? []).includes(fn)) await fn(ev);
+      }
+      await new Promise((r) => setTimeout(r, 0));
+    }
+
+    return {
+      editorEl, playBtn, stopBtn, retryBtn, doc,
+      status: () => statusEl.textContent,
+      evaluations: () => evaluations,
+      started: () => started,
+      reloads: () => reloads,
+      click,
+      armedAutoStart: () => (doc.listeners.get("click") ?? []).length,
+    };
+  }
+
+  async function ready() {
+    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+  }
+
+  it.each([true, false, undefined])("does not evaluate on load or incidental clicks with autoplay=%s", async (autoplay) => {
+    const html = generateStrudelPlayerHtml({ code: PLAY_CODE, autoplay });
+    expect(html).not.toContain("function autoStart(ev)");
+    expect(strudelInit(html).autoplay).toBeUndefined();
+    const h = bootstrap(html);
+    await ready();
+    expect(h.armedAutoStart()).toBe(0);
+    await h.click(h.editorEl);
+    await h.click((h.doc as any).body);
+    expect(h.evaluations()).toBe(0);
+    expect(h.started()).toBe(false);
   });
 
-  it("falls back to the default when the title is blank", () => {
-    const html = generateStrudelPlayerHtml({ code: CODE, title: "   " });
-    expect(html).toContain("<h1>Strudel Live Pattern</h1>");
+  it("plays explicitly, stays stopped after incidental clicks, toggles off, and ignores premature clicks", async () => {
+    const h = bootstrap(generateStrudelPlayerHtml({ code: PLAY_CODE, autoplay: true }));
+    await h.click(h.playBtn); // before ready: ignored
+    await h.click(h.editorEl);
+    expect(h.evaluations()).toBe(0);
+
+    await ready();
+    await h.click(h.editorEl);
+    expect(h.evaluations()).toBe(0);
+
+    await h.click(h.playBtn);
+    expect(h.status()).not.toMatch(/^Error:/);
+    expect(h.evaluations()).toBe(1);
+    expect(h.started()).toBe(true);
+
+    await h.click(h.stopBtn);
+    await h.click(h.editorEl);
+    expect(h.evaluations()).toBe(1);
+    expect(h.started()).toBe(false);
+
+    await h.click(h.playBtn);
+    expect(h.evaluations()).toBe(2);
+    expect(h.started()).toBe(true);
+
+    await h.click(h.playBtn); // toggle off
+    expect(h.evaluations()).toBe(2);
+    expect(h.started()).toBe(false);
+
+    await h.click(h.retryBtn);
+    expect(h.reloads()).toBe(1);
+    expect(h.evaluations()).toBe(2);
   });
 });

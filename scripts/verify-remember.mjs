@@ -15,17 +15,19 @@
 //   bunx vite --config dev/vite.config.ts --port 5177
 //   node scripts/verify-remember.mjs
 import { readFileSync } from "node:fs";
-import { engine } from "./lib/engine.mjs";
+import {
+  createReporter,
+  engine,
+  loadHarness,
+  openPage,
+  sessionApi,
+  sleep,
+} from "./lib/verify-harness.mjs";
 
 const HARNESS = process.env.HARNESS ?? "http://localhost:5177/";
 const ORIGIN = process.env.SESSION_ORIGIN ?? "http://127.0.0.1:8799";
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const fail = (msg) => {
-  console.error(`✗ ${msg}`);
-  process.exitCode = 1;
-};
-const ok = (msg) => console.log(`✓ ${msg}`);
+const { ok, fail } = createReporter();
+const { post, create, state, waitFor } = sessionApi(ORIGIN);
 
 const gallery = readFileSync(new URL("../src/strudel-gallery.ts", import.meta.url), "utf8");
 const start = gallery.indexOf("const TRADE_A_BEAT = String.raw`") + "const TRADE_A_BEAT = String.raw`".length;
@@ -39,42 +41,19 @@ const MERGED = CODE.replace(
   "{ describe: v => ROWS.map((r, j) => NAMES[j] + ' on ' + hits(v[r])).join('; '), merge: v => { v.oh[7] = 1 }, label: 'open hat on 8' }",
 );
 
-const post = async (path, body) => {
-  const res = await fetch(`${ORIGIN}${path}`, {
-    method: "POST",
-    headers: { "content-type": "text/plain;charset=UTF-8" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  return [res.status, await res.json()];
-};
-const state = async (id) => (await (await fetch(`${ORIGIN}/session/${id}/state`)).json()).text;
-const waitFor = async (id, re, ms = 8000) => {
-  let text = "";
-  for (let t = 0; t < ms; t += 250) {
-    text = await state(id);
-    if (re.test(text)) return text;
-    await sleep(250);
-  }
-  return text;
-};
-
-const [, { id }] = await post("/session/new");
+const id = await create();
 ok(`session ${id} opened`);
 
 const browser = await engine.launch({ headless: true, args: ["--autoplay-policy=no-user-gesture-required", "--use-gl=swiftshader", "--enable-unsafe-swiftshader"] });
-const context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
-const page = await context.newPage();
+const { page } = await openPage(browser, { viewport: { width: 1200, height: 900 } });
 const consoleErrors = [];
 page.on("console", (m) => {
   if (m.type() === "error") consoleErrors.push(m.text());
 });
-await page.goto(HARNESS);
-await page.waitForFunction(() => document.getElementById("state")?.textContent?.startsWith("connected"), null, { timeout: 30000 });
-await page.evaluate(([sid, origin]) => window.__harness.setResultMeta({ session: { id: sid, origin } }), [id, ORIGIN]);
-await page.fill("#args", JSON.stringify({ code: CODE, autoplay: true }));
-await page.click("#send");
-const frame = () => page.frames().find((f) => f.url().includes("/widgets/"));
-for (let i = 0; i < 100 && !frame(); i++) await sleep(100);
+const { frame } = await loadHarness(page, HARNESS, {
+  meta: { session: { id, origin: ORIGIN } },
+  args: { code: CODE, autoplay: true },
+});
 
 let text = await waitFor(id, /player on[\s\S]*playing/, 30000);
 /player on/.test(text) && /playing/.test(text) ? ok("the widget joined and plays") : fail(`no join/playing:\n${text}`);

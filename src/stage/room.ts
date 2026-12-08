@@ -36,19 +36,67 @@ export interface Stage {
   placed: Placed[];
 }
 
+const figureCache = new Map<string, Figure>();
+
 export function figureOf(player: Player): Figure {
+  let key: string;
+  let build: () => Figure;
   switch (player.figure) {
-    case "grand": return grandPiano(...keyRange(player.low, player.high, 4));
-    case "mallets": return mallets(...keyRange(player.low, player.high, 3));
-    case "drums": return drumKit();
-    case "guitar": return guitar(isElectric(player.program));
-    case "ebass": return bassGuitar();
-    case "bowed": return bowed(bowedKind(player.program));
-    case "flute": return flute();
-    case "whistle": return whistle();
-    case "clarinet": return clarinet();
-    default: return standKeys(...keyRange(player.low, player.high, 4), shortLabel(player.label));
+    case "grand": {
+      const [lo, hi] = keyRange(player.low, player.high, 4);
+      key = `grand:${lo}:${hi}`;
+      build = () => grandPiano(lo, hi);
+      break;
+    }
+    case "mallets": {
+      const [lo, hi] = keyRange(player.low, player.high, 3);
+      key = `mallets:${lo}:${hi}`;
+      build = () => mallets(lo, hi);
+      break;
+    }
+    case "drums":
+      key = "drums";
+      build = () => drumKit();
+      break;
+    case "guitar": {
+      const el = isElectric(player.program);
+      key = `guitar:${el ? "electric" : "acoustic"}`;
+      build = () => guitar(el);
+      break;
+    }
+    case "ebass":
+      key = "ebass";
+      build = () => bassGuitar();
+      break;
+    case "bowed": {
+      const kind = bowedKind(player.program);
+      key = `bowed:${kind}`;
+      build = () => bowed(kind);
+      break;
+    }
+    case "flute":
+      key = "flute";
+      build = () => flute();
+      break;
+    case "whistle":
+      key = "whistle";
+      build = () => whistle();
+      break;
+    case "clarinet":
+      key = "clarinet";
+      build = () => clarinet();
+      break;
+    default: {
+      const [lo, hi] = keyRange(player.low, player.high, 4);
+      const label = shortLabel(player.label);
+      key = `keys:${lo}:${hi}:${label}`;
+      build = () => standKeys(lo, hi, label);
+      break;
+    }
   }
+  let fig = figureCache.get(key);
+  if (!fig) figureCache.set(key, (fig = build()));
+  return fig;
 }
 
 /** The name on a keyboard's screen: the instrument, not its family. */

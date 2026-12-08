@@ -277,7 +277,7 @@ export function noteSetlistChange(change: Omit<SetlistEntry, "atMs">): void {
 // the same frame it was rendered: the widget's own Hydra rAF calls
 // paintVideoFrameAfterHydraTick() right after instance.tick(dt). Without Hydra
 // our own rAF paints the 2D layers over the stage background. Measured in both
-// engines by scripts/prototype-video.mjs and scripts/verify-record.mjs.
+// engines by scripts/verify-record.mjs.
 // -----------------------------------------------------------------------------
 
 let videoCanvas: HTMLCanvasElement | null = null;

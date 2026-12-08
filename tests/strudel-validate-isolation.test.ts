@@ -70,19 +70,19 @@ describe("F2: a synchronous busy loop cannot wedge the server", () => {
     const scheduledAt = Date.now();
     const timer = setTimeout(() => {
       firedAt = Date.now();
-    }, 300);
+    }, 120);
 
     const started = Date.now();
-    const v = await validateStrudelCode("while(true){}; note('c4')", { timeoutMs: 1000 });
+    const v = await validateStrudelCode("while(true){}; note('c4')", { timeoutMs: 450 });
     const elapsed = Date.now() - started;
     clearTimeout(timer);
 
     expect(v.ok).toBe(false);
     expect(v.error?.message).toMatch(/timed out/);
-    expect(elapsed).toBeLessThan(1000 + 1000);
-    // Fired at all, and roughly on time — 300 ms nominal, 250 ms of slack.
+    expect(elapsed).toBeLessThan(450 + 1000);
+    // Fired at all, and roughly on time — 120 ms nominal, 250 ms of slack.
     expect(firedAt).toBeGreaterThan(0);
-    expect(firedAt - scheduledAt).toBeLessThan(300 + 250);
+    expect(firedAt - scheduledAt).toBeLessThan(120 + 250);
 
     // The child was SIGKILLed; the next request must fork a fresh one.
     const after = await validateStrudelCode('s("bd sd")');
@@ -95,7 +95,7 @@ describe("F2: a synchronous busy loop cannot wedge the server", () => {
     // stopped by the host's SIGKILL alone. Named because it is exactly the case
     // a vm-only fix would miss.
     const v = await validateStrudelCode("await Promise.resolve(); while(true){}; note('c4')", {
-      timeoutMs: 1000,
+      timeoutMs: 450,
     });
     expect(v.ok).toBe(false);
     expect(v.error?.message).toMatch(/timed out/);
@@ -108,7 +108,7 @@ describe("F2: a synchronous busy loop cannot wedge the server", () => {
 describe("an out-of-memory pattern kills the child, not the server", () => {
   it("is contained, and the next pattern still validates", async () => {
     const started = Date.now();
-    const v = await validateStrudelCode("Array(1e9).fill(0); note('c4')", { timeoutMs: 4000 });
+    const v = await validateStrudelCode("Array(1e9).fill(0); note('c4')", { timeoutMs: 1800 });
     const elapsed = Date.now() - started;
 
     // Which of the three ceilings catches this depends on the child runtime,
@@ -121,7 +121,7 @@ describe("an out-of-memory pattern kills the child, not the server", () => {
     // and all of them come back inside the budget.
     expect(v.ok).toBe(false);
     expect(v.error?.message).toMatch(/crashed|timed out/);
-    expect(elapsed).toBeLessThan(4000 + 2000);
+    expect(elapsed).toBeLessThan(1800 + 2000);
 
     const after = await validateStrudelCode('s("hh*4")');
     expect(after.ok).toBe(true);

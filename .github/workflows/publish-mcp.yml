@@ -47,6 +47,10 @@ jobs:
       # fixable in place — test before, not after.
       - name: Run tests
         run: bunx vitest run
+        env:
+          # Tag publish runs after `ci.yml` already proves Z3 invariants on `main`
+          # (avoiding a PyPI outage mid-release).
+          SKIP_Z3_PROVE: "1"
 
       - name: Install Chromium for audio regression
         run: bunx playwright install --with-deps chromium

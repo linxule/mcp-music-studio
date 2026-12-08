@@ -36,6 +36,7 @@ export function settle<P extends PatternLike>(pattern: P, cycle: number): P {
   for (let guard = 0; guard < 64; guard++) {
     const h = halves.get(p as object);
     if (!h || cycle < h.boundary) return p as P;
+    if (halves.has(h.before as object)) settle(h.before, cycle);
     // Dropping a wrapper whose bar hook never fired (no query crossed the bar
     // yet) would lose its remember() state: fire it first (Codex, round 3).
     h.fire?.();

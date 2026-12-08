@@ -21,36 +21,17 @@
 // Chromium exposes document.modelContext behind --enable-experimental-web-platform-features
 // (measured on 153: registerTool/getTools/executeTool; executeTool takes the input as a
 // JSON STRING there, the spec says object - both are tried).
-import { engine } from "./lib/engine.mjs";
+import {
+  LEVEL_TAP,
+  createReporter,
+  engine,
+  openPage,
+  sleep,
+} from "./lib/verify-harness.mjs";
 
 const ORIGIN = process.env.ORIGIN ?? "http://127.0.0.1:8798";
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const fail = (msg) => {
-  console.error(`✗ ${msg}`);
-  process.exitCode = 1;
-};
-const ok = (msg) => console.log(`✓ ${msg}`);
+const { ok, fail } = createReporter();
 const check = (cond, pass, bad) => (cond ? ok(pass) : fail(bad ?? pass));
-
-const LEVEL_TAP = `(() => {
-  if (!globalThis.BaseAudioContext) return;
-  const desc = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'destination');
-  const taps = new WeakMap();
-  globalThis.__peak = 0;
-  Object.defineProperty(BaseAudioContext.prototype, 'destination', { configurable: true, get() {
-    if (this instanceof OfflineAudioContext) return desc.get.call(this);
-    let t = taps.get(this);
-    if (!t) {
-      const real = desc.get.call(this), g = this.createGain(), a = this.createAnalyser();
-      a.fftSize = 512; g.connect(real); g.connect(a);
-      Object.defineProperty(g, 'maxChannelCount', { value: real.maxChannelCount || 2 });
-      const buf = new Float32Array(512);
-      setInterval(() => { a.getFloatTimeDomainData(buf); let p = 0; for (const v of buf) p = Math.max(p, Math.abs(v)); globalThis.__peak = Math.max(globalThis.__peak, p); }, 10);
-      t = g; taps.set(this, t);
-    }
-    return t;
-  } });
-})();`;
 
 const b64 = (s) => Buffer.from(s, "utf8").toString("base64url");
 const SEED = `s("bd*2").gain(0.3)`;
@@ -60,9 +41,7 @@ const browser = await engine.launch({
   headless: true,
   args: ["--enable-experimental-web-platform-features", "--autoplay-policy=no-user-gesture-required"],
 });
-const context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
-await context.addInitScript(LEVEL_TAP);
-const page = await context.newPage();
+const { page } = await openPage(browser, { viewport: { width: 1000, height: 800 }, initScripts: [LEVEL_TAP] });
 const errors = [];
 page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 page.on("pageerror", (e) => errors.push(String(e)));

@@ -15,34 +15,20 @@
 //   bun run build
 //   bunx vite --config dev/vite.config.ts --port 5177
 //   node scripts/verify-plain.mjs
-import { engine } from "./lib/engine.mjs";
+import {
+  LEVEL_TAP,
+  createReporter,
+  engine,
+  loadHarness,
+  openPage,
+  sleep,
+} from "./lib/verify-harness.mjs";
 
 const HARNESS = process.env.HARNESS ?? "http://localhost:5177/";
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const fail = (msg) => {
-  console.error(`✗ ${msg}`);
-  process.exitCode = 1;
-};
-const ok = (msg) => console.log(`✓ ${msg}`);
+const { ok, fail } = createReporter();
 
-// Output level meter + spies on every permission an optional module could ask for.
-const PROBES = `(() => {
-  const desc = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'destination');
-  const taps = new WeakMap();
-  globalThis.__peak = 0;
-  Object.defineProperty(BaseAudioContext.prototype, 'destination', { configurable: true, get() {
-    if (this instanceof OfflineAudioContext) return desc.get.call(this);
-    let t = taps.get(this);
-    if (!t) {
-      const real = desc.get.call(this), g = this.createGain(), a = this.createAnalyser();
-      a.fftSize = 512; g.connect(real); g.connect(a);
-      Object.defineProperty(g, 'maxChannelCount', { value: real.maxChannelCount || 2 });
-      const buf = new Float32Array(512);
-      setInterval(() => { a.getFloatTimeDomainData(buf); let p = 0; for (const v of buf) p = Math.max(p, Math.abs(v)); globalThis.__peak = Math.max(globalThis.__peak, p); }, 10);
-      t = g; taps.set(this, t);
-    }
-    return t;
-  } });
+// Spies on every permission an optional module could ask for.
+const PERMISSION_PROBES = `(() => {
   globalThis.__asked = [];
   const md = navigator.mediaDevices;
   if (md?.getUserMedia) { const g = md.getUserMedia.bind(md); md.getUserMedia = (c) => { globalThis.__asked.push('getUserMedia'); return g(c); }; }
@@ -71,20 +57,15 @@ if (NEGATIVE === CODE) throw new Error("negative control did not change the code
 const browser = await engine.launch({ headless: true, args: ["--autoplay-policy=no-user-gesture-required"] });
 
 async function play(code) {
-  const context = await browser.newContext({ viewport: { width: 900, height: 900 } });
-  await context.addInitScript(PROBES);
-  const page = await context.newPage();
+  const { context, page } = await openPage(browser, {
+    viewport: { width: 900, height: 900 },
+    initScripts: [LEVEL_TAP, PERMISSION_PROBES],
+  });
   const consoleErrors = [];
   const sessionRequests = [];
   page.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text()));
   page.on("request", (r) => /\/session(\/|$)/.test(new URL(r.url()).pathname) && sessionRequests.push(r.url()));
-  await page.goto(HARNESS);
-  await page.waitForFunction(() => document.getElementById("state")?.textContent?.startsWith("connected"), null, { timeout: 30000 });
-  await page.fill("#args", JSON.stringify({ code, autoplay: true }));
-  await page.click("#send");
-  const frame = () => page.frames().find((f) => f.url().includes("/widgets/"));
-  for (let i = 0; i < 100 && !frame(); i++) await sleep(100);
-  if (!frame()) throw new Error("the widget never loaded");
+  const { frame } = await loadHarness(page, HARNESS, { args: { code, autoplay: true } });
   let peak = 0;
   for (let i = 0; i < 40 && peak < 0.05; i++) {
     await sleep(250);

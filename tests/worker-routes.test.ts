@@ -1,76 +1,36 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { Client, InMemoryTransport, type CallToolResult } from "@modelcontextprotocol/client";
 import worker, { WIDGET_BUILD, createMusicServer } from "../worker/src/index";
+import { createServer } from "../server";
 import { VERSION } from "../src/version";
 import { encodeShareParam } from "../src/shared/share-url";
+import { createPlaySheetMusicResult, type ParseOnlyFn } from "../src/server-logic";
+import {
+  LOGO_URL,
+  NO_INLINE_PLAYER_TAIL,
+  NO_INLINE_PLAYER_TAIL_WITH_LINK,
+  PLAY_LINK_NAME,
+  PLAY_LINK_PREFIX,
+  SEARCH_DOCS_MAX_QUERY,
+  SERVER_ICONS,
+  WEBSITE_URL,
+  attachPlayLink,
+  buildSearchCacheKey,
+  uiToolMeta,
+} from "../src/shared/tool-defs";
+import {
+  WORKER_ORIGIN as ORIGIN,
+  callWorker as get,
+  fakeKv,
+  scoreInit,
+  strudelInit,
+} from "./helpers/worker-harness";
 
-// =============================================================================
-// Worker request layer — every non-/mcp route
-// =============================================================================
-//
-// These routes are hand-rolled inside `fetch` and are never exercised by the MCP
-// SDK, so nothing else covers them. The bundled widget HTML is loaded by
-// vitest.config.ts's html-as-text plugin.
-
-const ENV = {} as never;
-const CTX = { waitUntil: () => {}, passThroughOnException: () => {} } as never;
-
-const ORIGIN = "https://music-studio.linxule.com";
-
-const get = (path: string, init?: RequestInit, env: unknown = ENV) =>
-  worker.fetch(new Request(`${ORIGIN}${path}`, init), env as never, CTX);
-
-/** Minimal in-memory stand-in for the DOCS_CACHE KV binding. */
-function fakeKv(seed: Record<string, string> = {}) {
-  const store = new Map(Object.entries(seed));
-  const puts: { key: string; value: string; options?: { expirationTtl?: number } }[] =
-    [];
-  return {
-    store,
-    puts,
-    binding: {
-      get: async (key: string) => store.get(key) ?? null,
-      put: async (
-        key: string,
-        value: string,
-        options?: { expirationTtl?: number },
-      ) => {
-        store.set(key, value);
-        puts.push({ key, value, options });
-      },
-    },
-  };
-}
-
-// The two generators inject their payload as JSON, in their own way. Reading it
-// back is how these tests prove a pattern survived base64url → KV → page intact.
-
-/** Strudel page: `<script type="application/json" id="init-data">…</script>`. */
-function strudelInit(html: string): { code: string; autoplay?: boolean } {
-  const match = html.match(
-    /<script type="application\/json" id="init-data">([\s\S]*?)<\/script>/,
-  );
-  if (!match) throw new Error("no init-data script block in the page");
-  return JSON.parse(match[1]!);
-}
-
-/** ABC page: `var INIT = {…};` inside the inline bootstrap script. */
-function scoreInit(html: string): { abc: string; style: string } {
-  const match = html.match(/var INIT = (\{[\s\S]*?\});\n/);
-  if (!match) throw new Error("no INIT literal in the page");
-  return JSON.parse(match[1]!);
-}
-
-/**
- * The share writes only — POST /share also writes the rate limiter's bucket
- * (`ratelimit:share:<ip>`) into the same namespace, which is not a stored share.
- */
 const shares = (kv: ReturnType<typeof fakeKv>) =>
   kv.puts.filter((p) => p.key.startsWith("share:"));
 
-/** Query string for /play, with the code base64url-encoded like a real link. */
 function playQuery(code: string, extra: Record<string, string> = {}): string {
   return new URLSearchParams({ c: encodeShareParam(code), ...extra }).toString();
 }
@@ -694,5 +654,109 @@ describe("unknown routes", () => {
     const res = await get(p);
     expect(res.status).toBe(404);
     expect(await res.text()).toBe("Not found");
+  });
+});
+
+describe("/privacy, serverInfo icons, KV cache keys & attachPlayLink", () => {
+  it("serves the privacy policy without touching bindings", async () => {
+    const response = await get("/privacy");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("text/html");
+    const html = await response.text();
+    expect(html).toContain("Privacy policy");
+    expect(html).toContain("create-share-link");
+    expect(html).toContain("Context7");
+  });
+
+  it("advertises logo icon + website in serverInfo and committed 256px SERVER_ICONS", async () => {
+    const server = createServer({ defaultRenderMode: "auto" });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test-client", version: "1.0.0" });
+    await Promise.all([client.connect(clientTransport), server.server.connect(serverTransport)]);
+    try {
+      const info = client.getServerVersion() as
+        | { icons?: { src: string; mimeType?: string; sizes?: string[] }[]; websiteUrl?: string }
+        | undefined;
+      expect(info?.websiteUrl).toBe(WEBSITE_URL);
+      expect(info?.icons?.length).toBeGreaterThan(0);
+      expect(info?.icons?.[0]?.src).toBe(LOGO_URL);
+      expect(info?.icons?.[0]?.mimeType).toBe("image/png");
+      expect(SERVER_ICONS[0]?.src).toContain("assets/icons/logo-256.png");
+      expect(SERVER_ICONS[0]?.sizes).toContain("256x256");
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+
+  it("buildSearchCacheKey produces deterministic fixed-length <=512B ASCII keys and uiToolMeta returns fresh objects", async () => {
+    const bytes = (s: string) => new TextEncoder().encode(s).byteLength;
+    const key = await buildSearchCacheKey("strudel", "fm synthesis");
+    expect(key).toMatch(/^ctx7:strudel:[0-9a-f]{64}$/);
+    expect(bytes(key)).toBe(key.length);
+    for (const filler of ["q", "音", "🎹", "é"]) {
+      const k = await buildSearchCacheKey("strudel", filler.repeat(SEARCH_DOCS_MAX_QUERY));
+      expect(bytes(k)).toBeLessThanOrEqual(512);
+      expect(bytes(k)).toBe(bytes(await buildSearchCacheKey("strudel", "x")));
+    }
+    const rev = await buildSearchCacheKey("strudel", "reverb");
+    expect(await buildSearchCacheKey("strudel", "reverb")).toBe(rev);
+    expect(await buildSearchCacheKey("strudel", "delay")).not.toBe(rev);
+    expect(await buildSearchCacheKey("abcjs", "reverb")).not.toBe(rev);
+    expect(await buildSearchCacheKey("strudel", "swing 音")).not.toBe(
+      await buildSearchCacheKey("strudel", "swing 韻"),
+    );
+
+    const a = uiToolMeta("ui://x/y.html");
+    const b = uiToolMeta("ui://x/y.html");
+    expect(a).toEqual({ ui: { resourceUri: "ui://x/y.html" }, "ui/resourceUri": "ui://x/y.html" });
+    expect(a).not.toBe(b);
+    expect(a.ui).not.toBe(b.ui);
+  });
+
+  it("attachPlayLink swaps honest tail once, introduces bare links, skips errors/empty URLs, and handles warned ABC results", () => {
+    const URL_LINK = "https://music-studio.linxule.com/play?c=abc";
+    const textBlocks = (r: CallToolResult) => r.content.filter((b) => b.type === "text") as { text: string }[];
+    const linkBlocks = (r: CallToolResult) => r.content.filter((b) => b.type === "resource_link") as { uri: string; name: string; mimeType?: string }[];
+    const withTail = (): CallToolResult => ({ content: [{ type: "text", text: `Ready. ${NO_INLINE_PLAYER_TAIL}` }] });
+    const withoutTail = (): CallToolResult => ({ content: [{ type: "text", text: "Parsed with warnings:\nsomething odd" }] });
+
+    const swapped = attachPlayLink(withTail(), URL_LINK);
+    expect(textBlocks(swapped)).toHaveLength(1);
+    expect(textBlocks(swapped)[0]!.text).toContain(NO_INLINE_PLAYER_TAIL_WITH_LINK);
+    expect(textBlocks(swapped)[0]!.text).not.toContain(NO_INLINE_PLAYER_TAIL);
+    expect(textBlocks(swapped)[0]!.text).toContain(`${PLAY_LINK_PREFIX}${URL_LINK}`);
+    expect(linkBlocks(swapped)).toEqual([{ type: "resource_link", uri: URL_LINK, name: PLAY_LINK_NAME, mimeType: "text/html" }]);
+
+    const two = attachPlayLink({
+      content: [
+        { type: "text", text: `A. ${NO_INLINE_PLAYER_TAIL}` },
+        { type: "text", text: `B. ${NO_INLINE_PLAYER_TAIL}` },
+      ],
+    }, URL_LINK);
+    const joined = textBlocks(two).map((b) => b.text).join("\n");
+    expect(joined.match(new RegExp(PLAY_LINK_PREFIX, "g"))).toHaveLength(1);
+    expect(joined).toContain(`B. ${NO_INLINE_PLAYER_TAIL}`);
+
+    const bare = attachPlayLink(withoutTail(), URL_LINK);
+    expect(textBlocks(bare).map((b) => b.text)).toEqual(["Parsed with warnings:\nsomething odd", `${PLAY_LINK_PREFIX}${URL_LINK}`]);
+    expect(linkBlocks(bare)).toHaveLength(1);
+
+    const orig = withTail();
+    expect(attachPlayLink(orig, null)).toBe(orig);
+    expect(attachPlayLink(orig, undefined)).toBe(orig);
+    expect(attachPlayLink(orig, "")).toBe(orig);
+    const failed: CallToolResult = { isError: true, content: [{ type: "text", text: `Broken. ${NO_INLINE_PLAYER_TAIL}` }] };
+    expect(attachPlayLink(failed, URL_LINK)).toBe(failed);
+    expect(linkBlocks(attachPlayLink(failed, URL_LINK, { keepOnError: true }))).toHaveLength(1);
+
+    const warnedParse: ParseOnlyFn = () => [{ warnings: ["Measure overflow"] }];
+    const warned = createPlaySheetMusicResult({ abcNotation: "x" }, warnedParse);
+    const linkedWarned = attachPlayLink(warned, URL_LINK);
+    expect(textBlocks(linkedWarned).map((b) => b.text).join("\n")).toContain(`${PLAY_LINK_PREFIX}${URL_LINK}`);
+    expect(linkBlocks(linkedWarned)).toHaveLength(1);
+
+    const clean = createPlaySheetMusicResult({ abcNotation: "X:1\nT:Clean\nM:4/4\nK:C\nCDEF|\n" });
+    expect(textBlocks(attachPlayLink(clean, URL_LINK))[0]!.text).toContain(NO_INLINE_PLAYER_TAIL_WITH_LINK);
   });
 });

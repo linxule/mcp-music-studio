@@ -21,7 +21,15 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { BROWSER, engine } from "./lib/engine.mjs";
+import {
+  BROWSER,
+  createReporter,
+  engine,
+  loadHarness,
+  openPage,
+  sessionApi,
+  sleep,
+} from "./lib/verify-harness.mjs";
 
 const HARNESS = process.env.HARNESS ?? "http://localhost:5177/";
 const ORIGIN = process.env.SESSION_ORIGIN ?? process.env.ORIGIN ?? "http://127.0.0.1:8799";
@@ -29,20 +37,8 @@ const OUT_DIR = process.env.OUT_DIR ?? path.join(os.tmpdir(), "verify-record");
 const LONG_S = Number(process.env.LONG_S ?? 0);
 const RECORD_MS = 3000;
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const fail = (msg) => {
-  console.error(`✗ ${msg}`);
-  process.exitCode = 1;
-};
-const ok = (msg) => console.log(`✓ ${msg}`);
-const post = async (p, body) => {
-  const res = await fetch(`${ORIGIN}${p}`, {
-    method: "POST",
-    headers: { "content-type": "text/plain;charset=UTF-8" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  return [res.status, await res.json()];
-};
+const { ok, fail } = createReporter();
+const { post } = sessionApi(ORIGIN);
 
 // A Hydra kaleidoscope with a constant colour floor (so "black" can't be the
 // shader's own darkness) under a piano roll, over an audible bass + kick.
@@ -69,17 +65,15 @@ const errors = [];
 
 /** Load a pattern into the harness widget, wait for it to play, click inside the frame. */
 async function openWidget(code, meta) {
-  const context = await browser.newContext({ viewport: { width: 1000, height: 900 }, deviceScaleFactor: Number(process.env.DPR ?? 1) });
-  const page = await context.newPage();
+  const { context, page } = await openPage(browser, {
+    viewport: { width: 1000, height: 900 },
+    deviceScaleFactor: Number(process.env.DPR ?? 1),
+  });
   page.on("pageerror", (e) => errors.push(String(e)));
-  await page.goto(HARNESS);
-  await page.waitForFunction(() => document.getElementById("state")?.textContent?.startsWith("connected"), null, { timeout: 30000 });
-  if (meta) await page.evaluate((m) => window.__harness.setResultMeta(m), meta);
-  await page.fill("#args", JSON.stringify({ code, autoplay: true, title: "verify record" }));
-  await page.click("#send");
-  const frame = () => page.frames().find((f) => f.url().includes("/widgets/"));
-  for (let i = 0; i < 100 && !frame(); i++) await sleep(100);
-  if (!frame()) throw new Error("the widget never loaded");
+  const { frame } = await loadHarness(page, HARNESS, {
+    meta,
+    args: { code, autoplay: true, title: "verify record" },
+  });
   for (let i = 0; i < 80; i++) {
     await sleep(250);
     const status = await frame().evaluate(() => document.getElementById("status")?.textContent ?? "").catch(() => "");

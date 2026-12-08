@@ -68,31 +68,19 @@ describe("bpmToCps", () => {
 });
 
 describe("injectTempo — reference case list", () => {
-  for (const testCase of CASES as Case[]) {
-    it(`${testCase.id}: ${testCase.result} -> ${POLICY_FOR[testCase.result]}`, () => {
-      const { code, bpm } = testCase;
-      const out = injectTempo(code, bpm);
-      expect(out.policy).toBe(POLICY_FOR[testCase.result]);
-      expect(parensBalanced(out.code)).toBe(true);
-      // The runtime escape hatch is always available, whatever the policy.
-      expect(out.cps).toBe(bpmToCps(bpm));
+  it.each(CASES as Case[])("$id: $result", ({ code, bpm, result }) => {
+    const out = injectTempo(code, bpm);
+    expect(out.policy).toBe(POLICY_FOR[result]);
+    expect(parensBalanced(out.code)).toBe(true);
+    expect(out.cps).toBe(bpmToCps(bpm));
 
-      if (testCase.result === "leave") {
-        // Nothing at all happens to the source: the caller applies out.cps.
-        expect(out.code).toBe(code);
-      }
-
-      if (testCase.result === "insert" || testCase.result === "reject") {
-        // Nothing is rewritten in place: the original source survives verbatim
-        // once a single semicolon-terminated setcps line is removed again.
-        // (The line lands at the top, or just after a shebang / directive
-        // prologue — see "insertion placement".)
-        const line = `setcps(${bpmToCps(bpm)});\n`;
-        expect(out.code).toContain(line);
-        expect(out.code.replace(line, "")).toBe(code);
-      }
-    });
-  }
+    if (result === "leave") expect(out.code).toBe(code);
+    if (result === "insert" || result === "reject") {
+      const line = `setcps(${bpmToCps(bpm)});\n`;
+      expect(out.code).toContain(line);
+      expect(out.code.replace(line, "")).toBe(code);
+    }
+  });
 });
 
 describe("injectTempo — every output is still parseable JavaScript", () => {
@@ -107,24 +95,20 @@ describe("injectTempo — every output is still parseable JavaScript", () => {
     '/* tempo */\nsetcps(0.9)\nnote("c3")',
     'const setcps = (x) => x;\nsetcps(0.5);\nnote("c3")',
     'const { setcps } = globalThis;\nsetcps(0.5);\nnote("c3")',
-    "setcps(120 / (60 * 4))\nnote(\"c3\")",
+    'setcps(120 / (60 * 4))\nnote("c3")',
     'stack(setcps(0.5), note("c3"))',
     'const t = `${setcps(0.5)}`; note("c3")',
     'clock.setcps(0.5); note("c3")',
     'note("c3")',
     "",
   ];
-  const sources = [...(CASES as Case[]).map((c) => c.code), ...extras];
+  const parseableSources = [...(CASES as Case[]).map((c) => c.code), ...extras]
+    .filter((code) => !hasTopLevelAwait(code) && parses(code))
+    .map((code, index) => [index, code.length > 48 ? `${code.slice(0, 48)}…` : code, code] as const);
 
-  for (const [index, code] of sources.entries()) {
-    const label = JSON.stringify(code.length > 48 ? `${code.slice(0, 48)}…` : code);
-    it(`#${index} output parses whenever the input did: ${label}`, () => {
-      if (hasTopLevelAwait(code)) return; // new Function() cannot host top-level await
-      if (!parses(code)) return; // an input that never parsed proves nothing
-      const out = injectTempo(code, 120);
-      expect(parses(out.code)).toBe(true);
-    });
-  }
+  it.each(parseableSources)("#%i output parses whenever input did: %s", (_idx, _label, code) => {
+    expect(parses(injectTempo(code, 120).code)).toBe(true);
+  });
 
   it("keeps the semantics of a leading IIFE (the ASI trap in the audit)", () => {
     // Without the terminating `;` this became `setcps(0.5)(() => …)()`.
@@ -201,31 +185,16 @@ describe("injectTempo — replacement", () => {
 });
 
 describe("injectTempo — lexical look-alikes are ignored", () => {
-  it("ignores setcps inside a // line comment", () => {
-    const out = injectTempo('// setcps(999)\nnote("c3")', 90);
+  it.each([
+    ["// line comment", '// setcps(999)\nnote("c3")'],
+    ["/* block */ comment", '/* setcps(999)\n   more */\nnote("c3")'],
+    ["string literal", 'const label = "setcps(999)";\nnote("c3")'],
+    ["template literal text", 'const label = `setcps(999)`;\nnote("c3")'],
+    ["regex literal", 'const r = /setcps\\(999\\)/;\nnote("c3")'],
+  ])("ignores setcps inside a %s", (_label, code) => {
+    const out = injectTempo(code, 90);
     expect(out.policy).toBe("inserted");
-    expect(out.code).toBe('setcps(0.375);\n// setcps(999)\nnote("c3")');
-  });
-
-  it("ignores setcps inside a /* block */ comment", () => {
-    const out = injectTempo('/* setcps(999)\n   more */\nnote("c3")', 90);
-    expect(out.policy).toBe("inserted");
-    expect(out.code.startsWith("setcps(0.375);\n/*")).toBe(true);
-  });
-
-  it("ignores setcps inside a string literal", () => {
-    const out = injectTempo('const label = "setcps(999)";\nnote("c3")', 100);
-    expect(out.policy).toBe("inserted");
-  });
-
-  it("ignores setcps inside a template literal's text", () => {
-    const out = injectTempo("const label = `setcps(999)`;\nnote(\"c3\")", 100);
-    expect(out.policy).toBe("inserted");
-  });
-
-  it("ignores setcps inside a regex literal", () => {
-    const out = injectTempo('const r = /setcps\\(999\\)/;\nnote("c3")', 100);
-    expect(out.policy).toBe("inserted");
+    expect(out.code).toBe(`setcps(0.375);\n${code}`);
   });
 
   it("is not confused by a URL inside a string (// is not a comment there)", () => {
@@ -245,7 +214,7 @@ describe("injectTempo — lexical look-alikes are ignored", () => {
 });
 
 describe("injectTempo — conditional setters are never replaced (S2)", () => {
-  const conditional: Array<[string, string]> = [
+  it.each([
     ["an if header on its own line", 'if (false)\n  setcps(0.25);\nnote("c3")'],
     ["a while header on its own line", 'while (false)\n  setcps(0.25);\nnote("c3")'],
     ["a for header on its own line", 'for (const x of [])\n  setcps(0.25);\nnote("c3")'],
@@ -254,17 +223,11 @@ describe("injectTempo — conditional setters are never replaced (S2)", () => {
     ["a labelled statement", 'foo: setcps(0.5);\nnote("c3")'],
     ["an arrow body broken over two lines", 'const f = () =>\n  setcps(0.5);\nnote("c3")'],
     ["a trailing comma continuation", 'stack(\n  note("c3"),\n  setcps(0.5)\n)'],
-  ];
-
-  for (const [label, code] of conditional) {
-    it(`prepends instead of rewriting for ${label}`, () => {
-      const out = injectTempo(code, 120);
-      expect(out.policy).toBe("inserted-ambiguous");
-      expect(out.code).toBe(`setcps(0.5);\n${code}`);
-      // The pattern's own argument is untouched — nothing pretends to be applied.
-      expect(out.code.endsWith(code)).toBe(true);
-    });
-  }
+  ])("prepends instead of rewriting for %s", (_label, code) => {
+    const out = injectTempo(code, 120);
+    expect(out.policy).toBe("inserted-ambiguous");
+    expect(out.code).toBe(`setcps(0.5);\n${code}`);
+  });
 
   it("still replaces a setter whose preceding ) closes a plain call", () => {
     const out = injectTempo('note("c3")\nsetcps(0.9)', 120);
@@ -280,7 +243,7 @@ describe("injectTempo — conditional setters are never replaced (S2)", () => {
 });
 
 describe("injectTempo — shadowed and aliased setters are left alone (S1)", () => {
-  const untouched: Array<[string, string]> = [
+  it.each([
     ["a const shadow", 'const setcps = x => x; setcps(0.5); note("c3")'],
     ["a let shadow", 'let setcps = (x) => x;\nsetcps(0.5);\nnote("c3")'],
     ["a var shadow", 'var setcps = 1;\nnote("c3")'],
@@ -289,17 +252,12 @@ describe("injectTempo — shadowed and aliased setters are left alone (S1)", () 
     ["a destructured binding", 'const { setcps } = globalThis;\nsetcps(0.5);\nnote("c3")'],
     ["a parameter named setcps", 'const f = (setcps) => setcps(0.5); note("c3")'],
     ["a bare reference", 'window.tempo = setcps;\nnote("c3")'],
-  ];
-
-  for (const [label, code] of untouched) {
-    it(`returns the code unchanged for ${label}`, () => {
-      const out = injectTempo(code, 90);
-      expect(out.policy).toBe("unchanged-ambiguous");
-      expect(out.code).toBe(code);
-      // The tempo still reaches the caller, which applies it via the REPL API.
-      expect(out.cps).toBe(0.375);
-    });
-  }
+  ])("returns the code unchanged for %s", (_label, code) => {
+    const out = injectTempo(code, 90);
+    expect(out.policy).toBe("unchanged-ambiguous");
+    expect(out.code).toBe(code);
+    expect(out.cps).toBe(0.375);
+  });
 
   it("does not prepend into a const setcps temporal dead zone", () => {
     const code = 'const setcps = (x) => x;\nnote("c3")';
@@ -316,7 +274,7 @@ describe("injectTempo — shadowed and aliased setters are left alone (S1)", () 
 });
 
 describe("injectTempo — ambiguity is never rewritten in place", () => {
-  const ambiguous: Array<[string, string]> = [
+  it.each([
     ["multiple top-level setters", 'setcps(0.5); setcps(0.6); note("c3")'],
     ["a setter nested in a function body", 'function later(){setcps(0.5)}; note("c3")'],
     ["a setter nested in a call", 'stack(setcps(0.5), note("c3"))'],
@@ -328,15 +286,11 @@ describe("injectTempo — ambiguity is never rewritten in place", () => {
     ["a setter mid-expression", 'const x = setcps(0.5); note("c3")'],
     ["an argument with a string", "setcps('0.5'); note(\"c3\")"],
     ["an unbalanced call", 'setcps(0.5 ; note("c3")'],
-  ];
-
-  for (const [label, code] of ambiguous) {
-    it(`prepends instead of rewriting for ${label}`, () => {
-      const out = injectTempo(code, 90);
-      expect(out.policy).toBe("inserted-ambiguous");
-      expect(out.code).toBe(`setcps(0.375);\n${code}`);
-    });
-  }
+  ])("prepends instead of rewriting for %s", (_label, code) => {
+    const out = injectTempo(code, 90);
+    expect(out.policy).toBe("inserted-ambiguous");
+    expect(out.code).toBe(`setcps(0.375);\n${code}`);
+  });
 
   it("prepends without scanning when the source is very large", () => {
     const code = `setcps(0.9)\n${'note("c3")\n'.repeat(7000)}`;
@@ -382,22 +336,18 @@ describe("injectTempo — insertion placement", () => {
   // terminator when the next token continues the expression — the old code
   // emitted `'use strict'\nsetcps(0.5);\n.trim();…`, a SyntaxError.
   describe("a directive-looking string that is really part of an expression", () => {
-    const CONTINUATIONS: [string, string][] = [
+    it.each([
       ["member access", "'use strict'\n.trim();\nnote(\"c3\")"],
       ["a call", "'use strict'\n(0);\nnote(\"c3\")"],
       ["an index", "'use strict'\n[0];\nnote(\"c3\")"],
       ["a binary operator", "'use strict'\n+ 'ish';\nnote(\"c3\")"],
       ["a ternary", "'use strict'\n? note(\"c3\") : note(\"e3\")"],
-    ];
-
-    for (const [label, code] of CONTINUATIONS) {
-      it(`inserts before the whole expression when the next line is ${label}`, () => {
-        expect(parses(code)).toBe(true); // the input was valid to begin with
-        const out = injectTempo(code, 120);
-        expect(out.code).toBe(`setcps(0.5);\n${code}`);
-        expect(parses(out.code)).toBe(true);
-      });
-    }
+    ])("inserts before the whole expression when the next line is %s", (_label, code) => {
+      expect(parses(code)).toBe(true);
+      const out = injectTempo(code, 120);
+      expect(out.code).toBe(`setcps(0.5);\n${code}`);
+      expect(parses(out.code)).toBe(true);
+    });
 
     it("still treats a real newline-terminated prologue as a prologue", () => {
       const out = injectTempo("'use strict'\nnote(\"c3\")", 120);

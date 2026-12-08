@@ -24,9 +24,14 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
+      - uses: astral-sh/setup-uv@v7
       - run: bun install --frozen-lockfile
       - run: bun run build   # runs `tsc --noEmit` inline (no standalone typecheck script)
+      - name: Prove formal Z3 invariants
+        run: bun run prove
       - run: bunx vitest run
+        env:
+          PROVE_REQUIRED: "1"
       - name: Typecheck the dev harness (studio, film, perform pages)
         run: bunx tsc --noEmit -p dev/tsconfig.studio.json
 

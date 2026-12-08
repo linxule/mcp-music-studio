@@ -11,64 +11,24 @@
 //   (cd worker && bunx wrangler dev --port 8799)
 //   bunx vite --config dev/vite.config.ts --port 5177
 //   bun scripts/verify-session.mjs
-import { engine } from "./lib/engine.mjs";
+import {
+  createReporter,
+  cycleLevelTap,
+  engine,
+  loadHarness,
+  openPage,
+  sessionApi,
+  sleep,
+} from "./lib/verify-harness.mjs";
 
 const HARNESS = process.env.HARNESS ?? "http://localhost:5177/";
 const ORIGIN = process.env.SESSION_ORIGIN ?? "http://127.0.0.1:8799";
 const QUANTIZE = Number(process.env.QUANTIZE ?? 2);
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const fail = (msg) => {
-  console.error(`✗ ${msg}`);
-  process.exitCode = 1;
-};
-const ok = (msg) => console.log(`✓ ${msg}`);
+const { ok, fail } = createReporter();
+const { post, create, state } = sessionApi(ORIGIN);
 
-// Same level tap as verify-stage.mjs: per-sample peak, binned by cycle().
-const LEVEL_TAP = `
-(() => {
-  if (!globalThis.BaseAudioContext) return;
-  const desc = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'destination');
-  const taps = new WeakMap();
-  globalThis.__levels = [];
-  Object.defineProperty(BaseAudioContext.prototype, 'destination', {
-    configurable: true,
-    get() {
-      if (typeof this.createAnalyser !== 'function' || this instanceof OfflineAudioContext) return desc.get.call(this);
-      let t = taps.get(this);
-      if (!t) {
-        const real = desc.get.call(this);
-        const g = this.createGain();
-        const a = this.createAnalyser();
-        a.fftSize = 512;
-        g.connect(real); g.connect(a);
-        Object.defineProperty(g, 'maxChannelCount', { value: real.maxChannelCount || 2 });
-        const buf = new Float32Array(a.fftSize);
-        setInterval(() => {
-          a.getFloatTimeDomainData(buf);
-          let peak = 0;
-          for (const v of buf) peak = Math.max(peak, Math.abs(v));
-          globalThis.__levels.push([peak, typeof globalThis.cycle === 'function' ? globalThis.cycle() : NaN]);
-        }, 10);
-        t = g;
-        taps.set(this, t);
-      }
-      return t;
-    },
-  });
-})();`;
-
-const post = async (path, body) => {
-  const res = await fetch(`${ORIGIN}${path}`, {
-    method: "POST",
-    headers: { "content-type": "text/plain;charset=UTF-8" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  return [res.status, await res.json()];
-};
-const state = async (id) => (await (await fetch(`${ORIGIN}/session/${id}/state`)).json()).text;
-
-const [, { id }] = await post("/session/new");
+const id = await create();
 ok(`session ${id} opened`);
 
 // The first pattern is SILENT (gain 0) so the swap is measurable: the level
@@ -77,20 +37,18 @@ const SILENT = `setcps(0.5)\nonTap(() => {})\ns("bd*4").gain(0)`;
 const LOUD = `setcps(0.5)\nonTap(() => {})\ns("bd*4").gain(0.9)`;
 
 const browser = await engine.launch({ headless: true, args: ["--autoplay-policy=no-user-gesture-required"] });
-const context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
-await context.addInitScript(LEVEL_TAP);
-const page = await context.newPage();
+const { page } = await openPage(browser, {
+  viewport: { width: 1200, height: 900 },
+  initScripts: [cycleLevelTap()],
+});
 const consoleErrors = [];
 page.on("console", (m) => {
   if (m.type() === "error") consoleErrors.push(m.text());
 });
-await page.goto(HARNESS);
-await page.waitForFunction(() => document.getElementById("state")?.textContent?.startsWith("connected"), null, { timeout: 30000 });
-await page.evaluate(([sid, origin]) => window.__harness.setResultMeta({ session: { id: sid, origin } }), [id, ORIGIN]);
-await page.fill("#args", JSON.stringify({ code: SILENT, autoplay: true }));
-await page.click("#send");
-const frame = () => page.frames().find((f) => f.url().includes("/widgets/"));
-for (let i = 0; i < 100 && !frame(); i++) await sleep(100);
+const { frame } = await loadHarness(page, HARNESS, {
+  meta: { session: { id, origin: ORIGIN } },
+  args: { code: SILENT, autoplay: true },
+});
 
 // Joined and reporting?
 let text = "";

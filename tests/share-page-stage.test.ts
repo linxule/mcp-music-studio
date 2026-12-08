@@ -6,18 +6,8 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { describe, expect, it } from "vitest";
 import { STAGE_RUNTIME_INPUTS_HASH, STAGE_RUNTIME_JS } from "../src/generated/stage-runtime-js";
+import { STAGE_INPUTS as INPUTS } from "../scripts/build-stage-runtime.mjs";
 import { generateStrudelPlayerHtml } from "../src/strudel-browser-fallback";
-
-const INPUTS = [
-  "src/shared/stage-runtime.ts",
-  "src/shared/stage-runtime-global.ts",
-  "src/shared/hap-number.ts",
-  "src/shared/tts.ts",
-  "src/shared/sample-url-fix.ts",
-  "src/shared/remember-store.ts",
-  "src/shared/sing.ts",
-  "src/shared/sing-dsp.ts",
-];
 
 /** Every local file the bundle imports, transitively (what its hash must cover). */
 function bundledFiles(entry: string): string[] {

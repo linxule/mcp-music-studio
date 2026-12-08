@@ -12,6 +12,13 @@
 // every AudioContext's destination with an AnalyserNode: per-cycle peak level,
 // not "it looked like it played".
 import { chromium } from "playwright";
+import {
+  createReporter,
+  cycleLevelTap,
+  loadHarness,
+  openPage,
+  sleep,
+} from "./lib/verify-harness.mjs";
 
 const HARNESS = process.env.HARNESS ?? "http://localhost:5177/";
 const TTS_ORIGIN = process.env.TTS_ORIGIN ?? "http://127.0.0.1:8799";
@@ -33,46 +40,8 @@ onEvent(s("bd*4"), () => { events++ })
 onTap(() => { taps++ })
 stack(s("bd*4").gain(0), line.mask("<1 0>"))`;
 
-const LEVEL_TAP = `
-(() => {
-  if (!globalThis.BaseAudioContext) return;
-  const desc = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'destination');
-  const taps = new WeakMap();
-  globalThis.__levels = [];
-  Object.defineProperty(BaseAudioContext.prototype, 'destination', {
-    configurable: true,
-    get() {
-      if (typeof this.createAnalyser !== 'function' || this instanceof OfflineAudioContext) return desc.get.call(this);
-      let t = taps.get(this);
-      if (!t) {
-        const real = desc.get.call(this);
-        const g = this.createGain();
-        const a = this.createAnalyser();
-        a.fftSize = 2048;
-        g.connect(real); g.connect(a);
-        Object.defineProperty(g, 'maxChannelCount', { value: real.maxChannelCount || 2 });
-        const buf = new Float32Array(a.fftSize);
-        setInterval(() => {
-          a.getFloatTimeDomainData(buf);
-          let peak = 0;
-          for (const v of buf) peak = Math.max(peak, Math.abs(v));
-          // Binned by the widget's own audible cycle when it has one.
-          globalThis.__levels.push([this.currentTime, peak, typeof globalThis.cycle === 'function' ? globalThis.cycle() : NaN]);
-        }, 25);
-        t = g;
-        taps.set(this, t);
-      }
-      return t;
-    },
-  });
-})();`;
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const fail = (msg) => {
-  console.error(`✗ ${msg}`);
-  process.exitCode = 1;
-};
-const ok = (msg) => console.log(`✓ ${msg}`);
+const LEVEL_TAP = cycleLevelTap({ fftSize: 2048, intervalMs: 25, includeTime: true });
+const { ok, fail } = createReporter();
 
 // --gallery: every gallery piece through the real widget instead — it must
 // evaluate without error, keep drawing, and make sound.
@@ -80,8 +49,10 @@ if (process.argv.includes("--gallery")) {
   const { STRUDEL_GALLERY } = await import("../src/strudel-gallery.ts");
   const browser = await chromium.launch({ headless: true, args: ["--autoplay-policy=no-user-gesture-required", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   for (const piece of STRUDEL_GALLERY) {
-    const context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
-    await context.addInitScript(LEVEL_TAP);
+    const { context, page } = await openPage(browser, {
+      viewport: { width: 1200, height: 900 },
+      initScripts: [LEVEL_TAP],
+    });
     const tts = [];
     await context.route("https://music-studio.linxule.com/tts**", async (route) => {
       const url = new URL(route.request().url());
@@ -89,16 +60,10 @@ if (process.argv.includes("--gallery")) {
       tts.push(res.status);
       await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) });
     });
-    const page = await context.newPage();
     const errors = [];
     page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
     page.on("pageerror", (e) => errors.push(String(e)));
-    await page.goto(HARNESS);
-    await page.waitForFunction(() => document.getElementById("state")?.textContent?.startsWith("connected"), null, { timeout: 30000 });
-    await page.fill("#args", JSON.stringify({ code: piece.code, autoplay: true }));
-    await page.click("#send");
-    const frame = () => page.frames().find((f) => f.url().includes("/widgets/"));
-    for (let i = 0; i < 100 && !frame(); i++) await sleep(100);
+    const { frame } = await loadHarness(page, HARNESS, { args: { code: piece.code, autoplay: true } });
     await page.mouse.click(600, 700);
     await sleep(9000);
     const status = await frame().evaluate(() => document.getElementById("status")?.textContent ?? "");
@@ -139,8 +104,10 @@ if (process.argv.includes("--gallery")) {
 }
 
 const browser = await chromium.launch({ headless: true, args: ["--autoplay-policy=no-user-gesture-required"] });
-const context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
-await context.addInitScript(LEVEL_TAP);
+const { context, page } = await openPage(browser, {
+  viewport: { width: 1200, height: 900 },
+  initScripts: [LEVEL_TAP],
+});
 const ttsRequests = [];
 await context.route("https://music-studio.linxule.com/tts**", async (route) => {
   const url = new URL(route.request().url());
@@ -152,18 +119,12 @@ await context.route("https://music-studio.linxule.com/tts**", async (route) => {
     body: Buffer.from(await res.arrayBuffer()),
   });
 });
-const page = await context.newPage();
 const consoleErrors = [];
 page.on("console", (m) => {
   if (m.type() === "error" || /not found/i.test(m.text())) consoleErrors.push(m.text());
 });
 
-await page.goto(HARNESS);
-await page.waitForFunction(() => document.getElementById("state")?.textContent?.startsWith("connected"), null, { timeout: 30000 });
-await page.fill("#args", JSON.stringify({ code: CODE, autoplay: true }));
-await page.click("#send");
-const frame = () => page.frames().find((f) => f.url().includes("/widgets/"));
-for (let i = 0; i < 100 && !frame(); i++) await sleep(100);
+const { frame } = await loadHarness(page, HARNESS, { args: { code: CODE, autoplay: true } });
 await page.mouse.click(600, 700); // a real gesture inside the page, for good measure
 
 // Let it play through two full speak/silent pairs.

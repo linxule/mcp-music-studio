@@ -95,16 +95,7 @@ describe("the ledger (pure)", () => {
   });
 });
 
-function fakeState() {
-  const store = new Map<string, unknown>();
-  return {
-    store,
-    storage: {
-      get: async <T>(k: string) => store.get(k) as T | undefined,
-      put: async (k: string, v: unknown) => void store.set(k, structuredClone(v)),
-    },
-  };
-}
+import { fakeDoState as fakeState } from "./helpers/worker-harness";
 const post = (path: string, body: unknown) =>
   new Request(`https://voice-budget${path}`, { method: "POST", body: JSON.stringify(body) });
 /** The renderer's /done: the key in a header, the clip (or nothing) as the body. */

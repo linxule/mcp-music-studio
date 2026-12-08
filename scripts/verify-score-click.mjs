@@ -15,16 +15,16 @@
 //   bun run build
 //   bunx vite --config dev/vite.config.ts --port 5177
 //   node scripts/verify-score-click.mjs          # BROWSER=webkit for Safari's engine
-import { engine } from "./lib/engine.mjs";
+import {
+  createReporter,
+  engine,
+  loadHarness,
+  openPage,
+  sleep,
+} from "./lib/verify-harness.mjs";
 
 const HARNESS = process.env.HARNESS ?? "http://localhost:5177/";
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const fail = (msg) => {
-  console.error(`✗ ${msg}`);
-  process.exitCode = 1;
-};
-const ok = (msg) => console.log(`✓ ${msg}`);
-const check = (cond, msg, detail = "") => (cond ? ok(msg) : fail(`${msg}${detail ? ` — ${detail}` : ""}`));
+const { check } = createReporter();
 
 // Output meter (peak + mean square over a resettable window) and a log of
 // every live AudioBufferSourceNode.start(): abcjs starts one source per track
@@ -78,20 +78,14 @@ V:2 clef=bass
 [V:2] C,2 E,2 G,2 C2 | G,,2 B,,2 D,2 G,2 | A,,2 C,2 E,2 A,2 | F,,2 A,,2 C,2 F,2 |]`;
 
 const browser = await engine.launch({ headless: true, args: ["--autoplay-policy=no-user-gesture-required"] });
-const context = await browser.newContext({ viewport: { width: 1000, height: 1000 } });
-await context.addInitScript(PROBES);
-const page = await context.newPage();
+const { page } = await openPage(browser, { viewport: { width: 1000, height: 1000 }, initScripts: [PROBES] });
 const pageErrors = [];
 page.on("pageerror", (e) => pageErrors.push(String(e)));
-await page.goto(HARNESS);
-await page.waitForFunction(() => document.getElementById("state")?.textContent?.startsWith("connected"), null, { timeout: 30000 });
-await page.evaluate(() => window.__harness.usePreset("abc-basic"));
-await page.evaluate((abcNotation) => window.__harness.setArgs({ title: "Practice Check", abcNotation }), ABC);
-await page.evaluate(() => window.__harness.send());
-const frame = () => page.frames().find((f) => f.url().includes("/widgets/"));
-for (let i = 0; i < 100 && !frame()?.url().includes("mcp-app"); i++) await sleep(100);
-const f = frame();
-if (!f) throw new Error("the sheet widget never loaded");
+const { widget: f } = await loadHarness(page, HARNESS, {
+  preset: "abc-basic",
+  args: { title: "Practice Check", abcNotation: ABC },
+  frameMatch: "mcp-app",
+});
 await f.waitForSelector("#sheet-music .abcjs-note", { timeout: 30000 });
 await f.waitForSelector(".abcjs-midi-start", { timeout: 30000 });
 

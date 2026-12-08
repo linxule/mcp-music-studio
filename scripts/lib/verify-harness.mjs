@@ -1,0 +1,165 @@
+import { BROWSER, engine } from "./engine.mjs";
+
+export { BROWSER, engine };
+
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export function createReporter() {
+  let failed = 0;
+  const ok = (msg) => console.log(`✓ ${msg}`);
+  const fail = (msg) => {
+    failed++;
+    console.error(`✗ ${msg}`);
+    process.exitCode = 1;
+  };
+  const check = (cond, msg, detail = "") =>
+    cond ? ok(msg) : fail(detail ? `${msg} — ${detail}` : msg);
+  const finish = () => {
+    console.log(failed ? `${failed} failed` : "all passed");
+    process.exitCode = failed ? 1 : 0;
+  };
+  return {
+    ok,
+    fail,
+    check,
+    finish,
+    get failed() {
+      return failed;
+    },
+  };
+}
+
+/** Init script tapping every AudioContext's destination and tracking peak in `globalThis.__peak`. */
+export const LEVEL_TAP = `(() => {
+  if (!globalThis.BaseAudioContext) return;
+  const desc = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'destination');
+  const taps = new WeakMap();
+  globalThis.__peak = 0;
+  Object.defineProperty(BaseAudioContext.prototype, 'destination', { configurable: true, get() {
+    if (typeof this.createAnalyser !== 'function' || this instanceof OfflineAudioContext) return desc.get.call(this);
+    let t = taps.get(this);
+    if (!t) {
+      const real = desc.get.call(this), g = this.createGain(), a = this.createAnalyser();
+      a.fftSize = 512; g.connect(real); g.connect(a);
+      Object.defineProperty(g, 'maxChannelCount', { value: real.maxChannelCount || 2 });
+      const buf = new Float32Array(512);
+      setInterval(() => {
+        a.getFloatTimeDomainData(buf);
+        let p = 0;
+        for (const v of buf) p = Math.max(p, Math.abs(v));
+        globalThis.__peak = Math.max(globalThis.__peak, p);
+      }, 10);
+      t = g; taps.set(this, t);
+    }
+    return t;
+  } });
+})();`;
+
+/** Init script recording per-sample peak levels into `globalThis.__levels`, binned by `cycle()`. */
+export function cycleLevelTap({ fftSize = 512, intervalMs = 10, includeTime = false } = {}) {
+  const sample = includeTime
+    ? `[this.currentTime, peak, typeof globalThis.cycle === 'function' ? globalThis.cycle() : NaN]`
+    : `[peak, typeof globalThis.cycle === 'function' ? globalThis.cycle() : NaN]`;
+  return `(() => {
+  if (!globalThis.BaseAudioContext) return;
+  const desc = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'destination');
+  const taps = new WeakMap();
+  globalThis.__levels = [];
+  Object.defineProperty(BaseAudioContext.prototype, 'destination', { configurable: true, get() {
+    if (typeof this.createAnalyser !== 'function' || this instanceof OfflineAudioContext) return desc.get.call(this);
+    let t = taps.get(this);
+    if (!t) {
+      const real = desc.get.call(this), g = this.createGain(), a = this.createAnalyser();
+      a.fftSize = ${fftSize}; g.connect(real); g.connect(a);
+      Object.defineProperty(g, 'maxChannelCount', { value: real.maxChannelCount || 2 });
+      const buf = new Float32Array(a.fftSize);
+      setInterval(() => {
+        a.getFloatTimeDomainData(buf);
+        let peak = 0;
+        for (const v of buf) peak = Math.max(peak, Math.abs(v));
+        globalThis.__levels.push(${sample});
+      }, ${intervalMs});
+      t = g; taps.set(this, t);
+    }
+    return t;
+  } });
+})();`;
+}
+
+export function sessionApi(origin) {
+  const post = async (path, body) => {
+    const res = await fetch(`${origin}${path}`, {
+      method: "POST",
+      headers: { "content-type": "text/plain;charset=UTF-8" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return [res.status, await res.json()];
+  };
+  const create = async () => (await post("/session/new"))[1].id;
+  const state = async (id, query = "") =>
+    (await (await fetch(`${origin}/session/${id}/state${query}`)).json()).text;
+  const update = (id, body) => post(`/session/${id}/update`, body);
+  const waitFor = async (id, re, ms = 8000, query = "") => {
+    let text = "";
+    for (let t = 0; t < ms; t += 250) {
+      text = await state(id, query);
+      if (re.test(text)) return text;
+      await sleep(250);
+    }
+    return text;
+  };
+  return { post, create, state, update, waitFor };
+}
+
+export async function openPage(
+  browser,
+  {
+    viewport = { width: 1200, height: 900 },
+    deviceScaleFactor,
+    acceptDownloads,
+    initScripts = [],
+    permissions,
+    permissionsOrigin,
+  } = {},
+) {
+  const contextOptions = { viewport };
+  if (deviceScaleFactor !== undefined) contextOptions.deviceScaleFactor = deviceScaleFactor;
+  if (acceptDownloads !== undefined) contextOptions.acceptDownloads = acceptDownloads;
+  const context = await browser.newContext(contextOptions);
+  for (const script of initScripts) await context.addInitScript(script);
+  if (permissions) {
+    await context.grantPermissions(
+      permissions,
+      permissionsOrigin ? { origin: permissionsOrigin } : undefined,
+    );
+  }
+  const page = await context.newPage();
+  return { context, page };
+}
+
+export async function waitForWidgetFrame(page, match = "/widgets/", timeoutMs = 10000) {
+  const frame = () => page.frames().find((f) => f.url().includes(match));
+  const steps = Math.ceil(timeoutMs / 100);
+  for (let i = 0; i < steps && !frame(); i++) await sleep(100);
+  const found = frame();
+  if (!found) throw new Error("the widget never loaded");
+  return { frame, widget: found };
+}
+
+export async function loadHarness(
+  page,
+  harnessUrl,
+  { preset, meta, args, frameMatch = "/widgets/" } = {},
+) {
+  await page.goto(harnessUrl);
+  await page.waitForFunction(
+    () => document.getElementById("state")?.textContent?.startsWith("connected"),
+    null,
+    { timeout: 30000 },
+  );
+  if (preset) await page.evaluate((p) => window.__harness.usePreset(p), preset);
+  if (meta) await page.evaluate((m) => window.__harness.setResultMeta(m), meta);
+  if (args !== undefined) await page.fill("#args", JSON.stringify(args));
+  await page.click("#send");
+  return waitForWidgetFrame(page, frameMatch);
+}

@@ -18,7 +18,7 @@ import { MAX_SOURCE_CHARS } from "./input-bounds.js";
 import { playLiveInputSchema } from "./play-live-schema.js";
 import { playSheetInputSchema } from "./play-sheet-schema.js";
 export { MAX_SOURCE_CHARS, playLiveInputSchema, playSheetInputSchema };
-import type { CallToolResult } from "@modelcontextprotocol/server";
+import { ResourceTemplate, type CallToolResult } from "@modelcontextprotocol/server";
 import { analyzeHarmonyResult, HARMONY_TASKS } from "./harmony.js";
 import {
   convertAbcToStrudel,
@@ -26,8 +26,16 @@ import {
   type AbcToStrudelArgs,
   type ParseOnlyFn,
 } from "./abc-to-strudel.js";
+import { ABC_GUIDE_TOPICS, ABC_GUIDES } from "../abc-guide.js";
 import { STRUDEL_GUIDE_TOPICS, STRUDEL_GUIDES } from "../strudel-guide.js";
 import { GALLERY_IDS, STRUDEL_GALLERY } from "../strudel-gallery.js";
+import {
+  CREATE_SHARE_ANNOTATIONS,
+  CREATE_SHARE_DESCRIPTION,
+  createShareInputSchema,
+  createShareResult,
+} from "./share-tool.js";
+import type { SharePayload } from "./share-url.js";
 // Type-only: the validator itself (and the ~200 KiB of Strudel behind it) is
 // imported by each transport's handler, not by this module. The shape comes
 // from the types leaf rather than from strudel-validate.ts on purpose: this
@@ -1113,6 +1121,218 @@ export function registerMusicPrompts(server: {
       p.name,
       p.config,
       (args: Record<string, string | undefined>) => p.build(args),
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Shared transport registration — prompts, tools, guides, and UI resources
+// -----------------------------------------------------------------------------
+
+export const EXT_APPS_MIME = "text/html;profile=mcp-app" as const;
+
+export interface SharedCapabilityServer {
+  server: { registerCapabilities(capabilities: unknown): void };
+  registerPrompt(name: string, config: unknown, cb: unknown): unknown;
+  registerTool(name: string, config: unknown, cb: unknown): unknown;
+  registerResource(name: string, uriOrTemplate: unknown, metadata: unknown, readCallback: unknown): unknown;
+}
+
+export interface SharedCapabilityHooks {
+  createShare: (payload: SharePayload) => Promise<string>;
+  context7ApiKey?: string;
+  searchCache?: {
+    get: (key: string) => Promise<string | null>;
+    put: (key: string, value: string) => Promise<void>;
+  };
+  parseAbc: ParseOnlyFn;
+  readSheetHtml: () => Promise<string> | string;
+  readStrudelHtml: () => Promise<string> | string;
+  strudelCsp?: { resourceDomains: string[]; connectDomains: string[] };
+}
+
+/**
+ * Register the capabilities shared identically by both transports (local stdio/HTTP
+ * and the Cloudflare Worker): UI extension advertisement, prompts, the 6 non-play
+ * tools, all 22 guide resources, and all 6 UI resources/templates.
+ */
+export function registerSharedCapabilities(
+  server: SharedCapabilityServer,
+  hooks: SharedCapabilityHooks,
+): void {
+  advertiseUiExtension(server.server);
+  registerMusicPrompts(server);
+
+  server.registerTool(
+    "create-share-link",
+    {
+      title: "Create Music Share Link",
+      description: CREATE_SHARE_DESCRIPTION,
+      inputSchema: createShareInputSchema,
+      annotations: CREATE_SHARE_ANNOTATIONS,
+    },
+    (args: z.infer<typeof createShareInputSchema>) =>
+      createShareResult(args, hooks.createShare),
+  );
+
+  server.registerTool(
+    "get-music-guide",
+    {
+      title: "Music Reference Guide",
+      description: GET_MUSIC_GUIDE_DESCRIPTION,
+      inputSchema: z.object({
+        topic: z
+          .enum(ABC_GUIDE_TOPICS)
+          .describe(GET_MUSIC_GUIDE_TOPIC_DESCRIPTION),
+      }),
+      annotations: GUIDE_TOOL_ANNOTATIONS,
+    },
+    async ({ topic }: { topic: (typeof ABC_GUIDE_TOPICS)[number] }): Promise<CallToolResult> => ({
+      content: [{ type: "text", text: ABC_GUIDES[topic] }],
+    }),
+  );
+
+  server.registerTool(
+    "get-strudel-guide",
+    {
+      title: "Strudel Reference Guide",
+      description: GET_STRUDEL_GUIDE_DESCRIPTION,
+      inputSchema: getStrudelGuideInputSchema,
+      annotations: GUIDE_TOOL_ANNOTATIONS,
+    },
+    async (args: z.infer<typeof getStrudelGuideInputSchema>) =>
+      buildStrudelGuideResult(args),
+  );
+
+  server.registerTool(
+    "search-music-docs",
+    {
+      title: "Search Music Documentation",
+      description: SEARCH_DOCS_DESCRIPTION,
+      inputSchema: searchDocsInputSchema,
+      annotations: SEARCH_TOOL_ANNOTATIONS,
+    },
+    async ({ query, library }: z.infer<typeof searchDocsInputSchema>) =>
+      searchMusicDocs(query, library, {
+        apiKey: hooks.context7ApiKey,
+        cacheGet: hooks.searchCache?.get,
+        cachePut: hooks.searchCache?.put,
+      }),
+  );
+
+  server.registerTool(
+    "analyze-harmony",
+    {
+      title: "Analyze Harmony",
+      description: ANALYZE_HARMONY_DESCRIPTION,
+      inputSchema: analyzeHarmonyInputSchema,
+      annotations: ANALYZE_HARMONY_ANNOTATIONS,
+    },
+    async (args: z.infer<typeof analyzeHarmonyInputSchema>) =>
+      buildAnalyzeHarmonyResult(args),
+  );
+
+  server.registerTool(
+    "convert-abc-to-strudel",
+    {
+      title: "Convert ABC to Strudel",
+      description: CONVERT_ABC_DESCRIPTION,
+      inputSchema: convertAbcInputSchema,
+      annotations: CONVERT_ABC_ANNOTATIONS,
+    },
+    async (args: AbcToStrudelArgs) =>
+      buildConvertAbcResult(args, hooks.parseAbc),
+  );
+
+  for (const topic of ABC_GUIDE_TOPICS) {
+    const uri = `music://guide/${topic}`;
+    server.registerResource(
+      `Music Guide: ${topic}`,
+      uri,
+      { mimeType: "text/plain", description: `Music reference: ${topic}` },
+      async () => ({
+        contents: [{ uri, mimeType: "text/plain" as const, text: ABC_GUIDES[topic] }],
+      }),
+    );
+  }
+
+  for (const topic of STRUDEL_GUIDE_TOPICS) {
+    const uri = `music://strudel-guide/${topic}`;
+    server.registerResource(
+      `Strudel Guide: ${topic}`,
+      uri,
+      { mimeType: "text/plain", description: `Strudel reference: ${topic}` },
+      async () => ({
+        contents: [{ uri, mimeType: "text/plain" as const, text: STRUDEL_GUIDES[topic] }],
+      }),
+    );
+  }
+
+  const sheetMeta = () => ({ ui: { csp: { ...SHEET_CSP } } });
+  const strudelCsp = hooks.strudelCsp ?? STRUDEL_CSP;
+  const strudelMeta = () => ({ ui: { csp: { ...strudelCsp } } });
+
+  server.registerResource(
+    "sheet-music-any-version",
+    new ResourceTemplate(SHEET_RESOURCE_TEMPLATE, { list: undefined }),
+    { mimeType: EXT_APPS_MIME, description: "Sheet Music Viewer UI (any release's URI)" },
+    async (uri: URL, { version }: { version?: string | string[] }) => {
+      if (!isReleaseVersion(version)) throw new Error(`Resource ${uri.href} not found`);
+      return {
+        contents: [{
+          uri: uri.href,
+          mimeType: EXT_APPS_MIME,
+          text: await hooks.readSheetHtml(),
+          _meta: sheetMeta(),
+        }],
+      };
+    },
+  );
+  for (const uri of [SHEET_RESOURCE_URI, LEGACY_SHEET_RESOURCE_URI]) {
+    server.registerResource(
+      uri,
+      uri,
+      { mimeType: EXT_APPS_MIME, description: "Sheet Music Viewer UI" },
+      async () => ({
+        contents: [{
+          uri,
+          mimeType: EXT_APPS_MIME,
+          text: await hooks.readSheetHtml(),
+          _meta: sheetMeta(),
+        }],
+      }),
+    );
+  }
+
+  server.registerResource(
+    "strudel-any-version",
+    new ResourceTemplate(STRUDEL_RESOURCE_TEMPLATE, { list: undefined }),
+    { mimeType: EXT_APPS_MIME, description: "Strudel Live Pattern REPL (any release's URI)" },
+    async (uri: URL, { version }: { version?: string | string[] }) => {
+      if (!isReleaseVersion(version)) throw new Error(`Resource ${uri.href} not found`);
+      return {
+        contents: [{
+          uri: uri.href,
+          mimeType: EXT_APPS_MIME,
+          text: await hooks.readStrudelHtml(),
+          _meta: strudelMeta(),
+        }],
+      };
+    },
+  );
+  for (const uri of [STRUDEL_RESOURCE_URI, LEGACY_STRUDEL_RESOURCE_URI]) {
+    server.registerResource(
+      uri,
+      uri,
+      { mimeType: EXT_APPS_MIME, description: "Strudel Live Pattern REPL" },
+      async () => ({
+        contents: [{
+          uri,
+          mimeType: EXT_APPS_MIME,
+          text: await hooks.readStrudelHtml(),
+          _meta: strudelMeta(),
+        }],
+      }),
     );
   }
 }

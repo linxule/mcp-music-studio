@@ -235,21 +235,11 @@ describe("spliceAt — the bar-quantized swap", () => {
   });
 });
 
-/** In-memory Durable Object storage with a controllable clock. */
+import { fakeDoState } from "./helpers/worker-harness";
+
 function fakeState() {
-  const map = new Map<string, unknown>();
-  let alarm: number | null = null;
-  const storage: SessionStorage = {
-    get: async <T>(k: string) => structuredClone(map.get(k)) as T | undefined,
-    put: async (k, v) => void map.set(k, structuredClone(v)),
-    deleteAll: async () => {
-      map.clear();
-      alarm = null;
-    },
-    setAlarm: async (t) => void (alarm = t),
-    getAlarm: async () => alarm,
-  };
-  return { storage, map, alarm: () => alarm };
+  const state = fakeDoState();
+  return { storage: state.storage, map: state.store, alarm: () => state.alarm };
 }
 
 function harness() {

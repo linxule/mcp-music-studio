@@ -1,3 +1,4 @@
+import { escapeHtml } from "../shared/safe-json.js";
 /**
  * @file A small isometric engine for the sheet widget's Stage: solids in 3D,
  * drawn as flat-toned SVG faces from any of four quarter-turn views.
@@ -10,9 +11,10 @@
  *
  *  - **Four views, sorted per view.** Painter's order is the only depth test,
  *    so a scene drawn in a fixed order breaks as soon as it turns. Here each
- *    part keeps its bounding box, and {@link orderByBoxes} sorts parts for the
- *    view at hand: two parts whose drawings overlap are ordered by an axis
- *    that separates their boxes, which is exact for boxes. Quarter turns keep
+ *    part keeps its bounding box, and {@link orderByBoxes} sorts parts in two
+ *    tiers: hard geometric separation (`behind`), then cycle-safe `pri` tie
+ *    breaks, with {@link resolvePartCycles} splitting any genuine 3D box
+ *    pinwheel along a separating plane before painting. Quarter turns keep
  *    every axis-aligned box axis-aligned, which is why the views are quarter
  *    turns and not a free spin.
  *  - **Colour by CSS variable.** A face carries only its tone band (`l`/`m`/
@@ -66,6 +68,8 @@ export interface Decal {
    * "apart" from the fingerboard under it — which then drew over it.
    */
   rect?: readonly [number, number, number, number];
+  /** Set when `splitPartAt` narrowed `rect`, so rendering clips `svg` to `rect` even in isometric mode. */
+  clipped?: boolean;
 }
 
 /** A 3D polyline (a string, a stand's leg) drawn with a CSS class. */
@@ -591,9 +595,13 @@ function fitOver(view: View, d: Decal, r: readonly [number, number, number, numb
  * is tiled until every piece is within DECAL_TOLERANCE of its plane.
  */
 export function decalPieces(view: View, d: Decal): { m: Affine; clip?: [number, number, number, number] }[] {
-  if (!view.eye || !d.rect) return [{ m: decalMatrix(view, d) }];
+  if (!view.eye || !d.rect) {
+    return [{ m: decalMatrix(view, d), ...(d.clipped && d.rect ? { clip: [...d.rect] as [number, number, number, number] } : {}) }];
+  }
   const whole = fitOver(view, d, d.rect);
-  if (whole.err <= DECAL_TOLERANCE) return [{ m: whole.m }];
+  if (whole.err <= DECAL_TOLERANCE) {
+    return [{ m: whole.m, ...(d.clipped ? { clip: [...d.rect] as [number, number, number, number] } : {}) }];
+  }
   // The gap grows with the square of a piece's size: split each long side enough.
   const [x0, y0, x1, y1] = d.rect;
   const n = Math.min(6, Math.ceil(Math.sqrt(whole.err / DECAL_TOLERANCE)));
@@ -646,9 +654,18 @@ export function behind(
 ): boolean | "apart" | null {
   let answer: boolean | null = null;
   for (let i = 0; i < 3; i++) {
+    const aBeforeB = a.vmax[i] <= b.vmin[i] + EPS;
+    const bBeforeA = b.vmax[i] <= a.vmin[i] + EPS;
     let axis: boolean | null = null;
-    if (a.vmax[i] <= b.vmin[i] + EPS) axis = true;
-    else if (b.vmax[i] <= a.vmin[i] + EPS) axis = false;
+    if (aBeforeB && !bBeforeA) axis = true;
+    else if (bBeforeA && !aBeforeB) axis = false;
+    else if (aBeforeB && bBeforeA) {
+      // Both boxes collapse into the same thin slab within EPS on this axis:
+      // only separate if their midpoints differ strictly beyond EPS.
+      const diff = (a.vmin[i] + a.vmax[i]) - (b.vmin[i] + b.vmax[i]);
+      if (diff < -EPS) axis = true;
+      else if (diff > EPS) axis = false;
+    }
     if (axis === null) continue;
     if (answer === null) answer = axis;
     else if (answer !== axis) return "apart";
@@ -656,46 +673,172 @@ export function behind(
   return answer;
 }
 
+/** Binary min-heap keyed by `(pri, depth, index)` for O(N log N) topological tie-breaking. */
+function pushHeap<T extends Sortable>(heap: number[], idx: number, items: readonly T[]): void {
+  heap.push(idx);
+  let i = heap.length - 1;
+  while (i > 0) {
+    const p = (i - 1) >> 1;
+    const a = heap[i], b = heap[p];
+    const cmp = items[a].pri - items[b].pri || items[a].depth - items[b].depth || a - b;
+    if (cmp >= 0) break;
+    heap[i] = b; heap[p] = a; i = p;
+  }
+}
+
+function popHeap<T extends Sortable>(heap: number[], items: readonly T[]): number {
+  const top = heap[0];
+  const last = heap.pop()!;
+  if (heap.length > 0) {
+    heap[0] = last;
+    let i = 0;
+    const n = heap.length;
+    for (;;) {
+      let best = i;
+      const l = 2 * i + 1, r = l + 1;
+      if (l < n) {
+        const a = heap[l], b = heap[best];
+        if (items[a].pri < items[b].pri || (items[a].pri === items[b].pri && (items[a].depth < items[b].depth || (items[a].depth === items[b].depth && a < b)))) best = l;
+      }
+      if (r < n) {
+        const a = heap[r], b = heap[best];
+        if (items[a].pri < items[b].pri || (items[a].pri === items[b].pri && (items[a].depth < items[b].depth || (items[a].depth === items[b].depth && a < b)))) best = r;
+      }
+      if (best === i) break;
+      const tmp = heap[i]; heap[i] = heap[best]; heap[best] = tmp;
+      i = best;
+    }
+  }
+  return top;
+}
+
 /**
- * Painter's order for items with boxes: a topological sort of "is behind"
- * between items whose drawings overlap. Overlapping boxes fall back to
- * `pri`, then to centre depth; a cycle (never seen for boxes) is broken at the
- * farthest remaining item.
+ * Two-tier painter's order for items with 3D boxes:
+ *  1. Hard geometric edges (`behind(a, b) === true | false`) when screen boxes overlap.
+ *  2. Soft edges on overlapping boxes (`behind === null`): `pri` tie-breaks
+ *     (`tier = 1`) tried before equal-`pri` `depth` tie-breaks (`tier = 0`),
+ *     added only when bitset reachability proves they cannot close a cycle.
+ *  3. Binary min-heap Kahn topological sort (O(N log N + E)), falling back to
+ *     lowest remaining `inDeg` / farthest depth only if raw input boxes already
+ *     contain a geometric 3D pinwheel cycle.
  */
 export function orderByBoxes<T extends Sortable>(items: T[]): T[] {
   const n = items.length;
+  if (n <= 1) return items.slice();
   const after: number[][] = Array.from({ length: n }, () => []);
-  const inDeg = new Array<number>(n).fill(0);
+  const before: number[][] = Array.from({ length: n }, () => []);
+  const inDeg = new Int32Array(n);
+  // [u, v, tier (1 = pri, 0 = depth), delta]
+  const softEdges: Array<[number, number, number, number]> = [];
+
   for (let i = 0; i < n; i++) {
     const a = items[i];
     for (let j = i + 1; j < n; j++) {
       const b = items[j];
       if (a.sx1 <= b.sx0 || b.sx1 <= a.sx0 || a.sy1 <= b.sy0 || b.sy1 <= a.sy0) continue;
-      let first = behind(a, b);
-      if (first === "apart") continue;
-      if (first === null) first = a.pri !== b.pri ? a.pri < b.pri : a.depth <= b.depth;
-      if (first) { after[i].push(j); inDeg[j]++; } else { after[j].push(i); inDeg[i]++; }
+      const bh = behind(a, b);
+      if (bh === "apart") continue;
+      if (bh === null) {
+        if (a.pri !== b.pri) {
+          const u = a.pri < b.pri ? i : j;
+          const v = a.pri < b.pri ? j : i;
+          softEdges.push([u, v, 1, Math.abs(a.pri - b.pri)]);
+        } else if (a.depth !== b.depth) {
+          const u = a.depth < b.depth ? i : j;
+          const v = a.depth < b.depth ? j : i;
+          softEdges.push([u, v, 0, Math.abs(a.depth - b.depth)]);
+        }
+        continue;
+      }
+      if (bh) { after[i].push(j); before[j].push(i); inDeg[j]++; }
+      else { after[j].push(i); before[i].push(j); inDeg[i]++; }
     }
   }
-  const done = new Array<boolean>(n).fill(false);
-  const out: T[] = [];
-  for (let k = 0; k < n; k++) {
-    let pick = -1;
-    for (let i = 0; i < n; i++) {
-      if (done[i] || inDeg[i] > 0) continue;
-      if (pick < 0 || items[i].depth < items[pick].depth) pick = i;
+
+  // Tier 2: admit soft `pri` edges before equal-`pri` depth edges, only if they cannot close a cycle.
+  if (softEdges.length > 0) {
+    const words = (n + 31) >>> 5;
+    const reaches: Uint32Array[] = Array.from({ length: n }, (_, i) => {
+      const bs = new Uint32Array(words);
+      bs[i >>> 5] |= 1 << (i & 31);
+      return bs;
+    });
+    // Compute initial Tier-1 transitive closure in reverse topological order.
+    const tmpDeg = new Int32Array(inDeg);
+    const topo: number[] = [];
+    for (let i = 0; i < n; i++) if (tmpDeg[i] === 0) topo.push(i);
+    for (let k = 0; k < topo.length; k++) {
+      for (const v of after[topo[k]]) if (--tmpDeg[v] === 0) topo.push(v);
     }
-    if (pick < 0) {
-      // A cycle: free the item that waits on the fewest others (farthest first on a tie),
-      // so nothing outside the cycle is drawn before what must come before it.
-      for (let i = 0; i < n; i++) {
-        if (done[i]) continue;
-        if (pick < 0 || inDeg[i] < inDeg[pick] || (inDeg[i] === inDeg[pick] && items[i].depth < items[pick].depth)) pick = i;
+    for (let k = topo.length - 1; k >= 0; k--) {
+      const u = topo[k];
+      const ru = reaches[u];
+      for (const v of after[u]) {
+        const rv = reaches[v];
+        for (let w = 0; w < words; w++) ru[w] |= rv[w];
       }
     }
-    done[pick] = true;
+    // All `pri` edges first (tier 1 > tier 0), then largest separation first.
+    softEdges.sort((a, b) => (b[2] - a[2]) || (b[3] - a[3]));
+    for (const [u, v] of softEdges) {
+      // Skip if v already reaches u (would create cycle u -> v -> ... -> u).
+      if ((reaches[v][u >>> 5] & (1 << (u & 31))) !== 0) continue;
+      if ((reaches[u][v >>> 5] & (1 << (v & 31))) !== 0) continue; // already ordered
+      after[u].push(v);
+      before[v].push(u);
+      inDeg[v]++;
+      // Propagate reaches[v] into u and all ancestors of u.
+      const rv = reaches[v];
+      const stack = [u];
+      const seen = new Uint8Array(n);
+      seen[u] = 1;
+      while (stack.length > 0) {
+        const x = stack.pop()!;
+        const rx = reaches[x];
+        let changed = false;
+        for (let w = 0; w < words; w++) {
+          const next = rx[w] | rv[w];
+          if (next !== rx[w]) { rx[w] = next; changed = true; }
+        }
+        if (changed) {
+          for (const p of before[x]) if (!seen[p]) { seen[p] = 1; stack.push(p); }
+        }
+      }
+    }
+  }
+
+  // Tier 3: O(N log N + E) Kahn sort with binary min-heap.
+  const done = new Uint8Array(n);
+  const heap: number[] = [];
+  for (let i = 0; i < n; i++) if (inDeg[i] === 0) pushHeap(heap, i, items);
+  const out: T[] = [];
+  while (out.length < n) {
+    let pick: number;
+    if (heap.length > 0) {
+      pick = popHeap(heap, items);
+    } else {
+      // Fallback only if raw geometric boxes themselves formed a cycle.
+      pick = -1;
+      for (let i = 0; i < n; i++) {
+        if (done[i]) continue;
+        if (
+          pick < 0 ||
+          inDeg[i] < inDeg[pick] ||
+          (inDeg[i] === inDeg[pick] &&
+            (items[i].pri < items[pick].pri ||
+              (items[i].pri === items[pick].pri && items[i].depth < items[pick].depth)))
+        ) {
+          pick = i;
+        }
+      }
+    }
+    if (done[pick]) continue;
+    done[pick] = 1;
     out.push(items[pick]);
-    for (const j of after[pick]) inDeg[j]--;
+    for (const j of after[pick]) {
+      inDeg[j]--;
+      if (inDeg[j] === 0 && !done[j]) pushHeap(heap, j, items);
+    }
   }
   return out;
 }
@@ -729,9 +872,7 @@ const pathOf = (pts: Iterable<[number, number]>, close = true) => {
   return close ? d + "Z" : d;
 };
 
-export function escapeXml(text: string): string {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
+export const escapeXml = escapeHtml;
 
 /**
  * The faces of a part that are seen. A smooth strip seen on its own between two
@@ -780,7 +921,7 @@ function partSvg(view: View, p: Part): string {
   // A curved surface's ink: its two rims, and the edge where it turns away.
   let ink = "";
   for (const f of faces) {
-    if (!f.strip) continue;
+    if (!f.strip || f.pts.length !== 4) continue;
     const [id, i, n, rims = 3] = f.strip;
     const seen = strips.get(id)!;
     const [a, b, c, d] = f.pts.map((q) => view.P(q));
@@ -837,6 +978,193 @@ export function hull2(points: [number, number][]): [number, number][] {
   }
   lo.pop(); up.pop();
   return lo.concat(up);
+}
+
+/** Clip a convex/simple polygon against half-space `p[axis] <= cut` (keepLo) or `>= cut` (!keepLo). */
+function clipPolygon(pts: readonly Vec3[], axis: 0 | 1 | 2, cut: number, keepLo: boolean): Vec3[] {
+  if (pts.length === 0) return [];
+  const inside = (p: Vec3) => (keepLo ? p[axis] <= cut + EPS : p[axis] >= cut - EPS);
+  if (pts.every(inside)) return pts as Vec3[];
+  const out: Vec3[] = [];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    const ina = inside(a);
+    const inb = inside(b);
+    if (ina) out.push(a);
+    if (ina !== inb) {
+      const denom = b[axis] - a[axis];
+      const t = Math.abs(denom) > 1e-12 ? Math.max(0, Math.min(1, (cut - a[axis]) / denom)) : 0.5;
+      out.push([
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+      ]);
+    }
+  }
+  return out.length >= 3 ? out : [];
+}
+
+/** Clip an axis-aligned decal's rect along `axis = cut`, or assign by center if oblique. */
+function clipDecalAt(d: Decal, axis: 0 | 1 | 2, cut: number, keepLo: boolean): Decal | null {
+  if (!d.rect) {
+    const mid = d.o[axis];
+    return (keepLo ? mid <= cut : mid > cut) ? d : null;
+  }
+  const uA = d.u[axis], vA = d.v[axis], oA = d.o[axis];
+  const [x0, y0, x1, y1] = d.rect;
+  if (Math.abs(uA) < 1e-9 && Math.abs(vA) < 1e-9) {
+    return (keepLo ? oA <= cut : oA > cut) ? d : null;
+  }
+  const clipRange = (a0: number, a1: number, coeff: number): [number, number] | null => {
+    const tCut = (cut - oA) / coeff;
+    const lo = Math.min(a0, a1), hi = Math.max(a0, a1);
+    const wantUpper = keepLo ? coeff < 0 : coeff > 0;
+    const nLo = wantUpper ? Math.max(lo, tCut) : lo;
+    const nHi = wantUpper ? hi : Math.min(hi, tCut);
+    return nHi - nLo > 1e-6 ? (a0 <= a1 ? [nLo, nHi] : [nHi, nLo]) : null;
+  };
+  if (Math.abs(vA) < 1e-9) {
+    const r = clipRange(x0, x1, uA);
+    return r ? { ...d, rect: [r[0], y0, r[1], y1], clipped: true } : null;
+  }
+  if (Math.abs(uA) < 1e-9) {
+    const r = clipRange(y0, y1, vA);
+    return r ? { ...d, rect: [x0, r[0], x1, r[1]], clipped: true } : null;
+  }
+  const mid = centroid(decalCorners(d));
+  return (keepLo ? mid[axis] <= cut : mid[axis] > cut) ? d : null;
+}
+
+/** Split a Part along axis `axis = cut` into low and high halves (only non-empty halves returned). */
+function splitPartAt(p: Part, axis: 0 | 1 | 2, cut: number): Part[] {
+  const clampVec = (v: Vec3, fn: (a: number, b: number) => number): Vec3 => [
+    axis === 0 ? fn(v[0], cut) : v[0],
+    axis === 1 ? fn(v[1], cut) : v[1],
+    axis === 2 ? fn(v[2], cut) : v[2],
+  ];
+  const buildHalf = (keepLo: boolean): Part | null => {
+    const faces: Face[] = [];
+    for (const f of p.faces) {
+      const pts = clipPolygon(f.pts, axis, cut, keepLo);
+      if (pts.length >= 3) faces.push({ ...f, pts, ...(pts !== f.pts ? { strip: undefined } : {}) });
+    }
+    const strokes: Stroke[] = [];
+    for (const st of p.strokes) {
+      const mid = centroid(st.pts);
+      if (keepLo ? mid[axis] <= cut : mid[axis] > cut) strokes.push(st);
+    }
+    const decals: Decal[] = [];
+    for (const d of p.decals) {
+      const cd = clipDecalAt(d, axis, cut, keepLo);
+      if (cd) decals.push(cd);
+    }
+    if (faces.length === 0 && strokes.length === 0 && decals.length === 0) return null;
+    const out = part(p.mat, faces, {
+      key: p.key,
+      cls: p.cls,
+      pri: p.pri,
+      decals,
+      strokes,
+      sortFaces: p.sortFaces,
+      when: p.when,
+      shadow: p.shadow,
+    });
+    // Guarantee bisection shrinks bounding extent without ever inverting min > max.
+    if (keepLo) {
+      out.box = { min: clampVec(out.box.min, Math.min), max: clampVec(out.box.max, Math.min) };
+    } else {
+      out.box = { min: clampVec(out.box.min, Math.max), max: clampVec(out.box.max, Math.max) };
+    }
+    return out;
+  };
+  const lo = buildHalf(true);
+  const hi = buildHalf(false);
+  const halves = [lo, hi].filter((x): x is Part => x !== null);
+  return halves.length > 0 ? halves : [p];
+}
+
+/** Tarjan's strongly connected components on Tier-1 geometric occlusion edges. */
+function geometricCycleMembers(view: View, parts: readonly Part[]): Set<number> {
+  const n = parts.length;
+  const items = parts.map((p) => sortable(view, p.box, partScreenPoints(view, p), p.pri));
+  const adj: number[][] = Array.from({ length: n }, () => []);
+  for (let i = 0; i < n; i++) {
+    const a = items[i];
+    for (let j = i + 1; j < n; j++) {
+      const b = items[j];
+      if (a.sx1 <= b.sx0 || b.sx1 <= a.sx0 || a.sy1 <= b.sy0 || b.sy1 <= a.sy0) continue;
+      const bh = behind(a, b);
+      if (bh === true) adj[i].push(j);
+      else if (bh === false) adj[j].push(i);
+    }
+  }
+  let index = 0;
+  const indices = new Int32Array(n).fill(-1);
+  const low = new Int32Array(n);
+  const onStack = new Uint8Array(n);
+  const stack: number[] = [];
+  const inCycle = new Set<number>();
+
+  const visit = (v: number) => {
+    indices[v] = low[v] = index++;
+    stack.push(v);
+    onStack[v] = 1;
+    for (const w of adj[v]) {
+      if (indices[w] === -1) {
+        visit(w);
+        if (low[w] < low[v]) low[v] = low[w];
+      } else if (onStack[w]) {
+        if (indices[w] < low[v]) low[v] = indices[w];
+      }
+    }
+    if (low[v] === indices[v]) {
+      const scc: number[] = [];
+      for (;;) {
+        const w = stack.pop()!;
+        onStack[w] = 0;
+        scc.push(w);
+        if (w === v) break;
+      }
+      if (scc.length > 1) for (const w of scc) inCycle.add(w);
+    }
+  };
+  for (let i = 0; i < n; i++) if (indices[i] === -1) visit(i);
+  return inCycle;
+}
+
+/**
+ * Split parts involved in a genuine geometric 3D occlusion cycle (e.g. a
+ * 3-box pinwheel) along their longest bounding axis until acyclic.
+ */
+export function resolvePartCycles(view: View, parts: readonly Part[], maxDepth = 16): Part[] {
+  let current = parts.slice();
+  for (let pass = 0; pass < maxDepth; pass++) {
+    const cycle = geometricCycleMembers(view, current);
+    if (cycle.size === 0) break;
+    // Pick the cycle member with the largest 3D extent to bisect.
+    let bestIdx = -1;
+    let bestAxis: 0 | 1 | 2 = 0;
+    let bestSpan = -1;
+    for (const idx of cycle) {
+      const b = current[idx].box;
+      for (const axis of [0, 1, 2] as const) {
+        const span = b.max[axis] - b.min[axis];
+        if (span > bestSpan) {
+          bestSpan = span;
+          bestIdx = idx;
+          bestAxis = axis;
+        }
+      }
+    }
+    if (bestIdx < 0 || bestSpan <= 1e-4) break;
+    const target = current[bestIdx];
+    const cut = (target.box.min[bestAxis] + target.box.max[bestAxis]) / 2;
+    const split = splitPartAt(target, bestAxis, cut);
+    if (split.length <= 1) break;
+    current.splice(bestIdx, 1, ...split);
+  }
+  return current;
 }
 
 /** One object's parts in the order they are painted from `view`. */
@@ -909,7 +1237,8 @@ export function renderScene(scene: Scene, turn: Turn, clipId = "stage-floor"): R
     svg += `<g class="shadow" clip-path="url(#${clipId})">${shadows.join("")}</g>`;
   }
   for (const { obj } of orderByBoxes(placed)) {
-    svg += `<g class="obj${obj.cls ? " " + obj.cls : ""}" data-obj="${escapeXml(obj.id)}">${paintOrder(obj.parts, view).map((p) => partSvg(view, p)).join("")}</g>`;
+    const resolved = resolvePartCycles(view, obj.parts);
+    svg += `<g class="obj${obj.cls ? " " + obj.cls : ""}" data-obj="${escapeXml(obj.id)}">${paintOrder(resolved, view).map((p) => partSvg(view, p)).join("")}</g>`;
   }
   return { svg, bounds: rectOf(all), objects };
 }

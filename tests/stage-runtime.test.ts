@@ -5,53 +5,7 @@ import { note, s, signal } from "@strudel/core";
 import { mini } from "@strudel/mini";
 import { describe, expect, it, vi } from "vitest";
 import { createStage, guardBrowserSpeech, type StageEnv } from "../src/shared/stage-runtime";
-
-function harness(overrides: Partial<StageEnv> = {}) {
-  const frames = new Map<number, (ms: number) => void>();
-  let nextId = 1;
-  let now: number | null = 0;
-  let playing = true;
-  let ms = 0;
-  let deliverTap: ((x: number, y: number) => void) | null = null;
-  const errors: Array<[string, unknown]> = [];
-  const env: StageEnv = {
-    audibleCycle: () => now,
-    isPlaying: () => playing,
-    requestFrame: (cb) => {
-      const id = nextId++;
-      frames.set(id, cb);
-      return id;
-    },
-    cancelFrame: (id) => void frames.delete(id),
-    listenTaps: (deliver) => {
-      deliverTap = deliver;
-      return () => {
-        deliverTap = null;
-      };
-    },
-    reportError: (api, err) => void errors.push([api, err]),
-    ...overrides,
-  };
-  const stage = createStage(env);
-  return {
-    stage,
-    errors,
-    /** Run one animation frame at `cycle`. */
-    frame(cycle: number | null, stepMs = 16) {
-      now = cycle;
-      ms += stepMs;
-      const pending = [...frames.values()];
-      frames.clear();
-      for (const cb of pending) cb(ms);
-    },
-    framesQueued: () => frames.size,
-    tap: (x: number, y: number) => deliverTap?.(x, y),
-    listening: () => deliverTap !== null,
-    setPlaying: (p: boolean) => {
-      playing = p;
-    },
-  };
-}
+import { createStageHarness as harness } from "./helpers/studio-harness";
 
 describe("cycle()", () => {
   it("is the audible cycle, and holds its last value when there is none", () => {

@@ -19,10 +19,17 @@
 //
 // Requests to the hosted /tts are routed to the local Worker (TTS_ORIGIN).
 import { appendFileSync } from "node:fs";
-import { engine, BROWSER } from "./lib/engine.mjs";
 import { yin } from "../src/shared/sing-dsp.ts";
 import { midiToHz } from "../src/shared/sing.ts";
 import { noteNameToMidi } from "../src/shared/hap-number.ts";
+import {
+  BROWSER,
+  createReporter,
+  engine,
+  loadHarness,
+  openPage,
+  sleep,
+} from "./lib/verify-harness.mjs";
 
 const HARNESS = process.env.HARNESS ?? "http://localhost:5177/";
 const TTS_ORIGIN = process.env.TTS_ORIGIN ?? "http://127.0.0.1:8841";
@@ -105,12 +112,7 @@ function measure(x, rate) {
   return { median, weighted, windows: found.length };
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const fail = (msg) => {
-  console.error(`✗ ${msg}`);
-  process.exitCode = 1;
-};
-const ok = (msg) => console.log(`✓ ${msg}`);
+const { ok, fail } = createReporter();
 
 // Records what reaches every AudioContext's destination, with the context
 // time of each block and the widget's audible cycle() over time.
@@ -149,20 +151,24 @@ const RECORDER = `(() => {
 })();`;
 
 const browser = await engine.launch({ headless: true, args: ["--autoplay-policy=no-user-gesture-required"] });
-const context = await browser.newContext({ viewport: { width: 1000, height: 900 } });
-await context.addInitScript(RECORDER);
-// The harness page (the host) receives the widget's model reports: keep them,
-// to read which octave 'auto' chose.
-await context.addInitScript(`(() => {
-  if (window !== window.top) return;
-  globalThis.__reports = [];
-  window.addEventListener('message', (e) => {
-    const d = e.data;
-    if (d && d.method === 'ui/update-model-context') {
-      for (const c of d.params?.content ?? []) if (c?.type === 'text') globalThis.__reports.push(String(c.text));
-    }
-  });
-})();`);
+const { context, page } = await openPage(browser, {
+  viewport: { width: 1000, height: 900 },
+  initScripts: [
+    RECORDER,
+    // The harness page (the host) receives the widget's model reports: keep them,
+    // to read which octave 'auto' chose.
+    `(() => {
+      if (window !== window.top) return;
+      globalThis.__reports = [];
+      window.addEventListener('message', (e) => {
+        const d = e.data;
+        if (d && d.method === 'ui/update-model-context') {
+          for (const c of d.params?.content ?? []) if (c?.type === 'text') globalThis.__reports.push(String(c.text));
+        }
+      });
+    })();`,
+  ],
+});
 const tts = [];
 await context.route("https://music-studio.linxule.com/tts**", async (route) => {
   const url = new URL(route.request().url());
@@ -170,18 +176,11 @@ await context.route("https://music-studio.linxule.com/tts**", async (route) => {
   tts.push(`${url.searchParams.get("words") ? "words" : "clip"} ${res.status}`);
   await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) });
 });
-const page = await context.newPage();
 const errors = [];
 page.on("console", (m) => (m.type() === "error" || /could not load|not found/i.test(m.text())) && errors.push(m.text()));
 page.on("pageerror", (e) => errors.push(String(e)));
 
-await page.goto(HARNESS);
-await page.waitForFunction(() => document.getElementById("state")?.textContent?.startsWith("connected"), null, { timeout: 30000 });
-await page.fill("#args", JSON.stringify({ code: CODE, autoplay: true }));
-await page.click("#send");
-const frame = () => page.frames().find((f) => f.url().includes("/widgets/"));
-for (let i = 0; i < 100 && !frame(); i++) await sleep(100);
-if (!frame()) throw new Error("the widget never loaded");
+const { frame } = await loadHarness(page, HARNESS, { args: { code: CODE, autoplay: true } });
 await sleep(1500);
 await page.mouse.click(500, 700); // a gesture inside the page, after Strudel loaded
 

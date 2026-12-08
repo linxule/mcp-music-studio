@@ -11,44 +11,26 @@
 //
 //   bun run build && bunx vite --config dev/vite.config.ts --host 127.0.0.1 --port 5188
 //   BASE=http://127.0.0.1:5188 bun scripts/verify-swap.mjs
-import { engine } from "./lib/engine.mjs";
+import {
+  createReporter,
+  cycleLevelTap,
+  engine,
+  openPage,
+  sleep,
+} from "./lib/verify-harness.mjs";
 
 const BASE = process.env.BASE ?? "http://127.0.0.1:5188";
 const QUANTIZE = 4;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let failed = 0;
-const ok = (m) => console.log(`✓ ${m}`);
-const fail = (m) => (failed++, console.error(`✗ ${m}`));
-
-// Per-sample peak binned by the widget's own cycle() (as in verify-session.mjs).
-const LEVEL_TAP = `(() => {
-  if (!globalThis.BaseAudioContext) return;
-  const desc = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'destination');
-  const taps = new WeakMap();
-  globalThis.__levels = [];
-  Object.defineProperty(BaseAudioContext.prototype, 'destination', { configurable: true, get() {
-    if (typeof this.createAnalyser !== 'function' || this instanceof OfflineAudioContext) return desc.get.call(this);
-    let t = taps.get(this);
-    if (!t) {
-      const real = desc.get.call(this), g = this.createGain(), a = this.createAnalyser();
-      a.fftSize = 512; g.connect(real); g.connect(a);
-      Object.defineProperty(g, 'maxChannelCount', { value: real.maxChannelCount || 2 });
-      const buf = new Float32Array(a.fftSize);
-      setInterval(() => { a.getFloatTimeDomainData(buf); let p = 0; for (const v of buf) p = Math.max(p, Math.abs(v));
-        globalThis.__levels.push([p, typeof globalThis.cycle === 'function' ? globalThis.cycle() : NaN]); }, 10);
-      t = g; taps.set(this, t);
-    }
-    return t;
-  } });
-})();`;
+const { ok, fail, finish } = createReporter();
 
 const SILENT = `setcps(0.5)\ns("bd*4").gain(0)`;
 const LOUD = `setcps(0.5)\ns("bd*4").gain(0.9)`;
 
 const browser = await engine.launch({ headless: true });
-const ctx = await browser.newContext({ viewport: { width: 1400, height: 1000 } });
-await ctx.addInitScript(LEVEL_TAP);
-const page = await ctx.newPage();
+const { page } = await openPage(browser, {
+  viewport: { width: 1400, height: 1000 },
+  initScripts: [cycleLevelTap()],
+});
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 await page.goto(`${BASE}/app-tools.html`);
@@ -221,5 +203,4 @@ await call("stop-music", { instanceId: (await read()).instanceId });
 
 errors.length ? fail(`page errors: ${errors.join(" | ").slice(0, 300)}`) : ok("no page errors");
 await browser.close();
-console.log(failed ? `${failed} failed` : "all passed");
-process.exitCode = failed ? 1 : 0;
+finish();

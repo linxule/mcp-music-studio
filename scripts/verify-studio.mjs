@@ -8,41 +8,27 @@
 //
 //   bun run build && bunx vite --config dev/vite.config.ts --host 127.0.0.1 --port 5188
 //   BASE=http://127.0.0.1:5188 node scripts/verify-studio.mjs
-import { BROWSER, engine } from "./lib/engine.mjs";
+import {
+  BROWSER,
+  LEVEL_TAP,
+  createReporter,
+  engine,
+  openPage,
+  sleep,
+} from "./lib/verify-harness.mjs";
 
 const BASE = process.env.BASE ?? "http://127.0.0.1:5188";
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let failed = 0;
-const ok = (msg) => console.log(`✓ ${msg}`);
-const fail = (msg) => {
-  failed++;
-  console.error(`✗ ${msg}`);
-};
-const check = (cond, msg, detail = "") => (cond ? ok(msg) : fail(detail ? `${msg} — ${detail}` : msg));
+const { check, finish } = createReporter();
 // WebKit (Linux CI) raises this benign layout notice as a page error; it is
 // not a failure of ours (the spec fires it as an error event, harmlessly).
 const real = (message) => !/^ResizeObserver loop/.test(message);
 
-const LEVEL_TAP = `(() => {
-  const desc = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'destination');
-  const taps = new WeakMap(); globalThis.__peak = 0;
-  Object.defineProperty(BaseAudioContext.prototype, 'destination', { configurable: true, get() {
-    if (this instanceof OfflineAudioContext) return desc.get.call(this);
-    let t = taps.get(this);
-    if (!t) { const real = desc.get.call(this), g = this.createGain(), a = this.createAnalyser();
-      a.fftSize = 512; g.connect(real); g.connect(a);
-      Object.defineProperty(g, 'maxChannelCount', { value: real.maxChannelCount || 2 });
-      const buf = new Float32Array(512);
-      setInterval(() => { a.getFloatTimeDomainData(buf); let p = 0; for (const v of buf) p = Math.max(p, Math.abs(v)); globalThis.__peak = Math.max(globalThis.__peak, p); }, 10);
-      t = g; taps.set(this, t); }
-    return t; } });
-})();`;
-
 // ---- 1. app-tools.html -------------------------------------------------------
 const browser = await engine.launch({ headless: true });
-const ctx = await browser.newContext({ viewport: { width: 1400, height: 1000 } });
-await ctx.addInitScript(LEVEL_TAP);
-const page = await ctx.newPage();
+const { page } = await openPage(browser, {
+  viewport: { width: 1400, height: 1000 },
+  initScripts: [LEVEL_TAP],
+});
 const errors = [];
 page.on("pageerror", (e) => real(e.message) && errors.push(e.message));
 await page.goto(`${BASE}/app-tools.html`);
@@ -122,14 +108,17 @@ if (BROWSER === "chromium") {
 }
 
 const b3 = await engine.launch({ headless: true });
-const c3 = await b3.newContext({ viewport: { width: 1400, height: 1000 } });
-await c3.addInitScript(LEVEL_TAP);
-await c3.addInitScript(() => {
-  if (!location.pathname.endsWith("/studio.html")) return;
-  window.__tools = {};
-  Object.defineProperty(document, "modelContext", { value: { registerTool(t) { window.__tools[t.name] = t; } }, configurable: true });
+const { page: sp } = await openPage(b3, {
+  viewport: { width: 1400, height: 1000 },
+  initScripts: [
+    LEVEL_TAP,
+    () => {
+      if (!location.pathname.endsWith("/studio.html")) return;
+      window.__tools = {};
+      Object.defineProperty(document, "modelContext", { value: { registerTool(t) { window.__tools[t.name] = t; } }, configurable: true });
+    },
+  ],
 });
-const sp = await c3.newPage();
 const se = [];
 sp.on("pageerror", (e) => real(e.message) && se.push(e.message));
 await sp.goto(`${BASE}/studio.html`);
@@ -175,5 +164,4 @@ check(!r.isError && undone.args.code.includes('s("bd*4, hh*8")') && undone.playb
 check(se.length === 0, "studio: no page errors", se.join(" | "));
 await b3.close();
 
-console.log(failed ? `${failed} failed` : "all passed");
-process.exitCode = failed ? 1 : 0;
+finish();

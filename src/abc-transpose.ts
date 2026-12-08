@@ -87,16 +87,42 @@ function maskGraceGroups(abc: string): Masked | null {
   const groups: string[] = [];
   const keys: string[] = [];
   const out: string[] = [];
+  const voiceKeys = new Map<string, string>();
+  let currentVoice = "";
+  let defaultKey = "";
   let key = "";
   let inBody = false;
 
+  const setKey = (nextKey: string) => {
+    key = nextKey;
+    if (currentVoice) voiceKeys.set(currentVoice, nextKey);
+    else defaultKey = nextKey;
+  };
+  const switchVoice = (voiceSpec: string) => {
+    currentVoice = voiceSpec.trim().split(/\s+/)[0] ?? "";
+    key = voiceKeys.get(currentVoice) ?? defaultKey;
+  };
+
   for (const line of abc.split("\n")) {
-    // Track the key in force: a header `K:` opens the body, and either form can
-    // change the key later on.
-    const header = /^K:\s*(.*)$/.exec(line);
-    if (header) {
-      key = header[1]!.trim();
+    if (/^X:\s*/.test(line)) {
+      voiceKeys.clear();
+      currentVoice = "";
+      defaultKey = "";
+      key = "";
+      inBody = false;
+      out.push(line);
+      continue;
+    }
+    const keyHeader = /^K:\s*(.*)$/.exec(line);
+    if (keyHeader) {
       inBody = true;
+      setKey(keyHeader[1]!.trim());
+      out.push(line);
+      continue;
+    }
+    const voiceHeader = /^V:\s*(.*)$/.exec(line);
+    if (voiceHeader) {
+      if (inBody) switchVoice(voiceHeader[1]!);
       out.push(line);
       continue;
     }
@@ -125,23 +151,30 @@ function maskGraceGroups(abc: string): Masked | null {
         i = end + 1;
         continue;
       }
+      if (ch === "%") {
+        // Inline ABC comment runs to end of line.
+        result += line.slice(i);
+        break;
+      }
+      if (ch === "[") {
+        const inlineField = /^\[([A-Za-z]):\s*([^\]]*)\]/.exec(line.slice(i));
+        if (inlineField) {
+          const field = inlineField[1]!;
+          const val = inlineField[2]!.trim();
+          if (field === "K") setKey(val);
+          else if (field === "V") switchVoice(val);
+          result += inlineField[0];
+          i += inlineField[0].length;
+          continue;
+        }
+      }
       if (ch === "{") {
         const end = line.indexOf("}", i + 1);
         if (end < 0) return null; // unterminated group — don't touch this tune
-        // An inline `[K:...]` earlier on the line may have changed the key.
-        const inlineKey = /\[K:\s*([^\]]*)\]/g;
-        let last: RegExpExecArray | null;
-        let localKey = key;
-        for (
-          last = inlineKey.exec(line.slice(0, i));
-          last;
-          last = inlineKey.exec(line.slice(0, i))
-        ) {
-          localKey = last[1]!.trim();
-        }
+        if (key.toLowerCase() === "none") return null;
         result += marker(groups.length);
         groups.push(line.slice(i + 1, end));
-        keys.push(localKey);
+        keys.push(key);
         i = end + 1;
         continue;
       }
@@ -199,6 +232,63 @@ function shapeOf(parsed: ABCJS.TuneObjectArray): { notes: number; graces: number
           for (const el of voice as Record<string, any>[]) {
             notes += (el.pitches as unknown[] | undefined)?.length ?? 0;
             graces += (el.gracenotes as unknown[] | undefined)?.length ?? 0;
+          }
+        }
+      }
+    }
+  }
+  return { notes, graces };
+}
+
+const DIATONIC_BASE = [0, 2, 4, 5, 7, 9, 11] as const;
+const LETTER_DEGREE: Record<string, number> = { c: 0, d: 1, e: 2, f: 3, g: 4, a: 5, b: 6 };
+const ACC_OFFSET: Record<string, number> = {
+  dblflat: -2,
+  flat: -1,
+  natural: 0,
+  sharp: 1,
+  dblsharp: 2,
+};
+
+function keyAccMap(accidentals: Array<{ acc?: string; note?: string }> | undefined): Map<number, number> {
+  const m = new Map<number, number>();
+  for (const a of accidentals ?? []) {
+    const deg = a.note ? LETTER_DEGREE[a.note.toLowerCase()] : undefined;
+    const off = a.acc ? ACC_OFFSET[a.acc] : undefined;
+    if (deg !== undefined && off !== undefined && off !== 0) m.set(deg, off);
+  }
+  return m;
+}
+
+/** Extract MIDI pitches for every note and grace note to catch inline-key mis-shifts by strTranspose. */
+function midisOf(parsed: ABCJS.TuneObjectArray): { notes: number[]; graces: number[] } {
+  const notes: number[] = [];
+  const graces: number[] = [];
+  for (const tune of parsed as unknown as Record<string, any>[]) {
+    for (const line of (tune.lines as any[]) ?? []) {
+      for (const staff of (line.staff as any[]) ?? []) {
+        let keyAcc = keyAccMap(staff.key?.accidentals);
+        for (const voice of (staff.voices as any[]) ?? []) {
+          let measureAcc = new Map<number, number>();
+          const toMidi = (p: Record<string, any>) => {
+            const step = Number(p.pitch);
+            const deg = ((step % 7) + 7) % 7;
+            const oct = Math.floor(step / 7);
+            if (typeof p.accidental === "string" && p.accidental in ACC_OFFSET) {
+              measureAcc.set(step, ACC_OFFSET[p.accidental]!);
+            }
+            const acc = measureAcc.get(step) ?? keyAcc.get(deg) ?? 0;
+            return 60 + oct * 12 + DIATONIC_BASE[deg]! + acc;
+          };
+          for (const el of voice as Record<string, any>[]) {
+            if (el.el_type === "bar") measureAcc = new Map<number, number>();
+            else if (el.el_type === "key") keyAcc = keyAccMap(el.accidentals);
+            for (const g of (el.gracenotes as Record<string, any>[] | undefined) ?? []) {
+              if (typeof g.pitch === "number") graces.push(toMidi(g));
+            }
+            for (const p of (el.pitches as Record<string, any>[] | undefined) ?? []) {
+              if (typeof p.pitch === "number") notes.push(toMidi(p));
+            }
           }
         }
       }
@@ -334,6 +424,17 @@ export function transposeAbcDetailed(
     const fresh = [...warningsOf(after)].filter((w) => !known.has(w));
     if (fresh.length > 0) {
       return audioOnly(abc, shift, `the transposed notation did not parse cleanly (${fresh[0]})`);
+    }
+    // Check MIDI intervals (abcjs strTranspose ignores inline [K:...] when spelling notes).
+    const mFrom = midisOf(before);
+    const mTo = midisOf(after);
+    if (
+      mFrom.notes.length !== mTo.notes.length ||
+      mFrom.graces.length !== mTo.graces.length ||
+      mFrom.notes.some((m, idx) => mTo.notes[idx] !== m + shift) ||
+      mFrom.graces.some((m, idx) => mTo.graces[idx] !== m + shift)
+    ) {
+      return audioOnly(abc, shift, "the transposed notation shifted pitches unevenly");
     }
 
     return { abc: out, warning: null };

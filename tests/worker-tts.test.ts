@@ -7,52 +7,16 @@ import { VoiceBudget } from "../worker/src/voice-budget-do";
 import { TTS_MAX_CHARS, TTS_MODEL, ttsUrl } from "../src/shared/tts";
 import { ASR_MODEL } from "../src/shared/sing";
 
-const ORIGIN = "https://music-studio.linxule.com";
-const waits: Promise<unknown>[] = [];
-const CTX = { waitUntil: (p: Promise<unknown>) => void waits.push(p), passThroughOnException: () => {} } as never;
+import {
+  WORKER_ORIGIN as ORIGIN,
+  createWaitCtx,
+  fakeAi,
+  fakeBudgetNs as budgetNs,
+  fakeKv,
+  fakeLimiter as limiter,
+} from "./helpers/worker-harness";
 
-function fakeKv() {
-  const store = new Map<string, unknown>();
-  return {
-    store,
-    get: async (key: string, type?: string) => {
-      const v = store.get(key);
-      if (v === undefined) return null;
-      return type === "arrayBuffer" && v instanceof Uint8Array ? v.slice().buffer : v;
-    },
-    put: async (key: string, value: unknown) => void store.set(key, value),
-  };
-}
-
-function fakeAi(bytes = new Uint8Array([0xff, 0xfb, 0x90, 0x44])) {
-  const calls: Array<[string, Record<string, unknown>]> = [];
-  return {
-    calls,
-    run: async (model: string, input: Record<string, unknown>) => {
-      calls.push([model, input]);
-      return new ReadableStream({ start: (c) => { c.enqueue(bytes); c.close(); } });
-    },
-  };
-}
-
-function budgetNs(now = () => new Date("2026-10-04T12:00:00Z"), waitMs?: number) {
-  const store = new Map<string, unknown>();
-  const instance = new VoiceBudget(
-    { storage: { get: async <T>(k: string) => store.get(k) as T | undefined, put: async (k: string, v: unknown) => void store.set(k, structuredClone(v)) } },
-    undefined,
-    now,
-    waitMs,
-  );
-  const calls: string[] = [];
-  return {
-    calls,
-    instance,
-    ns: {
-      idFromName: (name: string) => name,
-      get: () => ({ fetch: (input: string, init?: RequestInit) => { calls.push(new URL(input).pathname); return instance.fetch(new Request(input, init)); } }),
-    },
-  };
-}
+const { ctx: CTX, waits } = createWaitCtx();
 
 // Without a VOICE_BUDGET binding /tts renders nothing (fails closed), so every
 // env gets a generous one unless the test sets the key itself.
@@ -113,17 +77,6 @@ describe("GET /tts", () => {
 });
 
 describe("GET /tts — the rate-limit bindings gate misses (0.7.0 gauntlet)", () => {
-  function limiter(budget: number) {
-    const used = new Map<string, number>();
-    return {
-      used,
-      limit: async ({ key }: { key: string }) => {
-        const n = (used.get(key) ?? 0) + 1;
-        used.set(key, n);
-        return { success: n <= budget };
-      },
-    };
-  }
 
   it("concurrent misses can't race past the binding the way they race KV", async () => {
     const ai = fakeAi();

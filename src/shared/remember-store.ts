@@ -41,6 +41,8 @@
 // Pure: the stage runtime (widget, share page) and the validator both use it.
 // =============================================================================
 
+import { fnv1a32 } from "./safe-json.js";
+
 export type JsonType = "null" | "boolean" | "number" | "string" | "array" | "object";
 
 /** At most this many remember() names per evaluation. */
@@ -154,16 +156,6 @@ interface Staged {
   ops: StagedOp[];
   /** Its state was applied when its pattern was installed (activateEarly), before its commit. */
   early: boolean;
-}
-
-/** FNV-1a, 32 bit, as 8 hex digits. */
-function fnv1a(input: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < input.length; i++) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return hash.toString(16).padStart(8, "0");
 }
 
 const DOUBLE_QUOTE_HINT =
@@ -724,7 +716,7 @@ export function createRememberStore(hooks: RememberHooks): RememberStore {
         describe: opts.describe,
         merge: opts.merge,
         label,
-        mergeId: opts.merge ? fnv1a(`${String(opts.merge)}\u0000${label ?? ""}\u0000${versionKey}`) : undefined,
+        mergeId: opts.merge ? fnv1a32(`${String(opts.merge)}\u0000${label ?? ""}\u0000${versionKey}`) : undefined,
       };
       let token: number;
       if (running && !running.early) {

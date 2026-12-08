@@ -1,7 +1,6 @@
-import { describe, expect, it } from "vitest";
 import fs from "node:fs";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
 import ABCJS from "abcjs";
 import {
   convertAbcToStrudel,
@@ -13,18 +12,9 @@ import {
 import { IREAL_VOICING_SUFFIXES } from "../src/shared/harmony";
 import { ABC_GUIDES } from "../src/abc-guide";
 import { handleConvertAbcToStrudel } from "../server";
+import { readAbcFixture as fixture } from "./helpers/abc-harness";
 
 const parseOnly = ABCJS.parseOnly as unknown as ParseOnlyFn;
-
-const FIXTURE_DIR = path.join(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "fixtures",
-  "abc",
-);
-
-function fixture(name: string): string {
-  return fs.readFileSync(path.join(FIXTURE_DIR, name), "utf-8");
-}
 
 function convert(abc: string, args: { voice?: number; sound?: string } = {}) {
   return convertAbcToStrudel({ abcNotation: abc, ...args }, parseOnly);

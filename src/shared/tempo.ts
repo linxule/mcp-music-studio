@@ -166,12 +166,10 @@ const REGEX_PRECEDING_KEYWORDS = new Set([
  * Punctuation that cannot end a statement. If one of these is the last
  * significant token before a line break, the next line CONTINUES the same
  * construct, so an identifier there is not at a statement position.
- * (`>` also covers the tail of `=>`, since the scanner reads punctuation one
- * character at a time.)
  */
 const CONTINUATION_PUNCT = new Set([
   "=", "+", "-", "*", "/", "%", "<", ">", "&", "|", "^", "~", "!",
-  "?", ":", ",", "(", "[", "{", ".",
+  "?", ":", ",", "(", "[", "{", ".", "=>",
 ]);
 
 /** Keywords that cannot end a statement either. */
@@ -212,6 +210,9 @@ const CONTROL_HEADER_KEYWORDS = new Set([
 
 /** Keywords that introduce a binding whose name is the following identifier. */
 const DECLARATION_KEYWORDS = new Set(["const", "let", "var", "function", "class"]);
+
+/** Keywords after which a `{` opens a block/body, never an object literal. */
+const BLOCK_PRECEDING_KEYWORDS = new Set(["else", "do", "try", "finally"]);
 
 function skipStringLiteral(code: string, start: number, quote: string): number {
   let i = start + 1;
@@ -296,8 +297,18 @@ function findOccurrences(code: string): Occurrence[] {
   const parenIsControlHeader: boolean[] = [];
   // Only meaningful while `prevText === ")"`: did that `)` close such a header?
   let closedControlHeader = false;
+  // Whether each open `{` produces a value expression (object literal or
+  // function/class expression body) vs a statement/declaration block.
+  const braceProducesValue: boolean[] = [];
   const templateBraces: number[] = [];
   let mode: "code" | "template" = "code";
+  // Track `function* name` bindings, `for await (...)` control headers, and
+  // whether a `function`/`class` header started in expression vs declaration position.
+  let afterFunctionKeyword = false;
+  let afterFunctionStar = false;
+  let forAwaitPending = false;
+  const pendingBodies: Array<{ atParen: number; producesValue: boolean }> = [];
+  let asyncWasStmt = false;
 
   while (i < n) {
     const c = code[i];
@@ -313,17 +324,24 @@ function findOccurrences(code: string): Occurrence[] {
         prevText = "`";
         sawNewline = false;
         closedControlHeader = false;
+        afterFunctionKeyword = false;
+        afterFunctionStar = false;
+        forAwaitPending = false;
         i++;
         continue;
       }
       if (c === "$" && code[i + 1] === "{") {
         brace++;
+        braceProducesValue.push(false);
         templateBraces.push(brace);
         mode = "code";
         prevKind = "punct";
         prevText = "{";
         sawNewline = false;
         closedControlHeader = false;
+        afterFunctionKeyword = false;
+        afterFunctionStar = false;
+        forAwaitPending = false;
         i += 2;
         continue;
       }
@@ -351,12 +369,15 @@ function findOccurrences(code: string): Occurrence[] {
       i = stop;
       continue;
     }
-    if (c === "/" && regexAllowed(prevKind, prevText)) {
+    if (c === "/" && regexAllowed(prevKind, prevText, closedControlHeader)) {
       i = skipRegexLiteral(code, i);
       prevKind = "value";
       prevText = "/";
       sawNewline = false;
       closedControlHeader = false;
+      afterFunctionKeyword = false;
+      afterFunctionStar = false;
+      forAwaitPending = false;
       continue;
     }
     if (c === '"' || c === "'") {
@@ -365,10 +386,16 @@ function findOccurrences(code: string): Occurrence[] {
       prevText = c;
       sawNewline = false;
       closedControlHeader = false;
+      afterFunctionKeyword = false;
+      afterFunctionStar = false;
+      forAwaitPending = false;
       continue;
     }
     if (c === "`") {
       mode = "template";
+      afterFunctionKeyword = false;
+      afterFunctionStar = false;
+      forAwaitPending = false;
       i++;
       continue;
     }
@@ -376,6 +403,7 @@ function findOccurrences(code: string): Occurrence[] {
       let j = i + 1;
       while (j < n && IDENT_PART.test(code[j])) j++;
       const word = code.slice(i, j);
+      const stmtPos = atStatementPosition(prevKind, prevText, sawNewline, closedControlHeader);
       if (TEMPO_NAMES.has(word)) {
         const after = skipTrivia(code, j);
         found.push({
@@ -384,16 +412,23 @@ function findOccurrences(code: string): Occurrence[] {
           parenDepth: paren,
           braceDepth: brace,
           bracketDepth: bracket,
-          statementStart: atStatementPosition(
-            prevKind,
-            prevText,
-            sawNewline,
-            closedControlHeader,
-          ),
+          statementStart: stmtPos,
           member: prevText === ".",
-          binding: DECLARATION_KEYWORDS.has(prevText),
+          binding: DECLARATION_KEYWORDS.has(prevText) || (prevText === "*" && afterFunctionStar),
         });
       }
+      if (word === "function" || word === "class") {
+        const isDecl =
+          stmtPos ||
+          prevText === "export" ||
+          prevText === "default" ||
+          (prevText === "async" && asyncWasStmt);
+        pendingBodies.push({ atParen: paren, producesValue: !isDecl });
+      }
+      asyncWasStmt = word === "async" && (stmtPos || prevText === "export" || prevText === "default");
+      forAwaitPending = prevText === "for" && word === "await";
+      afterFunctionStar = false;
+      afterFunctionKeyword = word === "function";
       prevKind = REGEX_PRECEDING_KEYWORDS.has(word) ? "keyword" : "value";
       prevText = word;
       sawNewline = false;
@@ -408,32 +443,114 @@ function findOccurrences(code: string): Occurrence[] {
       prevText = "0";
       sawNewline = false;
       closedControlHeader = false;
+      afterFunctionKeyword = false;
+      afterFunctionStar = false;
+      forAwaitPending = false;
       i = j;
       continue;
     }
 
+    // Two-character tokens that change operator vs value semantics: `++`, `--`, `=>`.
+    if ((c === "+" || c === "-") && code[i + 1] === c) {
+      const isPostfix: boolean =
+        !sawNewline &&
+        (prevKind === "value" ||
+          (prevKind === "punct" && (prevText === ")" || prevText === "]") && !closedControlHeader));
+      closedControlHeader = false;
+      afterFunctionKeyword = false;
+      afterFunctionStar = false;
+      forAwaitPending = false;
+      prevKind = isPostfix ? "value" : "punct";
+      prevText = isPostfix ? c + c : c;
+      sawNewline = false;
+      i += 2;
+      continue;
+    }
+    if (c === "=" && code[i + 1] === ">") {
+      closedControlHeader = false;
+      afterFunctionKeyword = false;
+      afterFunctionStar = false;
+      forAwaitPending = false;
+      prevKind = "punct";
+      prevText = "=>";
+      sawNewline = false;
+      i += 2;
+      continue;
+    }
+
+    const wasClosedControlHeader = closedControlHeader;
     closedControlHeader = false;
+    const wasForAwait = forAwaitPending;
+    forAwaitPending = false;
+
+    if (c === "*") {
+      afterFunctionStar = afterFunctionKeyword;
+      afterFunctionKeyword = false;
+    } else {
+      afterFunctionKeyword = false;
+      afterFunctionStar = false;
+    }
+
     if (c === "(") {
-      parenIsControlHeader.push(CONTROL_HEADER_KEYWORDS.has(prevText));
+      parenIsControlHeader.push(CONTROL_HEADER_KEYWORDS.has(prevText) || wasForAwait);
       paren++;
+      prevKind = "punct";
+      prevText = "(";
     } else if (c === ")") {
       closedControlHeader = parenIsControlHeader.pop() ?? false;
       paren = Math.max(0, paren - 1);
-    } else if (c === "[") bracket++;
-    else if (c === "]") bracket = Math.max(0, bracket - 1);
-    else if (c === "{") brace++;
-    else if (c === "}") {
+      prevKind = "punct";
+      prevText = ")";
+    } else if (c === "[") {
+      bracket++;
+      prevKind = "punct";
+      prevText = "[";
+    } else if (c === "]") {
+      bracket = Math.max(0, bracket - 1);
+      prevKind = "punct";
+      prevText = "]";
+    } else if (c === "{") {
+      let producesValue = false;
+      const top = pendingBodies[pendingBodies.length - 1];
+      if (top && paren <= top.atParen) {
+        producesValue = pendingBodies.pop()!.producesValue;
+      } else if (
+        wasClosedControlHeader ||
+        BLOCK_PRECEDING_KEYWORDS.has(prevText) ||
+        prevText === "=>" ||
+        atStatementPosition(prevKind, prevText, sawNewline, wasClosedControlHeader)
+      ) {
+        producesValue = false;
+      } else if (prevText === ":" && braceProducesValue[braceProducesValue.length - 1] === false) {
+        // Inside a statement block (`label: { ... }` or `case 1: { ... }`)
+        producesValue = false;
+      } else {
+        producesValue = true;
+      }
+      braceProducesValue.push(producesValue);
+      brace++;
+      prevKind = "punct";
+      prevText = "{";
+    } else if (c === "}") {
       if (templateBraces.length > 0 && templateBraces[templateBraces.length - 1] === brace) {
         templateBraces.pop();
+        braceProducesValue.pop();
         brace--;
         mode = "template";
+        prevKind = "punct";
+        prevText = "}";
+        sawNewline = false;
         i++;
         continue;
       }
       brace = Math.max(0, brace - 1);
+      const isValue = braceProducesValue.pop() ?? false;
+      prevKind = isValue ? "value" : "punct";
+      prevText = "}";
+    } else {
+      prevKind = "punct";
+      prevText = c;
     }
-    prevKind = "punct";
-    prevText = c;
     sawNewline = false;
     i++;
   }
@@ -468,9 +585,11 @@ function atStatementPosition(
 function regexAllowed(
   prevKind: "none" | "value" | "keyword" | "punct",
   prevText: string,
+  closedControlHeader = false,
 ): boolean {
   if (prevKind === "none" || prevKind === "keyword") return true;
   if (prevKind === "value") return false;
+  if (prevText === ")" && closedControlHeader) return true;
   return prevText !== ")" && prevText !== "]";
 }
 

@@ -2,19 +2,13 @@
 // (style block inserted, program overridden); the editor holds the RAW ABC.
 // src/abc-offsets.ts maps between them. Held here against the real derivation
 // and the real parser: every note abcjs finds must map to the same characters.
-import ABCJS from "abcjs";
-import { readFileSync, readdirSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { abcOffsetMap } from "../src/abc-offsets";
 import { deriveEffectiveAbc } from "../src/abc-program";
 import { STYLE_NAMES } from "../src/music-logic";
+import { abcFixtureCorpus, noteSpans } from "./helpers/abc-harness";
 
-const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "abc");
-const corpus = readdirSync(FIXTURES)
-  .filter((name) => name.endsWith(".abc") && !name.startsWith("10-"))
-  .map((name) => [name, readFileSync(path.join(FIXTURES, name), "utf8")] as const);
+const corpus = abcFixtureCorpus();
 
 /** A tune whose first voice sets its own program, so an override rewrites it. */
 const WITH_PROGRAM = `X:1
@@ -24,24 +18,6 @@ L:1/8
 K:D
 %%MIDI program 73
 "D"d2 f2 a2 f2 | "G"g2 b2 "A"a4 |]`;
-
-/** Every note/rest element abcjs parsed, with its source span. */
-function noteSpans(abc: string): Array<[number, number]> {
-  const tune = ABCJS.parseOnly(abc)[0];
-  const spans: Array<[number, number]> = [];
-  for (const line of tune.lines) {
-    for (const staff of line.staff ?? []) {
-      for (const voice of staff.voices ?? []) {
-        for (const el of voice as Array<{ el_type?: string; startChar?: number; endChar?: number }>) {
-          if (el.el_type === "note" && typeof el.startChar === "number" && typeof el.endChar === "number") {
-            spans.push([el.startChar, el.endChar]);
-          }
-        }
-      }
-    }
-  }
-  return spans;
-}
 
 const cases = [...corpus, ["program-override", WITH_PROGRAM] as const];
 const optionSets = [

@@ -10,9 +10,6 @@
  * program untouched.
  */
 import { describe, expect, it } from "vitest";
-import { readFileSync, readdirSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import ABCJS from "abcjs";
 import {
   deriveEffectiveAbc,
@@ -22,6 +19,7 @@ import {
 } from "../src/abc-program";
 import { ABC_GUIDES } from "../src/abc-guide";
 import { applyStyleToAbc } from "../src/music-logic";
+import { abcFixtureCorpus } from "./helpers/abc-harness";
 
 const H = "X:1\nM:4/4\nL:1/4\nK:C\n";
 
@@ -329,12 +327,8 @@ function guideTunes(): [string, string][] {
   return tunes;
 }
 
-function fixtureTunes(): [string, string][] {
-  const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "abc");
-  return readdirSync(dir)
-    .filter((name) => /^0\d-.*\.abc$/.test(name))
-    .map((name) => [`fixture ${name}`, readFileSync(path.join(dir, name), "utf8")]);
-}
+const fixtureTunes = (): [string, string][] =>
+  abcFixtureCorpus().map(([name, abc]) => [`fixture ${name}`, abc]);
 
 // A header-only block (the guide's syntax cheat-sheet) has no first note to
 // compare, so it is left out rather than compared against `undefined`.

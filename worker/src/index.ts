@@ -12,15 +12,11 @@ import { SOURCE_URL } from "../../src/source-info.js";
 // they never drift from the local stdio/HTTP server (server.ts).
 // =============================================================================
 
-import { McpServer, ResourceTemplate, WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server";
-import { z } from "zod";
+import { McpServer, WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server";
 // abcjs runs parse-only here (no DOM touched at import time — its one browser
 // polyfill is wrapped in try/catch), which is what convert-abc-to-strudel needs.
 import ABCJS from "abcjs";
 
-// Shared guide content (pure data, no Node.js deps)
-import { ABC_GUIDE_TOPICS, ABC_GUIDES } from "../../src/abc-guide.js";
-import { STRUDEL_GUIDE_TOPICS, STRUDEL_GUIDES } from "../../src/strudel-guide.js";
 import { VERSION } from "../../src/version.js";
 import { staticCheckStrudel } from "../../src/shared/strudel-static-check.js";
 import { TTS_MAX_BYTES, TTS_MODEL, normalizeTts, ttsUrl, type TtsRequest } from "../../src/shared/tts.js";
@@ -32,17 +28,9 @@ import { mintSessionId, SESSION_ID_RE } from "../../src/shared/session.js";
 import { attachSession, httpSessionBackend, registerSessionTools, type SessionBackend } from "../../src/shared/session-tools.js";
 import {
   SHEET_RESOURCE_URI,
-  LEGACY_SHEET_RESOURCE_URI,
   STRUDEL_RESOURCE_URI,
-  LEGACY_STRUDEL_RESOURCE_URI,
-  SHEET_RESOURCE_TEMPLATE,
-  STRUDEL_RESOURCE_TEMPLATE,
-  isReleaseVersion,
   SERVER_INSTRUCTIONS,
-  advertiseUiExtension,
   PLAY_TOOL_ANNOTATIONS,
-  GUIDE_TOOL_ANNOTATIONS,
-  SEARCH_TOOL_ANNOTATIONS,
   SHEET_CSP,
   STRUDEL_CSP,
   PLAY_SHEET_BASE_DESCRIPTION,
@@ -53,24 +41,7 @@ import {
   playLiveInputSchema,
   buildPlayLiveResult,
   PLAY_LIVE_UNVALIDATED_REMOTE,
-  GET_MUSIC_GUIDE_DESCRIPTION,
-  GET_MUSIC_GUIDE_TOPIC_DESCRIPTION,
-  GET_STRUDEL_GUIDE_DESCRIPTION,
-  GET_STRUDEL_GUIDE_TOPIC_DESCRIPTION,
-  getStrudelGuideInputSchema,
-  buildStrudelGuideResult,
-  SEARCH_DOCS_DESCRIPTION,
-  searchDocsInputSchema,
-  searchMusicDocs,
-  ANALYZE_HARMONY_ANNOTATIONS,
-  ANALYZE_HARMONY_DESCRIPTION,
-  analyzeHarmonyInputSchema,
-  buildAnalyzeHarmonyResult,
-  CONVERT_ABC_ANNOTATIONS,
-  CONVERT_ABC_DESCRIPTION,
-  convertAbcInputSchema,
-  buildConvertAbcResult,
-  registerMusicPrompts,
+  registerSharedCapabilities,
   WORKER_SERVER_ICONS,
   WEBSITE_URL,
   uiToolMeta,
@@ -108,13 +79,13 @@ import { ABCJS_CDN_BASE } from "../../src/abcjs-version.js";
 // generators are node-free (see src/open-in-browser.ts for the half that isn't).
 import { generatePlayerHtml } from "../../src/browser-fallback.js";
 import { generateStrudelPlayerHtml } from "../../src/strudel-browser-fallback.js";
-import { CREATE_SHARE_ANNOTATIONS, CREATE_SHARE_DESCRIPTION, createShareInputSchema, createShareResult } from "../../src/shared/share-tool.js";
+import { bytesToBase64 } from "../../src/bytes-to-base64.js";
 
 // Bundled ext-apps HTML (wrangler imports as text via rules config)
 import sheetMusicHtml from "../../dist/mcp-app.html";
 import strudelHtml from "../../dist/strudel-app.html";
 import shareHostHtml from "../../dist/share-host.html";
-import { safeJsonForScript } from "../../src/shared/safe-json.js";
+import { fnv1a32, safeJsonForScript } from "../../src/shared/safe-json.js";
 import { injectTempo } from "../../src/shared/tempo.js";
 import privacyHtml from "../../privacy.html";
 
@@ -216,12 +187,6 @@ function trackRequest(env: Env, ctx: ExecutionContext, request: Request) {
 }
 
 // =============================================================================
-// Constants
-// =============================================================================
-
-const EXT_APPS_MIME = "text/html;profile=mcp-app" as const;
-
-// =============================================================================
 // Widget build identity
 // =============================================================================
 //
@@ -278,12 +243,7 @@ async function handleMcpRequest(server: McpServer, request: Request): Promise<Re
 }
 
 function widgetFingerprint(html: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < html.length; i++) {
-    hash ^= html.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return `${hash.toString(16).padStart(8, "0")}-${html.length}`;
+  return `${fnv1a32(html)}-${html.length}`;
 }
 
 export const WIDGET_BUILD = {
@@ -790,9 +750,6 @@ export function createMusicServer(
     { instructions: SERVER_INSTRUCTIONS },
   );
 
-  // Advertise ext-apps support so clients know to render UI widgets
-  advertiseUiExtension(server.server);
-
   // The tools reach sessions through the same routes the widget uses, with the
   // caller's address passed on for the creation limit.
   const sessions: SessionBackend = httpSessionBackend((path, init) => {
@@ -802,88 +759,30 @@ export function createMusicServer(
     return handleSessionRoute(new Request(new URL(path, origin), { ...init, headers }), env);
   });
 
-  // Slash-command prompts: compose-beat, harmonize-melody, arrange-tune.
-  registerMusicPrompts(server);
-
-  server.registerTool("create-share-link", {
-    title: "Create Music Share Link",
-    description: CREATE_SHARE_DESCRIPTION,
-    inputSchema: createShareInputSchema,
-    annotations: CREATE_SHARE_ANNOTATIONS,
-  }, (args) => createShareResult(args, async (payload) => {
-    if (!env.DOCS_CACHE) throw new Error("Share storage is unavailable. Try again later.");
-    if (request) {
-      const limited = await enforceShareRateLimit(env, request);
-      if (limited) throw new Error("Too many share requests. Try again later.");
-    }
-    return storeShare(env, payload, origin);
-  }));
-
-  // ===========================================================================
-  // Ext-Apps UI Resources
-  // ===========================================================================
-
-  // Any earlier release's URI resolves too — see SHEET_RESOURCE_TEMPLATE.
-  server.registerResource(
-    "sheet-music-any-version",
-    new ResourceTemplate(SHEET_RESOURCE_TEMPLATE, { list: undefined }),
-    { mimeType: EXT_APPS_MIME, description: "Sheet Music Viewer UI (any release's URI)" },
-    async (uri, { version }) => {
-      if (!isReleaseVersion(version)) throw new Error(`Resource ${uri.href} not found`);
-      return { contents: [{ uri: uri.href, mimeType: EXT_APPS_MIME, text: sheetMusicHtml, _meta: { ui: { csp: { ...SHEET_CSP } } } }] };
+  // Shared capabilities: UI extension, prompts, 6 non-play tools, 22 guide
+  // resources, and 6 UI resources/templates.
+  registerSharedCapabilities(server, {
+    createShare: async (payload) => {
+      if (!env.DOCS_CACHE) throw new Error("Share storage is unavailable. Try again later.");
+      if (request) {
+        const limited = await enforceShareRateLimit(env, request);
+        if (limited) throw new Error("Too many share requests. Try again later.");
+      }
+      return storeShare(env, payload, origin);
     },
-  );
-  server.registerResource(
-    "strudel-any-version",
-    new ResourceTemplate(STRUDEL_RESOURCE_TEMPLATE, { list: undefined }),
-    { mimeType: EXT_APPS_MIME, description: "Strudel Live Pattern REPL (any release's URI)" },
-    async (uri, { version }) => {
-      if (!isReleaseVersion(version)) throw new Error(`Resource ${uri.href} not found`);
-      return {
-        contents: [{
-          uri: uri.href, mimeType: EXT_APPS_MIME, text: strudelHtml,
-          _meta: { ui: { csp: { ...STRUDEL_CSP, connectDomains: withOrigin(STRUDEL_CSP.connectDomains, origin) } } },
-        }],
-      };
-    },
-  );
-
-  for (const uri of [SHEET_RESOURCE_URI, LEGACY_SHEET_RESOURCE_URI]) {
-    server.registerResource(
-      uri,
-      uri,
-      { mimeType: EXT_APPS_MIME, description: "Sheet Music Viewer UI" },
-      async () => ({
-        contents: [
-          {
-            uri,
-            mimeType: EXT_APPS_MIME,
-            text: sheetMusicHtml,
-            _meta: { ui: { csp: { ...SHEET_CSP } } },
-          },
-        ],
-      }),
-    );
-  }
-
-  for (const uri of [STRUDEL_RESOURCE_URI, LEGACY_STRUDEL_RESOURCE_URI]) {
-    server.registerResource(
-      uri,
-      uri,
-      { mimeType: EXT_APPS_MIME, description: "Strudel Live Pattern REPL" },
-      async () => ({
-        contents: [
-          {
-            uri,
-            mimeType: EXT_APPS_MIME,
-            text: strudelHtml,
-            // A preview/lab deployment's widget joins sessions on ITS origin.
-            _meta: { ui: { csp: { ...STRUDEL_CSP, connectDomains: withOrigin(STRUDEL_CSP.connectDomains, origin) } } },
-          },
-        ],
-      }),
-    );
-  }
+    context7ApiKey: env.CONTEXT7_API_KEY,
+    searchCache: env.DOCS_CACHE
+      ? {
+          get: (key) => env.DOCS_CACHE.get(key),
+          put: (key, value) => env.DOCS_CACHE.put(key, value, { expirationTtl: 86400 }),
+        }
+      : undefined,
+    parseAbc: ABCJS.parseOnly as unknown as ParseOnlyFn,
+    readSheetHtml: () => sheetMusicHtml,
+    readStrudelHtml: () => strudelHtml,
+    // A preview/lab deployment's widget joins sessions on ITS origin.
+    strudelCsp: { ...STRUDEL_CSP, connectDomains: withOrigin(STRUDEL_CSP.connectDomains, origin) },
+  });
 
   // ===========================================================================
   // Tool: play-sheet-music
@@ -969,115 +868,6 @@ export function createMusicServer(
     if (!problem) warmSayLines(env, ctx, request, code);
     return problem;
   });
-
-  // ===========================================================================
-  // Tool: get-music-guide
-  // ===========================================================================
-  server.registerTool(
-    "get-music-guide",
-    {
-      title: "Music Reference Guide",
-      description: GET_MUSIC_GUIDE_DESCRIPTION,
-      inputSchema: z.object({
-        topic: z.enum(ABC_GUIDE_TOPICS).describe(GET_MUSIC_GUIDE_TOPIC_DESCRIPTION),
-      }),
-      annotations: GUIDE_TOOL_ANNOTATIONS,
-    },
-    async ({ topic }) => ({
-      content: [{ type: "text" as const, text: ABC_GUIDES[topic] }],
-    }),
-  );
-
-  // ===========================================================================
-  // Tool: get-strudel-guide
-  // ===========================================================================
-  server.registerTool(
-    "get-strudel-guide",
-    {
-      title: "Strudel Reference Guide",
-      description: GET_STRUDEL_GUIDE_DESCRIPTION,
-      inputSchema: getStrudelGuideInputSchema,
-      annotations: GUIDE_TOOL_ANNOTATIONS,
-    },
-    async (args) => buildStrudelGuideResult(args),
-  );
-
-  // ===========================================================================
-  // Tool: search-music-docs (Context7-powered, KV-cached)
-  // ===========================================================================
-  server.registerTool(
-    "search-music-docs",
-    {
-      title: "Search Music Documentation",
-      description: SEARCH_DOCS_DESCRIPTION,
-      inputSchema: searchDocsInputSchema,
-      annotations: SEARCH_TOOL_ANNOTATIONS,
-    },
-    async ({ query, library }) =>
-      searchMusicDocs(query, library, {
-        apiKey: env.CONTEXT7_API_KEY,
-        cacheGet: (key) => env.DOCS_CACHE.get(key),
-        cachePut: (key, value) =>
-          env.DOCS_CACHE.put(key, value, { expirationTtl: 86400 }),
-      }),
-  );
-
-  // ===========================================================================
-  // Tool: analyze-harmony (pure music theory, no UI)
-  // ===========================================================================
-  server.registerTool(
-    "analyze-harmony",
-    {
-      title: "Analyze Harmony",
-      description: ANALYZE_HARMONY_DESCRIPTION,
-      inputSchema: analyzeHarmonyInputSchema,
-      annotations: ANALYZE_HARMONY_ANNOTATIONS,
-    },
-    async (args) => buildAnalyzeHarmonyResult(args),
-  );
-
-  // ===========================================================================
-  // Tool: convert-abc-to-strudel (scored composition → live pattern)
-  // ===========================================================================
-  server.registerTool(
-    "convert-abc-to-strudel",
-    {
-      title: "Convert ABC to Strudel",
-      description: CONVERT_ABC_DESCRIPTION,
-      inputSchema: convertAbcInputSchema,
-      annotations: CONVERT_ABC_ANNOTATIONS,
-    },
-    async (args) =>
-      buildConvertAbcResult(args, ABCJS.parseOnly as unknown as ParseOnlyFn),
-  );
-
-  // ===========================================================================
-  // Guide Resources (mirrors tools for resource-capable clients)
-  // ===========================================================================
-
-  for (const topic of ABC_GUIDE_TOPICS) {
-    const uri = `music://guide/${topic}`;
-    server.registerResource(
-      `Music Guide: ${topic}`,
-      uri,
-      { mimeType: "text/plain", description: `Music reference: ${topic}` },
-      async () => ({
-        contents: [{ uri, mimeType: "text/plain" as const, text: ABC_GUIDES[topic] }],
-      }),
-    );
-  }
-
-  for (const topic of STRUDEL_GUIDE_TOPICS) {
-    const uri = `music://strudel-guide/${topic}`;
-    server.registerResource(
-      `Strudel Guide: ${topic}`,
-      uri,
-      { mimeType: "text/plain", description: `Strudel reference: ${topic}` },
-      async () => ({
-        contents: [{ uri, mimeType: "text/plain" as const, text: STRUDEL_GUIDES[topic] }],
-      }),
-    );
-  }
 
   return server;
 }
@@ -1396,12 +1186,6 @@ async function renderLine(env: Env, ctx: ExecutionContext, line: TtsRequest, cal
   );
 }
 
-const toBase64 = (bytes: Uint8Array): string => {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
-};
-
 /** Longest a clip is assumed to be when its MP3 frames can't be read (240 chars of speech). */
 const ASSUMED_CLIP_SECONDS = 30;
 
@@ -1441,7 +1225,7 @@ async function renderWords(env: Env, ctx: ExecutionContext, line: TtsRequest, ca
       kind: "words-",
       voice: line.voice,
       length: line.text.length,
-      call: (ai) => ai.run(ASR_MODEL, { audio: toBase64(audio) }),
+      call: (ai) => ai.run(ASR_MODEL, { audio: bytesToBase64(audio) }),
       async bytes(output) {
         const list = parseWhisperWords(output, duration);
         if (!list.length) throw new Error("no words were recognised");

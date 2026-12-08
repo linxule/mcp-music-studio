@@ -11,53 +11,11 @@ import { describe, expect, it } from "vitest";
 import ABCJS from "abcjs";
 import { transposeAbc, transposeAbcDetailed } from "../src/abc-transpose";
 import { DEFAULT_ABC_NOTATION } from "../src/abc-guide";
+import { gracesOf, keyOf, pitchesOf } from "./helpers/abc-harness";
 
 /** What raw abcjs would do, so the workarounds document what they route around. */
 function rawStrTranspose(abc: string, steps: number): string {
   return ABCJS.strTranspose(abc, ABCJS.parseOnly(abc), steps);
-}
-
-/** Grace-note pitches (abcjs `pitch` units), in order. */
-function gracesOf(abc: string): number[] {
-  const out: number[] = [];
-  const tune = ABCJS.parseOnly(abc)[0];
-  for (const line of tune.lines ?? []) {
-    for (const staff of line.staff ?? []) {
-      for (const voice of staff.voices ?? []) {
-        for (const el of voice as Array<Record<string, any>>) {
-          for (const g of (el.gracenotes as { pitch: number }[] | undefined) ?? []) {
-            out.push(g.pitch);
-          }
-        }
-      }
-    }
-  }
-  return out;
-}
-
-/** Key signature root + accidental of the first tune, e.g. "Eb". */
-function keyOf(abc: string): string {
-  const key = ABCJS.parseOnly(abc)[0].getKeySignature();
-  const acc = key.acc ?? "";
-  return `${key.root}${acc === "natural" ? "" : acc}`;
-}
-
-/** Every sounding pitch in the tune, in order (abcjs `pitch` units). */
-function pitchesOf(abc: string): number[] {
-  const pitches: number[] = [];
-  const tune = ABCJS.parseOnly(abc)[0];
-  for (const line of tune.lines ?? []) {
-    for (const staff of line.staff ?? []) {
-      for (const voice of staff.voices ?? []) {
-        for (const el of voice as Array<Record<string, any>>) {
-          for (const note of el.pitches ?? []) {
-            pitches.push(note.pitch as number);
-          }
-        }
-      }
-    }
-  }
-  return pitches;
 }
 
 describe("transposeAbc", () => {

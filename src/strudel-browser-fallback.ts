@@ -10,6 +10,7 @@ import { DEFAULT_SHARE_ORIGIN } from "./shared/share-url.js";
 // the same page for its /play route. The disk-writing + browser-launching half
 // lives in src/open-in-browser.ts.
 import { safeJsonForScript } from "./shared/safe-json.js";
+import { escapeHtml } from "./shared/safe-json.js";
 import { injectTempo } from "./shared/tempo.js";
 import {
   HYDRA_INIT_RE,
@@ -32,15 +33,6 @@ export interface StrudelPlayerOptions {
 }
 
 const DEFAULT_TITLE = "Strudel Live Pattern";
-
-/** Mirrors escapeHtml() in src/browser-fallback.ts (the ABC page). */
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
 
 export function generateStrudelPlayerHtml(options: StrudelPlayerOptions): string {
   const { code, bpm } = options;
@@ -95,36 +87,12 @@ export function generateStrudelPlayerHtml(options: StrudelPlayerOptions): string
 <style>
   :root { color-scheme: dark; }
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  body {
-    font-family: system-ui, -apple-system, sans-serif;
-    background: #1a1a1a;
-    color: #e0e0e0;
-    min-height: 100vh;
-    display: flex;
-    flex-direction: column;
-  }
-  header {
-    padding: 12px 16px;
-    border-bottom: 1px solid #333;
-    background: #252525;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    flex-shrink: 0;
-  }
+  body { font-family: system-ui, -apple-system, sans-serif; background: #1a1a1a; color: #e0e0e0; min-height: 100vh; display: flex; flex-direction: column; }
+  header { padding: 12px 16px; border-bottom: 1px solid #333; background: #252525; display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
   h1 { font-size: 16px; font-weight: 600; }
   .subtitle { font-size: 12px; color: #999; }
   .controls { margin-left: auto; display: flex; gap: 8px; align-items: center; }
-  button {
-    padding: 6px 16px;
-    border: 1px solid #444;
-    border-radius: 6px;
-    background: #333;
-    color: #e0e0e0;
-    cursor: pointer;
-    font-size: 13px;
-    transition: all 0.15s;
-  }
+  button { padding: 6px 16px; border: 1px solid #444; border-radius: 6px; background: #333; color: #e0e0e0; cursor: pointer; font-size: 13px; transition: all 0.15s; }
   button:hover { border-color: #7c3aed; color: #a78bfa; }
   button.active { background: #7c3aed; color: white; border-color: #7c3aed; }
   button[hidden] { display: none; }

@@ -17,28 +17,13 @@ import {
 // worker's own paths.
 // =============================================================================
 
-const ORIGIN = "https://music-studio.linxule.com";
-const CTX = { waitUntil: () => {}, passThroughOnException: () => {} } as never;
-
-const call = (path: string, init?: RequestInit, env: unknown = {}) =>
-  worker.fetch(new Request(`${ORIGIN}${path}`, init), env as never, CTX);
-
-/** Minimal in-memory stand-in for the DOCS_CACHE KV binding. */
-function fakeKv(seed: Record<string, string> = {}) {
-  const store = new Map(Object.entries(seed));
-  const puts: { key: string; value: string; options?: { expirationTtl?: number } }[] = [];
-  return {
-    store,
-    puts,
-    binding: {
-      get: async (key: string) => store.get(key) ?? null,
-      put: async (key: string, value: string, options?: { expirationTtl?: number }) => {
-        store.set(key, value);
-        puts.push({ key, value, options });
-      },
-    },
-  };
-}
+import {
+  WORKER_ORIGIN as ORIGIN,
+  NOOP_CTX as CTX,
+  callWorker as call,
+  fakeKv,
+  strudelInit,
+} from "./helpers/worker-harness";
 
 const postShare = (body: unknown, env: unknown, ip = "203.0.113.7") =>
   call(
@@ -49,14 +34,6 @@ const postShare = (body: unknown, env: unknown, ip = "203.0.113.7") =>
 
 /** A pattern too long for a stateless playback link. */
 const longCode = (tag: string) => `s("bd") // ${tag} ${"x".repeat(4000)}`;
-
-const strudelInit = (html: string): { code: string } => {
-  const match = html.match(
-    /<script type="application\/json" id="init-data">([\s\S]*?)<\/script>/,
-  );
-  if (!match) throw new Error("no init-data script block in the page");
-  return JSON.parse(match[1]!);
-};
 
 // -----------------------------------------------------------------------------
 // F5 — POST /share was unauthenticated with no rate limit

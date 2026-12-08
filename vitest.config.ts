@@ -14,8 +14,6 @@ const htmlAsText = {
   name: "html-as-text",
   enforce: "pre" as const,
   resolveId(source: string, importer?: string) {
-    // Already ours — the virtual id still ends in .html, so bail before
-    // prefixing it a second time.
     if (source.startsWith(HTML_PREFIX)) return source;
     if (!source.endsWith(".html")) return null;
     const file =
@@ -34,16 +32,32 @@ const htmlAsText = {
   },
 };
 
+const ISOLATED_TESTS = [
+  "tests/audio-unlock.test.ts",
+  "tests/note-audition.test.ts",
+  "tests/recording.test.ts",
+  "tests/soundfont-cache.test.ts",
+  "tests/strudel-app-modules.test.ts",
+  "tests/strudel-validate-isolation.test.ts",
+  "tests/studio-review.test.ts",
+  "tests/synth-transport.test.ts",
+  "tests/view-memory.test.ts",
+];
+
+const sharedTest = {
+  environment: "node" as const,
+  deps: { moduleDirectories: ["/node_modules/", "/node_modules.nosync/"] },
+  server: {
+    deps: {
+      inline: [/@strudel\//, /@kabelsalat\//],
+    },
+  },
+};
+
 export default defineConfig({
   plugins: [htmlAsText],
   resolve: {
     alias: [
-      // @strudel/core (a devDependency, used by tests/guide-executable.test.ts to
-      // actually RUN the guide's examples) statically imports @kabelsalat/web,
-      // whose package.json is `"type": "module"` with `main` pointing at an IIFE
-      // bundle and only `module` pointing at real ESM. Node/vitest follow `main`
-      // and blow up with "does not provide an export named 'SalatRepl'".
-      // Pin the ESM build. Upstream packaging bug; harmless everywhere else.
       {
         find: /^@kabelsalat\/web$/,
         replacement: path.resolve(
@@ -54,20 +68,25 @@ export default defineConfig({
     ],
   },
   test: {
-    environment: "node",
-    include: ["tests/**/*.test.ts"],
-    // node_modules may be a symlink to node_modules.nosync (iCloud skips
-    // *.nosync). Resolved paths then lack "/node_modules/", so Vitest inlined
-    // what it used to load natively and abcjs got two copies of its
-    // sounds-cache singleton (tests/soundfont-cache.test.ts caught it).
-    deps: { moduleDirectories: ["/node_modules/", "/node_modules.nosync/"] },
-    server: {
-      // Externalized deps are loaded by Node directly, which bypasses the
-      // @kabelsalat/web alias above. Process the Strudel packages through Vite
-      // so the alias (and its ESM entry) actually applies.
-      deps: {
-        inline: [/@strudel\//, /@kabelsalat\//],
+    ...sharedTest,
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "isolated",
+          include: ISOLATED_TESTS,
+          isolate: true,
+        },
       },
-    },
+      {
+        extends: true,
+        test: {
+          name: "fast",
+          include: ["tests/**/*.test.ts"],
+          exclude: ISOLATED_TESTS,
+          isolate: false,
+        },
+      },
+    ],
   },
 });

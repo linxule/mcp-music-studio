@@ -42,11 +42,18 @@ import { installStrudelCompanion } from "./studio-strudel-companion";
 import "./strudel-app.css";
 import {
   App,
-  applyDocumentTheme,
   applyHostFonts,
-  applyHostStyleVariables,
   type McpUiHostContext,
 } from "@modelcontextprotocol/ext-apps";
+import {
+  applyHostThemeAndVars,
+  el,
+  enablePlaybackAudioSession,
+  errorMessage,
+  runBusyButton,
+  sendWidgetMessage,
+  type WidgetDisplayMode,
+} from "./widget-host";
 import { detectViz } from "./shared/viz-detect";
 import { hapNumber } from "./shared/hap-number";
 import { injectTempo } from "./shared/tempo";
@@ -195,9 +202,7 @@ initReports({
 initMissingSounds({ setStatus, reportToModel });
 
 // Hint to the OS that this app produces audio playback
-if ("audioSession" in navigator) {
-  (navigator as any).audioSession.type = "playback";
-}
+enablePlaybackAudioSession();
 
 function getEditor(): any {
   return (editorEl as any)?.editor ?? null;
@@ -1194,20 +1199,14 @@ function ensureWorklets(): Promise<void> {
 /** What tilt()/mic() can do in THIS frame, measured — not assumed. */
 function describeSensor(sensor: "tilt" | "mic", state: { state: string; detail?: string }): string {
   const what = sensor === "tilt" ? "tilt (motion sensor)" : "mic (microphone loudness)";
-  switch (state.state) {
-    case "live":
-      return `${what}: LIVE — readings are arriving from the device`;
-    case "waiting":
-      return `${what}: waiting for the user's first tap to ask permission; until then it is played by hand on the strip`;
-    case "listening":
-      return `${what}: asked, but no readings have arrived — in a chat widget the host's frame usually blocks it; the performer plays it by hand on the strip`;
-    case "denied":
-      return `${what}: refused here (${state.detail ?? "denied"}) — the host's frame or the user blocked it; it is played by hand on the strip. A share link opens a page where it may be allowed`;
-    case "unsupported":
-      return `${what}: this browser has no such sensor — played by hand on the strip`;
-    default:
-      return `${what}: not in use`;
-  }
+  const descriptions: Record<string, string> = {
+    live: "LIVE — readings are arriving from the device",
+    waiting: "waiting for the user's first tap to ask permission; until then it is played by hand on the strip",
+    listening: "asked, but no readings have arrived — in a chat widget the host's frame usually blocks it; the performer plays it by hand on the strip",
+    denied: `refused here (${state.detail ?? "denied"}) — the host's frame or the user blocked it; it is played by hand on the strip. A share link opens a page where it may be allowed`,
+    unsupported: "this browser has no such sensor — played by hand on the strip",
+  };
+  return `${what}: ${descriptions[state.state] ?? "not in use"}`;
 }
 
 function sensorNotes(code: string): string {
@@ -1544,30 +1543,25 @@ function installStateListener(element: HTMLElement): void {
  * leaving the widget at a dead-end error status.
  */
 function showCdnError(): void {
-  container.replaceChildren();
   // The previous <strudel-editor> (if any) was just detached — drop the ref so
   // a retry creates a fresh element instead of calling setCode on a dead node.
   editorEl = null;
-  const box = document.createElement("div");
-  box.className = "cdn-error";
-
-  const msg = document.createElement("p");
-  msg.textContent =
-    "Couldn't load the Strudel player (network or CDN issue).";
-  box.appendChild(msg);
-
-  const retry = document.createElement("button");
-  retry.className = "retry-btn";
-  retry.textContent = "Retry loading";
-  retry.setAttribute("aria-label", "Retry loading Strudel player");
-  retry.addEventListener("click", () => {
-    if (lastRenderArgs) {
-      renderPattern(lastRenderArgs);
-    }
+  const retry = el("button", {
+    className: "retry-btn",
+    text: "Retry loading",
+    attrs: { "aria-label": "Retry loading Strudel player" },
   });
-  box.appendChild(retry);
-
-  container.appendChild(box);
+  retry.addEventListener("click", () => {
+    if (lastRenderArgs) renderPattern(lastRenderArgs);
+  });
+  container.replaceChildren(
+    el(
+      "div",
+      { className: "cdn-error" },
+      el("p", { text: "Couldn't load the Strudel player (network or CDN issue)." }),
+      retry,
+    ),
+  );
 }
 
 /**
@@ -1864,25 +1858,15 @@ downloadBtn.addEventListener("click", () => {
 });
 
 // Send the user's CURRENT (possibly edited) pattern back to the conversation.
-sendBtn.addEventListener("click", async () => {
+sendBtn.addEventListener("click", () => {
   const code = getLiveCode().trim();
   if (!code) return;
-  sendBtn.disabled = true;
-  try {
-    await app.sendMessage({
-      role: "user",
-      content: [
-        {
-          type: "text",
-          text: "Here's my edited Strudel pattern:\n```\n" + code + "\n```",
-        },
-      ],
-    });
-  } catch (err) {
-    setStatus(`Send failed: ${(err as Error).message}`, "error");
-  } finally {
-    sendBtn.disabled = false;
-  }
+  void runBusyButton(
+    sendBtn,
+    null,
+    () => sendWidgetMessage(app, "Here's my edited Strudel pattern:\n```\n" + code + "\n```"),
+    (err) => setStatus(`Send failed: ${errorMessage(err)}`, "error"),
+  );
 });
 
 // Fullscreen toggle.
@@ -1897,7 +1881,7 @@ fullscreenBtn.addEventListener("click", () => {
 });
 
 /** The mode the host says we are in; drives the toggle and the button state. */
-let displayMode: "inline" | "fullscreen" | "pip" = "inline";
+let displayMode: WidgetDisplayMode = "inline";
 let availableDisplayModes: readonly string[] | null = null;
 
 /**
@@ -2034,10 +2018,11 @@ if (watchMode) {
   widgetState.setStageMode(true);
   applyVizVisibility();
   applyStageMode();
-  const start = document.createElement("button");
-  start.className = "watch-start";
-  start.textContent = "▶ Play";
-  start.setAttribute("aria-label", "Play");
+  const start = el("button", {
+    className: "watch-start",
+    text: "▶ Play",
+    attrs: { "aria-label": "Play" },
+  });
   start.addEventListener("click", (event) => {
     if (!getEditor()) {
       setStatus("Still loading — tap again in a moment", "normal");
@@ -2068,32 +2053,30 @@ function sessionClock() {
   };
 }
 
+const SESSION_BADGE_TITLES: Partial<Record<SessionStatus, string>> = {
+  ended: "This live session was ended. The pattern keeps playing here; Claude can no longer change this player.",
+  gone: "This live session has ended (2 hours idle). The pattern keeps playing here.",
+  parked: "Stopped and untouched for 30 minutes, so the player stopped checking in. Play or edit to rejoin; the session lasts 2 hours idle.",
+};
+
 let sessionStatus: SessionStatus = "connecting";
 let claudeListening = false;
 function setSessionBadge(status: SessionStatus = sessionStatus): void {
   sessionStatus = status;
   sessionBadge.hidden = false;
   sessionBadge.dataset.status = status;
-  sessionBadge.textContent =
-    status === "live"
-      ? claudeListening
-        ? "● Claude is listening — Pass when you're done"
-        : "● live"
-      : status === "gone" || status === "ended"
-        ? "○ session ended"
-        : status === "parked"
-          ? "○ session paused — press Play to rejoin"
-        : status === "retrying"
-          ? "◌ reconnecting"
-          : "◌ joining";
+  const labels: Record<SessionStatus, string> = {
+    live: claudeListening ? "● Claude is listening — Pass when you're done" : "● live",
+    gone: "○ session ended",
+    ended: "○ session ended",
+    parked: "○ session paused — press Play to rejoin",
+    retrying: "◌ reconnecting",
+    connecting: "◌ joining",
+  };
+  sessionBadge.textContent = labels[status] ?? "◌ joining";
   sessionBadge.title =
-    status === "ended"
-      ? "This live session was ended. The pattern keeps playing here; Claude can no longer change this player."
-      : status === "gone"
-      ? "This live session has ended (2 hours idle). The pattern keeps playing here."
-      : status === "parked"
-        ? "Stopped and untouched for 30 minutes, so the player stopped checking in. Play or edit to rejoin; the session lasts 2 hours idle."
-      : "Live session: Claude can change this pattern without opening a new player, and reads what you do.";
+    SESSION_BADGE_TITLES[status] ??
+    "Live session: Claude can change this pattern without opening a new player, and reads what you do.";
   syncChatButtons();
 }
 
@@ -2333,50 +2316,43 @@ function noteHumanEdit(code: string): void {
 // End session: the listener closes it. The pattern keeps playing locally;
 // the service is told (a listening model hears it at once) and this player
 // stops polling and logging.
-endBtn.addEventListener("click", async () => {
+endBtn.addEventListener("click", () => {
   if (!widgetState.session) return;
-  endBtn.disabled = true;
-  const ok = await widgetState.session.end(stageEnv.audibleCycle()).finally(() => (endBtn.disabled = false));
-  setStatus(
-    ok
-      ? "Session ended — the music keeps playing here"
-      : "Session closed on this player (the service could not be reached to confirm)",
-    isSchedulerStarted() ? "playing" : "normal",
-  );
+  void runBusyButton(endBtn, null, async () => {
+    const ok = await widgetState.session!.end(stageEnv.audibleCycle());
+    setStatus(
+      ok
+        ? "Session ended — the music keeps playing here"
+        : "Session closed on this player (the service could not be reached to confirm)",
+      isSchedulerStarted() ? "playing" : "normal",
+    );
+  });
 });
 
-passBtn.addEventListener("click", async () => {
-  if (!widgetState.session) return;
-  passBtn.disabled = true;
-  // A model listening with get-session(wait) reads the Pass straight away:
-  // no chat message (one could not land mid-turn anyway).
-  const heard = await widgetState.session.pass(stageEnv.audibleCycle()).finally(() => (passBtn.disabled = false));
-  if (heard) {
-    setStatus("Passed — Claude is answering", "playing");
-    return;
-  }
-  if (!canSendMessage) {
-    setStatus("Passed — tell Claude it's their turn", "playing");
-    return;
-  }
-  passBtn.disabled = true;
-  try {
-    await app.sendMessage({
-      role: "user",
-      content: [
-        {
-          type: "text",
-          text:
-            `Your turn (live session ${widgetState.session.id}). Read what I just did with get-session, ` +
+passBtn.addEventListener("click", () => {
+  const session = widgetState.session;
+  if (!session) return;
+  void runBusyButton(
+    passBtn,
+    null,
+    async () => {
+      // A model listening with get-session(wait) reads the Pass straight away:
+      // no chat message (one could not land mid-turn anyway).
+      const heard = await session.pass(stageEnv.audibleCycle());
+      if (heard) {
+        setStatus("Passed — Claude is answering", "playing");
+      } else if (!canSendMessage) {
+        setStatus("Passed — tell Claude it's their turn", "playing");
+      } else {
+        await sendWidgetMessage(
+          app,
+          `Your turn (live session ${session.id}). Read what I just did with get-session, ` +
             "then answer on the player with update-session.",
-        },
-      ],
-    });
-  } catch (err) {
-    setStatus(`Pass failed: ${(err as Error).message} — tell Claude in the chat`, "error");
-  } finally {
-    passBtn.disabled = false;
-  }
+        );
+      }
+    },
+    (err) => setStatus(`Pass failed: ${errorMessage(err)} — tell Claude in the chat`, "error"),
+  );
 });
 
 // =============================================================================
@@ -2500,9 +2476,7 @@ app.onerror = console.error;
  * toolbar out from under a notch. Mirrors src/mcp-app.ts.
  */
 function handleHostContextChanged(ctx: McpUiHostContext) {
-  if (ctx.theme) {
-    applyDocumentTheme(ctx.theme);
-  }
+  applyHostThemeAndVars(ctx);
   if (ctx.displayMode) {
     displayMode = ctx.displayMode;
     syncFullscreenButton();
@@ -2511,9 +2485,6 @@ function handleHostContextChanged(ctx: McpUiHostContext) {
   }
   if (ctx.availableDisplayModes) {
     availableDisplayModes = ctx.availableDisplayModes;
-  }
-  if (ctx.styles?.variables) {
-    applyHostStyleVariables(ctx.styles.variables);
   }
   // The host's font faces, so `--font-sans` / `--font-mono` resolve.
   if (ctx.styles?.css?.fonts) {

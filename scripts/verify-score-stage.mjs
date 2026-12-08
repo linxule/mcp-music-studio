@@ -6,14 +6,17 @@
 //   bun run build
 //   bunx vite --config dev/vite.config.ts --port 5177
 //   node scripts/verify-score-stage.mjs [shot.png]     # BROWSER=webkit for Safari's engine
-import { engine } from "./lib/engine.mjs";
+import {
+  createReporter,
+  engine,
+  loadHarness,
+  openPage,
+  sleep,
+} from "./lib/verify-harness.mjs";
 
 const HARNESS = process.env.HARNESS ?? "http://localhost:5177/";
 const SHOT = process.argv[2];
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const fail = (msg) => { console.error(`✗ ${msg}`); process.exitCode = 1; };
-const ok = (msg) => console.log(`✓ ${msg}`);
-const check = (cond, msg, detail = "") => (cond ? ok(msg) : fail(`${msg}${detail ? ` — ${detail}` : ""}`));
+const { check } = createReporter();
 
 const STARTS = `(() => {
   globalThis.__starts = [];
@@ -25,19 +28,17 @@ const STARTS = `(() => {
 })();`;
 
 const browser = await engine.launch({ headless: true, args: ["--autoplay-policy=no-user-gesture-required"] });
-const context = await browser.newContext({ viewport: { width: 1100, height: 1100 }, deviceScaleFactor: 2 });
-await context.addInitScript(STARTS);
-const page = await context.newPage();
+const { page } = await openPage(browser, {
+  viewport: { width: 1100, height: 1100 },
+  deviceScaleFactor: 2,
+  initScripts: [STARTS],
+});
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e)));
-await page.goto(HARNESS);
-await page.waitForFunction(() => document.getElementById("state")?.textContent?.startsWith("connected"), null, { timeout: 30000 });
-await page.evaluate(() => window.__harness.usePreset("abc-quintet"));
-await page.evaluate(() => window.__harness.send());
-const frame = () => page.frames().find((f) => f.url().includes("/widgets/mcp-app"));
-for (let i = 0; i < 100 && !frame(); i++) await sleep(100);
-const f = frame();
-if (!f) throw new Error("the sheet widget never loaded");
+const { widget: f } = await loadHarness(page, HARNESS, {
+  preset: "abc-quintet",
+  frameMatch: "/widgets/mcp-app",
+});
 f.on?.("pageerror", (e) => errors.push(String(e)));
 await f.waitForSelector("#sheet-music .abcjs-note", { timeout: 30000 });
 

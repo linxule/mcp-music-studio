@@ -30,7 +30,7 @@ export const VIDEO_FPS = 30;
 export const VIDEO_MAX = { width: 1280, height: 720 } as const;
 
 /**
- * Tried in order. Measured (scripts/prototype-video.mjs, 2026-10-04): Chromium
+ * Tried in order. Measured (scripts/verify-record.mjs, 2026-10-04): Chromium
  * takes VP9+Opus WebM; WebKit claims no WebM and records H.264+AAC in MP4.
  * "" = let the UA pick.
  */
