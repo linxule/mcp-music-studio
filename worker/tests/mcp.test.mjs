@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import config from "../cloudflare.config.ts";
 import { unstable_dev } from "wrangler";
 
 test("real worker preserves JSON MCP tools and widget resources", { timeout: 60_000 }, async () => {
@@ -60,3 +61,15 @@ test("real worker preserves JSON MCP tools and widget resources", { timeout: 60_
     await worker.stop();
   }
 });
+
+for (const mode of ["production", "lab"]) {
+  test(`voice synthesis in ${mode} uses the isolated budget object and rate limit`, () => {
+    const { worker } = config({ mode });
+    assert.equal(worker.env.VOICE_BUDGET.worker, worker.name);
+    assert.equal(worker.env.VOICE_BUDGET.exportName, "VoiceBudget");
+    assert.ok(Number(worker.env.VOICE_BUDGET_USD_PER_MONTH.value) > 0);
+    assert.equal(worker.env.TTS_PRERENDER_LIMITER.namespace, "7105");
+    assert.deepEqual(worker.env.TTS_PRERENDER_LIMITER.simple, { limit: 60, period: 60 });
+    assert.equal(worker.exports.VoiceBudget.storage, "sqlite");
+  });
+}
