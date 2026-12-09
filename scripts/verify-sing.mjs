@@ -9,7 +9,7 @@
 // so it is not in scripts/ci-browser.sh. A fresh line costs well under a cent.
 //
 //   bun run build
-//   (cd worker && bunx wrangler dev --env lab --port 8841 --inspector-port 9341)
+//   (cd worker && bunx cf dev --mode lab -- --port 8841 --inspector-port 9341)
 //   bunx vite --config dev/vite.config.ts --port 5177
 //   bun scripts/verify-sing.mjs          # BROWSER=webkit for Safari's engine
 //   LINE='one two three four' NOTES='c4 e4 g4 c5' VOICE=orion bun scripts/verify-sing.mjs

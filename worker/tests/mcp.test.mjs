@@ -4,7 +4,7 @@ import { unstable_dev } from "wrangler";
 
 test("real worker preserves JSON MCP tools and widget resources", { timeout: 60_000 }, async () => {
   const worker = await unstable_dev("src/entry.ts", {
-    config: "wrangler.jsonc", local: true, ip: "127.0.0.1", port: 0,
+    config: "wrangler.config.ts", local: true, ip: "127.0.0.1", port: 0,
     persist: false, logLevel: "error",
     experimental: { disableExperimentalWarning: true, disableDevRegistry: true },
   });

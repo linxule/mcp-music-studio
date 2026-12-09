@@ -5,7 +5,7 @@ import { defineConfig } from "vitest/config";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 
-// The Worker imports the built widgets as text (`wrangler.jsonc` -> rules: Text).
+// The Worker imports the built widgets as text (`wrangler.config.ts` -> rules: Text).
 // Vite has its own opinions about .html, so teach the test runner the same rule.
 // Falls back to a stub when dist/ hasn't been built, so `bunx vitest run` works
 // on a clean checkout; the fingerprint assertions only need SOME stable text.

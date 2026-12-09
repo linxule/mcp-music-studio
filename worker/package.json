@@ -3,9 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
-    "tail": "wrangler tail"
+    "dev": "cf dev",
+    "deploy": "cf deploy --no-provision",
+    "tail": "cf observability tail --worker mcp-music-studio",
+    "build": "cf build"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.4.0",
@@ -16,6 +17,7 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261104.1",
+    "cf": "^1.0.0",
     "typescript": "^7.0.2",
     "wrangler": "4.171.1"
   }

@@ -54,7 +54,8 @@
     "worker/package.json",
     "worker/bun.lock",
     "worker/tsconfig.json",
-    "worker/wrangler.jsonc"
+    "worker/cloudflare.config.ts",
+    "worker/wrangler.config.ts"
   ],
   "scripts": {
     "build": "bun scripts/build.mjs",

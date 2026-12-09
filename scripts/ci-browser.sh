@@ -40,7 +40,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-(cd worker && exec bunx wrangler dev --local --port "$WORKER_PORT" --inspector-port "$INSPECTOR_PORT" --ip 127.0.0.1) > "$LOGS/wrangler.log" 2>&1 &
+(cd worker && exec bunx cf dev -- --local --port "$WORKER_PORT" --inspector-port "$INSPECTOR_PORT" --ip 127.0.0.1) > "$LOGS/wrangler.log" 2>&1 &
 pids+=($!)
 bunx vite --config dev/vite.config.ts --host 127.0.0.1 --port "$HARNESS_PORT" --strictPort > "$LOGS/vite.log" 2>&1 &
 pids+=($!)

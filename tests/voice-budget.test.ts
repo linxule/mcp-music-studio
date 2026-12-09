@@ -1,3 +1,4 @@
+import workerConfig from "../worker/cloudflare.config";
 // The voice budget: one dollar number for everything say() may cost.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -271,19 +272,12 @@ describe("the VoiceBudget Durable Object", () => {
 describe("the deployed config keeps the budget wired", () => {
   // Unbound, the route would render without a budget. Pin the binding, the
   // migration and the knob, for production AND the lab environment.
-  const raw = readFileSync(new URL("../worker/wrangler.jsonc", import.meta.url), "utf8");
-  const config = JSON.parse(raw.replace(/^\s*\/\/.*$/gm, "").replace(/,(\s*[}\]])/g, "$1"));
-  it.each([
-    ["production", config],
-    ["lab", config.env.lab],
-  ])("%s", (_name, c) => {
-    expect(c.durable_objects.bindings).toContainEqual({ name: "VOICE_BUDGET", class_name: "VoiceBudget" });
-    expect(Number(c.vars.VOICE_BUDGET_USD_PER_MONTH)).toBeGreaterThan(0);
-    // Unbound, a scripted MCP client could warm lines up to the global limit.
-    expect(c.ratelimits).toContainEqual({ name: "TTS_PRERENDER_LIMITER", namespace_id: "7105", simple: { limit: 60, period: 60 } });
-  });
-  it("migrates the class", () => {
-    expect(config.migrations.some((m: { new_sqlite_classes?: string[] }) => m.new_sqlite_classes?.includes("VoiceBudget"))).toBe(true);
+  it.each(["production", "lab"])("%s", mode => {
+    const { worker } = workerConfig({ mode });
+    expect(worker.env.VOICE_BUDGET).toMatchObject({ worker: worker.name, exportName: "VoiceBudget" });
+    expect(Number(worker.env.VOICE_BUDGET_USD_PER_MONTH.value)).toBeGreaterThan(0);
+    expect(worker.env.TTS_PRERENDER_LIMITER).toMatchObject({ namespace: "7105", simple: { limit: 60, period: 60 } });
+    expect(worker.exports.VoiceBudget).toMatchObject({ storage: "sqlite" });
   });
   it("exports the class from the workerd entry", () => {
     expect(readFileSync(new URL("../worker/src/entry.ts", import.meta.url), "utf8")).toMatch(/export \{ VoiceBudget \}/);
