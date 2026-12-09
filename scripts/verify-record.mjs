@@ -11,7 +11,7 @@
 //      edit buttons, nothing playing until the one tap, Rec video available.
 //
 //   bun run build
-//   (cd worker && bunx wrangler dev --local --port 8799)
+//   (cd worker && bunx cf dev -- --local --port 8799)
 //   bunx vite --config dev/vite.config.ts --port 5177
 //   node scripts/verify-record.mjs                 # BROWSER=webkit for Safari's engine
 //   LONG_S=60 node scripts/verify-record.mjs       # also measure a 60 s recording's export

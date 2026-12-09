@@ -3,7 +3,7 @@
 // onFrame and onEvent run; a re-evaluation leaves exactly one loop.
 //
 //   bun run build
-//   (cd worker && bunx wrangler dev --port 8799)      # serves GET /tts (Workers AI)
+//   (cd worker && bunx cf dev -- --port 8799)      # serves GET /tts (Workers AI)
 //   bunx vite --config dev/vite.config.ts --port 5177 # the ext-apps harness
 //   bun scripts/verify-stage.mjs
 //

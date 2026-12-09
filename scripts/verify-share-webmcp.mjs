@@ -15,7 +15,7 @@
 //     play-current-music only after a press of ▶ in the score; then audible.
 //
 //   bun run build
-//   (cd worker && bun install && bunx wrangler dev --port 8798)
+//   (cd worker && bun install && bunx cf dev -- --port 8798)
 //   bun scripts/verify-share-webmcp.mjs
 //
 // Chromium exposes document.modelContext behind --enable-experimental-web-platform-features

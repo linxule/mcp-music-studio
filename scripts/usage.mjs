@@ -10,7 +10,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   SCRIPT_NAME,
   USAGE_HELP,
@@ -36,7 +35,6 @@ const SHAPE_HINT = process.env.CLOUDFLARE_API_TOKEN
   : "The wrangler login token is malformed: run `cd worker && bunx wrangler login`, then retry.";
 /** API error codes that mean "this token is no good" (malformed header, invalid or expired token). */
 const AUTH_ERROR_CODES = new Set([6003, 6111, 9106, 9109, 10000]);
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 class AuthError extends Error {}
 
@@ -67,10 +65,10 @@ function readRawToken() {
   return token;
 }
 
-/** The dataset name from worker/wrangler.jsonc (binding ANALYTICS), so a rename can't drift. */
-function analyticsDataset() {
-  const text = readFileSync(path.join(root, "worker/wrangler.jsonc"), "utf8");
-  return /"binding":\s*"ANALYTICS",\s*"dataset":\s*"([^"]+)"/.exec(text)?.[1] ?? "music_studio_usage";
+/** Read the same production binding used by cf deploy. */
+async function analyticsDataset() {
+  const { default: config } = await import("../worker/cloudflare.config.ts");
+  return config({ mode: "production" }).worker.env.ANALYTICS.name;
 }
 
 async function cf(token, url, init = {}) {
@@ -190,7 +188,7 @@ async function main() {
     process.exit(err instanceof AuthError ? 2 : 1);
   }
   const vars = { account, start: win.start, end: win.end };
-  const dataset = analyticsDataset();
+  const dataset = await analyticsDataset();
 
   let report;
   try {

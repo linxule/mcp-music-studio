@@ -26,3 +26,4 @@ docs/internal/
 # Playwright release evidence
 test-results/
 playwright-report/
+.cloudflare/

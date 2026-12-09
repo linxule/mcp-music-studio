@@ -9,7 +9,7 @@ for (const path of ["LICENSE", "LICENSES/MIT.txt", "SOURCE.md", "THIRD_PARTY_NOT
   "src/shared/strudel-validate-child.ts", "server.ts", "main.ts", "mcp-app.html", "strudel-app.html",
   "privacy.html", "scripts/sync-version.mjs", "scripts/build.mjs", "scripts/build-stage-runtime.mjs", "scripts/collect-licenses.mjs", "tsconfig.json",
   "tsconfig.server.json", "vite.config.ts", "bun.lock", "worker/src/index.ts",
-  "worker/bun.lock", "worker/wrangler.jsonc", "server.json", "kimi.plugin.json"])
+  "worker/bun.lock", "worker/cloudflare.config.ts", "worker/wrangler.config.ts", "server.json", "kimi.plugin.json"])
   assert(files.has(path), `Published package is missing ${path}`);
 assert.equal(JSON.parse(readFileSync("package.json", "utf8")).license, "AGPL-3.0-or-later");
 assert.equal(JSON.parse(readFileSync("kimi.plugin.json", "utf8")).license, "AGPL-3.0-or-later");

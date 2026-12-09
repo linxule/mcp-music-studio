@@ -7,7 +7,7 @@
 //   - /s/<id> loads a live session's pattern and joins it as a second screen.
 //
 //   bun run build
-//   (cd worker && bunx wrangler dev --port 8798)
+//   (cd worker && bunx cf dev -- --port 8798)
 //   bun scripts/verify-share-player.mjs
 import {
   LEVEL_TAP,

@@ -62,7 +62,7 @@ jobs:
           bun audit --ignore=GHSA-vfj7-8cjw-p6xm
           (cd worker && bun audit)
       - name: Build worker without deploying
-        run: bunx wrangler deploy --dry-run --outdir /tmp/music-worker-build
+        run: bun run build && bunx cf deploy --dry-run --mode lab
         working-directory: worker
       - name: Verify real worker HTTP transport
         run: node --test tests/mcp.test.mjs

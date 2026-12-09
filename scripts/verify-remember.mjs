@@ -11,7 +11,7 @@
 //   - the music plays throughout.
 //
 //   bun run build
-//   (cd worker && bunx wrangler dev --port 8799)
+//   (cd worker && bunx cf dev -- --port 8799)
 //   bunx vite --config dev/vite.config.ts --port 5177
 //   node scripts/verify-remember.mjs
 import { readFileSync } from "node:fs";

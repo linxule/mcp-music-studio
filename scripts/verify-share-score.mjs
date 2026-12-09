@@ -8,7 +8,7 @@
 //   - ?classic=1 keeps the standalone page, and a stored /p/<id> score gets the full player.
 //
 //   bun run build
-//   (cd worker && bunx wrangler dev --port 8798)
+//   (cd worker && bunx cf dev -- --port 8798)
 //   bun scripts/verify-share-score.mjs
 import {
   LEVEL_TAP,

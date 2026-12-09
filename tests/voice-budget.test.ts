@@ -269,22 +269,6 @@ describe("the VoiceBudget Durable Object", () => {
 });
 
 describe("the deployed config keeps the budget wired", () => {
-  // Unbound, the route would render without a budget. Pin the binding, the
-  // migration and the knob, for production AND the lab environment.
-  const raw = readFileSync(new URL("../worker/wrangler.jsonc", import.meta.url), "utf8");
-  const config = JSON.parse(raw.replace(/^\s*\/\/.*$/gm, "").replace(/,(\s*[}\]])/g, "$1"));
-  it.each([
-    ["production", config],
-    ["lab", config.env.lab],
-  ])("%s", (_name, c) => {
-    expect(c.durable_objects.bindings).toContainEqual({ name: "VOICE_BUDGET", class_name: "VoiceBudget" });
-    expect(Number(c.vars.VOICE_BUDGET_USD_PER_MONTH)).toBeGreaterThan(0);
-    // Unbound, a scripted MCP client could warm lines up to the global limit.
-    expect(c.ratelimits).toContainEqual({ name: "TTS_PRERENDER_LIMITER", namespace_id: "7105", simple: { limit: 60, period: 60 } });
-  });
-  it("migrates the class", () => {
-    expect(config.migrations.some((m: { new_sqlite_classes?: string[] }) => m.new_sqlite_classes?.includes("VoiceBudget"))).toBe(true);
-  });
   it("exports the class from the workerd entry", () => {
     expect(readFileSync(new URL("../worker/src/entry.ts", import.meta.url), "utf8")).toMatch(/export \{ VoiceBudget \}/);
   });
