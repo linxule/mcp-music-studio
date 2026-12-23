@@ -92,6 +92,9 @@ export function tidy(author: string): Edit[] {
     const indent = /^\s+(?=%%|[A-Za-z]:)/.exec(line);
     if (/^\s*K:/.test(line) && keyed++) edits.push({ at, remove: 0, insert: `I:${KEY_ENDS}\n` });
     if (indent) edits.push({ at, remove: indent[0].length, insert: "" });
+    // `K:perc` and an empty `K:` name no key. The engine cannot transpose from nowhere.
+    const nowhere = keyed === 1 ? /^\s*K:\s*(?![A-G]|H[Pp]|none)/.exec(line) : null;
+    if (nowhere) edits.push({ at: at + nowhere[0].length, remove: 0, insert: "C " });
     if (!FIELD.test(line))
       for (const { 0: found, index, groups } of line.matchAll(LOOSE)) {
         const start = at + index;
@@ -100,6 +103,19 @@ export function tidy(author: string): Edit[] {
         else if (groups?.slur) edits.push({ at: start, remove: found.length, insert: `-${groups.slur}` });
         else if (/^ +$/.test(found)) edits.push({ at: start, remove: found.length, insert: "" });
       }
+    at += line.length + 1;
+  }
+  return edits;
+}
+
+/** The same music without its slurs, for a page the engine cannot finish with them. */
+export function withoutSlurs(abc: string): Edit[] {
+  const edits: Edit[] = [];
+  let at = 0;
+  for (const line of plain(abc).split("\n")) {
+    if (!FIELD.test(line))
+      for (const { 0: found, index } of line.matchAll(/"[^"]*"|![^!\n]*!|\[[A-Za-z]:[^\]]*\]|\((?!\d)|\)/g))
+        if (found === "(" || found === ")") edits.push({ at: at + index, remove: 1, insert: "" });
     at += line.length + 1;
   }
   return edits;

@@ -5,9 +5,9 @@
  * The one reading. Page, sound, checks, Stage and every conversion start from
  * here; nothing else interprets ABC.
  */
-import { TYPE, runEngine, units, type Parsed } from "./engine.js";
+import { TYPE, UNFINISHED_PAGE, runEngine, units, type Parsed } from "./engine.js";
 import { ZERO, add, compare, equal, ratio, toNumber, type Ratio } from "./ratio.js";
-import { applyEdits, tidy, restWhereLeftOut, type Edit, type Source } from "./source.js";
+import { applyEdits, tidy, restWhereLeftOut, withoutSlurs, type Edit, type Source } from "./source.js";
 
 /** Where something is written, as offsets into the ABC the caller passed. */
 export interface Span {
@@ -90,7 +90,7 @@ export interface Score {
 const UNWRITTEN_TEMPO: Score["tempo"][number] = { at: ZERO, secondsPerWhole: 4 / 3, written: false };
 
 /** A length divided by zero never returns from the parser. */
-const DIVIDED_BY_ZERO = /[A-Ga-gxz\]][,']*\d*\/+0+(?![\d.])/;
+const DIVIDED_BY_ZERO = /[A-Ga-gxz\]][,']*\d*\/+0+(?!\d)/;
 
 const LETTERS = "CDEFGAB";
 /** The engine counts staff steps, with middle C at 16. */
@@ -137,7 +137,7 @@ function readVoice(voice: Parsed["voices"][number], index: number, { times, dire
         tempo.push({ at, secondsPerWhole: 60 / (s.tempo * toNumber(units(s.tempo_notes.reduce((a, b) => a + b)))), written: true });
     } else if (s.type === TYPE.BAR) {
       const line = s.bar_type ?? "|";
-      if (length.n > 0n) {
+      if (barAt) {
         closeBar(line, s.istart);
         ending = s.text;
       } else {
@@ -182,7 +182,7 @@ function readVoice(voice: Parsed["voices"][number], index: number, { times, dire
       if (s.type === TYPE.NOTE) grace = [];
     }
   }
-  if (length.n > 0n) closeBar("", source.text.length);
+  if (barAt) closeBar("", source.text.length);
   return { voice: out, tempo };
 }
 
@@ -275,6 +275,15 @@ function read(abc: string, format?: string, onNarrow?: (times: number) => void):
     const left = restWhereLeftOut(abc, barsIn);
     const filled = left && pass([...edits, ...left.edits]);
     if (filled && together(filled.score)) result = { ...filled, score: { ...filled.score, rests: left.rests } };
+  }
+  if (result.score.problems.some((p) => p.message.startsWith(UNFINISHED_PAGE))) {
+    // Most of its failures are slurs that end somewhere odd.
+    const slurs = withoutSlurs(abc);
+    const plainer = pass([...edits.filter((e) => !slurs.some((s) => s.at >= e.at && s.at < e.at + Math.max(1, e.remove))), ...slurs]);
+    if (!plainer.score.problems.some((p) => p.message.startsWith(UNFINISHED_PAGE)) && !receipt(plainer.score, plainer.drawn)) {
+      plainer.score.problems.push({ message: "The page is drawn without its slurs: one of them could not be placed.", severe: false });
+      result = plainer;
+    }
   }
   const { score, page, drawn } = result;
   const disagreement = format !== undefined && score.voices.length ? receipt(score, drawn) : null;

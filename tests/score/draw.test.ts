@@ -25,7 +25,8 @@ describe("the page", () => {
   it("keeps the music when the layout fails, and says what went wrong when the reading does", () => {
     const { score } = drawScore(tune("CDEF|E){G}) A2|", "A"), 400);
     expect(score.voices[0]!.notes).toHaveLength(6);
-    expect(score.problems).toEqual([expect.objectContaining({ severe: false, message: expect.stringMatching(/page could not be finished/) }), expect.anything()]);
+    expect(score.problems).toEqual([expect.objectContaining({ severe: false, message: expect.stringMatching(/without its slurs/) })]);
+    expect(drawScore(tune("{|"), 400).score.problems).toContainEqual(expect.objectContaining({ severe: false, message: expect.stringMatching(/could not be finished/) }));
     for (const read of [readScore, (abc: string) => drawScore(abc, 400).score])
       expect(read(tune("CD{})E|")).problems).toContainEqual(expect.objectContaining({ severe: true, message: expect.stringMatching(/could not be read/) }));
   });

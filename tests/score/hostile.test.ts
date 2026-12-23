@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { afterEach, describe, expect, it } from "vitest";
-import { readScore } from "../../src/score/read.js";
+import { drawScore, readScore } from "../../src/score/read.js";
 
 // A score arrives in a link from a stranger, and this reader runs in the server
 // as well as the page. The parser can evaluate script written in the score; the
@@ -43,5 +43,31 @@ describe("a hostile score", () => {
   it.each(["C/0", "[CE]/0", "z/0", "C2/0"])("answers a length of %s with a problem, not a crash or a hang", (note) => {
     const score = readScore(`X:1\nK:C\n${note} D|\n`);
     expect(score.problems.length).toBeGreaterThan(0);
+  });
+});
+
+// Found by reading some 100,000 scores made of random pieces of ABC, each under a time limit.
+describe("a broken score", () => {
+  const read = (abc: string) => { const { score, page } = drawScore(abc, 400); return { notes: score.voices.map((v) => v.notes.length), says: score.problems.map((p) => p.message).join(" "), page }; };
+
+  it("comes back", () => {
+    for (const abc of ["A/0.", "A/0", "X:1\nK:C\n[K:G]d|\n%%transpose 2\nd|\n", "X:1\nK:C\nCDEF|\nK:G\n%%transpose 2\nGABc|\n"]) read(abc);
+    expect(read("X:1\nK:C\n[K:G]d|\n%%transpose 2\nd|\n").says).toMatch(/belongs in the header/);
+  });
+
+  it("keeps its music when a tuplet is never finished, in one voice or two", () => {
+    expect(read("X:1\nL:1/8\nK:C\nV:1\n(3CD|\nV:2\nCDEF|\n").notes).toEqual([2, 4]);
+    expect(read("X:1\nL:1/8\nK:C\n(5::3AB&B|\n").notes).toEqual([2, 1]);
+    expect(read("X:1\nL:1/8\nK:C\nV:1\n(3AGZ4\nV:2\nB|\n").notes[1]).toBe(1);
+  });
+
+  it("can be transposed even if its key names no key", () => {
+    for (const key of ["", "perc", "clef=bass"]) expect(readScore(`X:1\n%%transpose 3\nK:${key}\nC|\n`).voices[0]!.notes[0]!.pitches[0]! % 12).toBe(3);
+  });
+
+  it("is drawn without its slurs if one of them cannot be placed", () => {
+    const { page, says } = read("X:1\nL:1/4\nK:C\n(B\n|2|\n");
+    expect(says).toMatch(/without its slurs/);
+    expect(page.join("").match(/<rect class="n/g)).toHaveLength(1);
   });
 });

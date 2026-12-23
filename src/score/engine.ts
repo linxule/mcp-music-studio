@@ -68,20 +68,25 @@ function timeVoices(voices: AbcVoice[]): Map<AbcSymbol, Timed> {
     let at = ZERO;
     let expected = 0;
     for (let s = voice.sym; s; s = s.next) {
+      // An unfinished tuplet leaves everything after it without a time of its own.
+      const time = Number.isFinite(s.time) ? s.time : expected;
       // A `&` overlay, or a voice brought in by a later %%score, starts away from zero.
-      if (Math.abs(s.time - expected) > 1e-3) at = exact.get(s.time) ?? units(s.time);
-      else if (!open.length && !exact.has(s.time)) exact.set(s.time, at);
+      if (Math.abs(time - expected) > 1e-3) at = exact.get(time) ?? units(time);
+      else if (!open.length && !exact.has(time)) exact.set(time, at);
       for (const t of s.tp ?? []) open.push({ left: t.ro, scale: ratio(t.q, t.p) });
-      const length = s.dur ?? 0;
+      // The last note of an unfinished tuplet has no length at all; it gets the one it was written with.
+      const asWritten = Number.isFinite(s.dur_orig) ? s.dur_orig : undefined;
+      const lost = s.dur !== undefined && !Number.isFinite(s.dur);
+      const length = lost ? toNumber(open.reduce((d, t) => mul(d, t.scale), units(asWritten ?? 0))) * WHOLE : s.dur ?? 0;
       let dur = units(length);
       const counts = s.type === TYPE.NOTE || s.type === TYPE.REST;
       if (counts && open.length) {
-        const written = open.reduce((d, t) => mul(d, t.scale), units(s.dur_orig ?? length));
+        const written = open.reduce((d, t) => mul(d, t.scale), units(asWritten ?? length));
         // `dur=` on a voice scales outside the tuplets; trust the engine there. One unit of
         // rounding for each open tuplet is not a reason to.
         if (Math.abs(toNumber(written) * WHOLE - length) <= open.length + 1) dur = written;
       }
-      expected = s.time + length;
+      expected = time + length;
       times.set(s, { at, dur });
       at = add(at, dur);
       if (counts) {
@@ -92,7 +97,7 @@ function timeVoices(voices: AbcVoice[]): Map<AbcSymbol, Timed> {
   }
   for (const [s, { at, dur }] of times) {
     s.time = onGrid(at);
-    if (s.dur) s.dur = onGrid(dur);
+    if (s.dur !== undefined && s.dur !== 0) s.dur = onGrid(dur);
     if (s.type === TYPE.GRACE) for (let g = s.extra; g; g = g.next) g.time = s.time;
   }
   return times;
@@ -109,6 +114,8 @@ function shareClefs(engine: Abc, voices: AbcVoice[]): void {
     if (first >= 0 && first < v && voice.clef && voices[first]!.clef) voice.clef = { ...voice.clef, clef_type: voices[first]!.clef.clef_type };
   });
 }
+
+export const UNFINISHED_PAGE = "The page could not be finished";
 
 /** What the engine calls an error and a player would shrug at. H to W are letters for ornaments a tune defines itself; a stray dash is a lost tie. */
 const HARMLESS = /^(Bad tie|Different bars|Bad character '[-H-Wh-w]'|There cannot be chord symbols on measure bars)/;
@@ -149,6 +156,7 @@ export function runEngine(source: string, listener: Listener): void {
   };
 
   const firstLabel = source.search(/^V:|\[V:/m);
+  const header = source.search(/^K:/m);
   const directive = engine.do_pscom;
   engine.do_pscom = function (text) {
     const [name, command, ...params] = text.trim().split(/\s+/);
@@ -163,8 +171,13 @@ export function runEngine(source: string, listener: Listener): void {
       directives.push({ voice, offset, command, params });
       return;
     }
-    // The engine moves what is printed and leaves the pitch it was written at; the reader moves that.
-    if (name === "transpose" && command) directives.push({ voice: null, offset: this.get_parse().istart, command: "%%transpose", params: [command] });
+    // The engine moves what is printed and leaves the pitch it was written at; the reader
+    // moves that. After a key change it would never come back from this.
+    if (name === "transpose" && command) {
+      const offset = this.get_parse().istart;
+      if (offset > header) return listener.onProblem("%%transpose belongs in the header, before K:. It is left out here.", false, offset);
+      directives.push({ voice: null, offset, command: "%%transpose", params: [command] });
+    }
     directive.call(this, text);
   };
 
@@ -180,6 +193,7 @@ export function runEngine(source: string, listener: Listener): void {
     engine.tosvg("score", source);
   } catch (error) {
     // The engine has bugs of its own. If it fails in layout, what was read before then stands.
-    listener.onProblem(`The ${parsed ? "page could not be finished" : "notation could not be read"}: ${(error as Error).message}`, !parsed);
+    listener.onProblem(parsed ? `${UNFINISHED_PAGE}: something in the notation trips the engraver.` : "The notation could not be read: something in it trips the parser.", !parsed);
+    console.debug("abc2svg:", error);
   }
 }
