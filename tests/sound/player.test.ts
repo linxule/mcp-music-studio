@@ -69,6 +69,7 @@ describe("the player", () => {
       await player.play();
       for (const p of [...presses, { do: "run" as const, x: 20 }]) {
         const was = player.position;
+        const round = player.loop;
         if (p.do === "seek") player.seek((p.x / 100) * total);
         else if (p.do === "rate") player.setRate(0.5 + p.x / 50);
         else if (p.do === "pause") player.pause();
@@ -79,6 +80,7 @@ describe("the player", () => {
         // A jump goes where it was sent; only a loop may take the music somewhere else.
         if (p.do === "seek" && !player.loop) expect(player.position).toBeCloseTo((p.x / 100) * total, 6);
         else if (!["play", "run", "loop", "seek"].includes(p.do)) expect(Math.abs(player.position - was), p.do).toBeLessThan(0.06);
+        if (p.do !== "loop" && p.do !== "unloop") expect(player.loop, p.do).toBe(round);
         if (p.do === "run") {
           const from = player.position;
           const time = audio.currentTime;
@@ -125,6 +127,23 @@ describe("the player", () => {
     await run(2.5);
     expect(audio.heard.map((h) => h.pitch)).toEqual([0, 1, 2, 3]);
     expect(audio.heard[3]!.when - audio.heard[2]!.when).toBeCloseTo(1, 6);
+  });
+
+  it("stops and says so when a recording cannot be had part-way through, and goes on from there when it can", async () => {
+    const { player, audio, events, run } = studio(tune([1, 1, 1, 1]));
+    const { samples } = (player as unknown as { host: { samples: { load(p: number, n: number): Promise<void> } } }).host;
+    const { load } = samples;
+    samples.load = (p, n) => (n === 2 ? Promise.reject(new Error("503")) : load(p, n));
+    await player.play();
+    await run(3);
+    expect([player.playing, events.at(-1)]).toEqual([false, "failed"]);
+    // It is asked for a quarter of a second ahead.
+    expect(player.position).toBeGreaterThan(1.7);
+    expect(player.position).toBeLessThanOrEqual(2);
+    samples.load = load;
+    await player.play();
+    await run(2.7);
+    expect(audio.heard.filter((h) => h.offset === 0).map((h) => h.pitch)).toEqual([0, 1, 2, 3]);
   });
 
   it("starts in the middle of a note that is sounding there", async () => {
