@@ -319,18 +319,19 @@ await sleep(2500);
 check(!(await isPlaying()), "a call cancelled at once never plays");
 
 // ── A score that names its own instrument, and words at the edge of the page ─
-({ frame } = await load({ autoplay: false, abcNotation: `X:1\nM:4/4\nL:1/4\nK:C\n%%MIDI program 60\nCDEF|GABc|cBAG|FED"^a long remark that runs off the end"C|]` }));
-await until(async () => (await f().locator("rect[data-note]").count()) === 16);
+({ frame } = await load({ autoplay: false, abcNotation: `X:1\nM:4/4\nL:1/4\nK:C\n%%MIDI program 60\n${"CDEF|GABc|".repeat(6)}cBAG|FED"^a long remark that runs well past the end of the line"C|]` }));
+await until(async () => (await f().locator("rect[data-note]").count()) === 56);
 check((await f().inputValue("#instrument-select")) === "French Horn", "the menu shows the instrument the score names", await f().inputValue("#instrument-select"));
 await f().selectOption("#instrument-select", "Banjo");
 check(await until(() => f().evaluate(() => performance.getEntriesByType("resource").some((r) => /banjo-mp3/.test(r.name))), 5000), "…and another choice replaces it");
 const remark = await f().evaluate(() => {
   const words = [...document.querySelectorAll("#sheet-music text")].find((t) => /long remark/.test(t.textContent));
   const box = words.getBoundingClientRect();
-  // Every ancestor up to the scroller must let it out, and the scroller must be wide enough.
-  let shown = document.querySelector(".sheet-section").getBoundingClientRect().right >= box.right;
+  // It must stick out of the page for this to mean anything, and everything around it must let it.
+  const past = box.right > words.ownerSVGElement.getBoundingClientRect().right + 5;
+  let shown = past;
   for (let x = words.parentElement; !x.matches(".sheet-section"); x = x.parentElement) if (getComputedStyle(x).overflowX !== "visible" && x.getBoundingClientRect().right < box.right) shown = false;
-  return { shown, right: Math.round(box.right) };
+  return { shown, past, right: Math.round(box.right) };
 });
 check(remark.shown, "words over the last bar are not cut off", JSON.stringify(remark));
 
@@ -398,6 +399,9 @@ await page.selectOption("#frame-width", { index: 3 });
 await sleep(700);
 const phone = await f().evaluate(() => ({ width: innerWidth, wide: document.documentElement.scrollWidth, page: Math.max(...[...document.querySelectorAll("#sheet-music svg")].map((s) => s.getBoundingClientRect().right)) }));
 check(phone.width < 420 && phone.wide <= phone.width && phone.page <= phone.width, "on a phone the page is drawn again to fit", JSON.stringify(phone));
+
+await f().evaluate(() => { document.getElementById("editor-pane").hidden = false; });
+check(await f().evaluate(() => { const e = document.getElementById("abc-editor"); return e.value.split("\n").some((l) => l.length > 60) && e.scrollWidth <= e.clientWidth; }), "…and long lines of ABC wrap, so all of them can be read");
 
 // ── The local studio, which dresses the player its own way ──────────────────
 const { page: studio } = await openPage(browser, { viewport: { width: 1300, height: 900 } });

@@ -49,7 +49,7 @@ export class Player {
   private rest = 0;
   private going = false;
   private loading = false;
-  /** From `when` on the audio clock, the music is at `at`. The latest two matter around a loop's turn. */
+  /** From `when` on the audio clock, the music is at `at`. A short loop has several turns queued. */
   private runs: { when: number; at: number }[] = [];
   private next = 0;
   private struck: Struck[] = [];
@@ -267,7 +267,8 @@ export class Player {
         const over = timeOf(this.end);
         if (over > horizon) return;
         if (this.turn && this.turn.to - this.turn.from > 0.05) {
-          this.runs = [run, { when: Math.max(over, ctx.currentTime), at: this.turn.from }];
+          this.runs.push({ when: Math.max(over, ctx.currentTime), at: this.turn.from });
+          this.runs.splice(0, Math.max(0, this.runs.findLastIndex((r) => r.when <= ctx.currentTime)));
           this.next = this.firstFrom(this.turn.from);
           continue;
         }

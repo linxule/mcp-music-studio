@@ -68,6 +68,7 @@ describe("the player", () => {
       const { player, audio, run } = studio(sounds);
       await player.play();
       for (const p of [...presses, { do: "run" as const, x: 20 }]) {
+        const was = player.position;
         if (p.do === "seek") player.seek((p.x / 100) * total);
         else if (p.do === "rate") player.setRate(0.5 + p.x / 50);
         else if (p.do === "pause") player.pause();
@@ -75,7 +76,10 @@ describe("the player", () => {
         else if (p.do === "loop") player.setLoop({ from: (p.x / 200) * total, to: (p.x / 200 + 0.4) * total });
         else if (p.do === "unloop") player.setLoop(null);
         else if (p.do === "mute") player.mute(0, p.x % 2 === 0);
-        else {
+        // A jump goes where it was sent; only a loop may take the music somewhere else.
+        if (p.do === "seek" && !player.loop) expect(player.position).toBeCloseTo((p.x / 100) * total, 6);
+        else if (!["play", "run", "loop", "seek"].includes(p.do)) expect(Math.abs(player.position - was), p.do).toBeLessThan(0.06);
+        if (p.do === "run") {
           const from = player.position;
           const time = audio.currentTime;
           const already = new Set(audio.heard.filter((h) => h.when <= time));
