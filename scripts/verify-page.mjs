@@ -69,7 +69,8 @@ await page.addStyleTag({ content: readFileSync(new URL("src/page/page.css", root
 const edges = `X:1\nT:A title much longer than any phone is wide, and then some more of it\nC:Somebody With a Long Name, arranged by another\nM:4/4\nL:1/4\nK:C\nV:1 name="Contrabassoon"\nCDEF|GABc|cBAG|FED"^a remark that runs well past the end of the line"C|\nw: a-men a-men a-men a-men a-men a-men a-men strengths\nCDEF|]\n`;
 for (const [name, abc] of [["words at the edges", edges], ...scores]) {
   const out = await page.evaluate(async ([abc]) => {
-    await Promise.all(["", "bold "].map((weight) => document.fonts.load(`${weight}12px "Iowan Old Style"`)));
+    // Where none of the wide fonts is installed this fails, and the page falls back to what there is.
+    await Promise.allSettled(["", "bold "].map((weight) => document.fonts.load(`${weight}12px "Iowan Old Style"`)));
     const at = document.getElementById("page");
     at.replaceChildren(...studio.buildPage(studio.drawScore(abc, 380).page).lines);
     const { left, right } = at.getBoundingClientRect();
