@@ -2,6 +2,10 @@
 
 Notable changes per release, newest first. Every release, including those not listed here, also has notes on [GitHub Releases](https://github.com/linxule/mcp-music-studio/releases).
 
+## 0.15.1 — December 23, 2026
+
+- **Numerals give the right chords in minor keys and modes.** `analyze-harmony` answered `i VI III VII` in D minor with Dm B F# C#; it is Dm Bb F C. Numerals count along the scale of the key now, in `V7/VI` too; a sharp raises a step of it (`#VII`), `bVI`, `vii°` and `viø7` stay what they were, and the answer says how it counted. `♭` and `♯` are read.
+
 ## 0.15.0 — December 23, 2026
 
 **Sheet music has a new engine and a new player.** ABC used to be read by abcjs to draw it, again to play it, and by our own code to transpose it, swing it, convert it and check it. Now it is read once. The page, the sound, the checks, the Stage, the converter and both downloads all follow that one reading.

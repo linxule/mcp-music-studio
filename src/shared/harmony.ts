@@ -541,6 +541,7 @@ export function keyMaterial(parsed: ParsedKey): KeyMaterial | null {
  * insert an explicit `m` when the suffix doesn't already state a quality.
  */
 export function normalizeRomanNumeral(numeral: string): string {
+  numeral = numeral.replaceAll("♭", "b").replaceAll("♯", "#");
   const m = numeral.trim().match(/^([b#]*)([ivIV]+)(.*)$/);
   if (!m) return numeral.trim();
   const [, accidental = "", roman = "", suffix = ""] = m;
@@ -548,6 +549,28 @@ export function normalizeRomanNumeral(numeral: string): string {
   const statesQuality = /^(m|min|dim|o|0|ø|°|\+|aug|maj|M|sus)/.test(suffix);
   if (isLower && !statesQuality) return `${accidental}${roman}m${suffix}`;
   return `${accidental}${roman}${suffix}`;
+}
+
+const DEGREES = ["i", "ii", "iii", "iv", "v", "vi", "vii"];
+
+/**
+ * tonal counts every numeral along the major scale; a musician counts along the scale of the key, and
+ * key-chords prints it so: `VI` in D minor is Bb. A flat is written from the major scale (`bVI` is Bb
+ * too), a sharp raises what the key has (`#VII` in A minor is G#). Where the two scales differ, a
+ * diminished chord always stands on the upper step: `vii°` and `viø7` in minor, `iv°` in Lydian.
+ * In `V7/VI` the second numeral is the key's.
+ */
+function alongMajor(numeral: string, scale: readonly string[]): string {
+  const slash = numeral.search(/\/[b#]*[ivIV]/); // not the one in VI6/9 or VI/A
+  if (slash > 0) return `${numeral.slice(0, slash)}/${alongMajor(numeral.slice(slash + 1), scale)}`;
+  const [, sign = "", roman = "", quality = ""] = /^([b#]*)([ivIV]+)(.*)$/.exec(numeral) ?? [];
+  const degree = DEGREES.indexOf(roman.toLowerCase());
+  if (degree < 0 || sign.startsWith("b")) return numeral;
+  const lies = ((Note.chroma(scale[degree]!)! - Note.chroma(scale[0]!)! + 12) % 12) - [0, 2, 4, 5, 7, 9, 11][degree]!;
+  if (sign) return lies < 0 ? numeral.slice(1) : numeral;
+  const diminished = Chord.get(asciiChordSymbol(`C${quality}`)).quality === "Diminished";
+  if (lies < 0 && !diminished) return `b${numeral}`;
+  return lies > 0 && diminished ? `#${numeral}` : numeral;
 }
 
 const CANNED_PROGRESSIONS: { label: string; major: string[]; minor: string[] }[] = [
@@ -820,7 +843,8 @@ function suggestProgression(args: AnalyzeHarmonyArgs): HarmonyResult {
   const lines: string[] = [`Key: ${material.name}`, `Scale: ${material.scale.join(" ")}`];
 
   if (numerals.length > 0) {
-    const normalized = numerals.map(normalizeRomanNumeral);
+    const read = numerals.map(normalizeRomanNumeral);
+    const normalized = read.map((n) => alongMajor(n, material.scale));
     // fromRomanNumerals transposes the degree and appends its suffix; it does
     // not validate the chord type (e.g. Vgarbage becomes Ggarbage).
     const converted = Progression.fromRomanNumerals(parsed.tonic, normalized);
@@ -833,6 +857,8 @@ function suggestProgression(args: AnalyzeHarmonyArgs): HarmonyResult {
     }
     const chords = converted.map((c) => friendlyChordSymbol(asciiChordSymbol(c)));
     lines.push(`${numerals.join(" - ")}  →  ${chords.join(" ")}`);
+    const moved = normalized.findIndex((n, i) => n !== read[i]);
+    if (moved >= 0) lines.push(`Numerals count along the ${material.name} scale: ${numerals[moved]} is ${chords[moved]}. A sharp raises a step of it.`);
     lines.push(`ABC: ${chords.map((c) => `"${c}"`).join(" ")}`);
     const unvoiced = chords.filter((c) => irealChordSymbol(c) === null);
     if (unvoiced.length) {

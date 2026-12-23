@@ -220,6 +220,40 @@ describe("analyzeHarmony — suggest-progression", () => {
     expect(text).toContain('chord("<Dm7 G7 C^7>").voicing()');
   });
 
+  // It answered Dm B F# C#: tonal counts every numeral along the major scale.
+  it.each([
+    ["D minor", ["i", "VI", "III", "VII"], "Dm Bb F C"],
+    ["A minor", ["i", "bVI", "bIII", "bVII"], "Am F C G"],
+    ["A minor", ["i", "iv", "V7", "vii°"], "Am Dm E7 G#dim"],
+    ["D dorian", ["i", "IV", "VII"], "Dm G C"],
+    ["E phrygian", ["i", "II"], "Em F"],
+    ["G mixolydian", ["I", "VII", "IV"], "G F C"],
+    ["C", ["I", "vi", "IV", "V", "iii"], "C Am F G Em"],
+    ["C lydian", ["I", "iv°", "#iv°", "IV"], "C F#dim F#dim F"],
+    ["A minor", ["#viø7", "#VII", "♭VI"], "F#m7b5 G# F"],
+    ["A minor", ["V7/VI", "VI", "V7/iv", "iv"], "C7 F A7 Dm"],
+    ["A minor", ["i", "viø7", "iiø7", "V7"], "Am F#m7b5 Bm7b5 E7"],
+    ["A minor", ["vii°7", "#vii°7", "viimin7b5", "viim7(b5)"], "G#dim7 G#dim7 G#m7b5 G#m7b5"],
+    ["C minor", ["iiiø7", "vi°"], "Em7b5 Adim"],
+    ["A minor", ["VI6/9", "VI/A", "V7/VII"], "F6add9 F/A D7"],
+    ["E phrygian", ["iim7b5", "V7", "im7", "ii7/iv"], "F#m7b5 B7 Em7 Bm7"],
+  ])("in %s %j is %s", (key, romanNumerals, chords) => {
+    expect(analyzeHarmony({ task: "suggest-progression", key, romanNumerals })).toContain(`→  ${chords}\n`);
+  });
+
+  it("the numerals that key-chords prints come back as the chords beside them, in every mode", () => {
+    for (const tonic of ["C", "F#", "Bb"]) for (const mode of ["major", "minor", "dorian", "phrygian", "lydian", "mixolydian", "locrian"]) {
+      const { romans, triads } = keyMaterial(parseKeyName(`${tonic} ${mode}`)!)!;
+      expect(analyzeHarmony({ task: "suggest-progression", key: `${tonic} ${mode}`, romanNumerals: romans }), `${tonic} ${mode}`).toContain(`→  ${triads.join(" ")}\n`);
+    }
+  });
+
+  it("says how it counted where that decides the chord", () => {
+    const ask = (key: string) => analyzeHarmony({ task: "suggest-progression", key, romanNumerals: ["I", "VI"] });
+    expect(ask("D minor")).toContain("Numerals count along the D minor scale: VI is Bb.");
+    expect(ask("D")).not.toContain("count along");
+  });
+
   it("renders supplied roman numerals with minor quality intact", () => {
     const text = analyzeHarmony({
       task: "suggest-progression",
