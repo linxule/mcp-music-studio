@@ -793,22 +793,12 @@ function defineWrappedGlobal(key: string, wrap: (original: any) => any): void {
 }
 
 /**
- * Install the accessors, EAGERLY and repeatedly.
- *
- * This used to bail out unless `window.initHydra` was already a function — and
- * on a cold widget it isn't. The REPL publishes its eval scope asynchronously
- * after <strudel-editor> is constructed, so both call sites (prepareEditor and
- * the top of the evaluate hook) ran too early on the FIRST evaluation and the
- * hooks only landed from the second one onward. Measured consequence: the first
- * `await initHydra()` of a session ran unwrapped, so the HydraRenderer was
- * constructed with hydra-synth's default `autoLoop: true` and left an
- * unstoppable raf-loop behind, and the first pattern's `H()` could still throw
- * on a rest.
- *
- * The accessor was always meant to handle "not published yet" — its setter
- * wraps whatever arrives. So define it whether or not the global exists, before
- * the first evaluation, and re-assert if a later publish used defineProperty
- * (which replaces an accessor instead of calling its setter).
+ * Install the accessors before the first evaluation, whether or not the globals
+ * exist yet: the REPL publishes its eval scope some time after <strudel-editor>
+ * is constructed, and the setters wrap whatever arrives. Waiting for the globals
+ * left the first `await initHydra()` of a session unwrapped: a HydraRenderer
+ * with hydra-synth's default `autoLoop: true` and a raf-loop nobody could stop,
+ * and an `H()` that threw on a rest.
  */
 function installEvalScopeHooks(): void {
   const w = window as any;
@@ -1375,10 +1365,6 @@ function installEvaluateHook(editor: any): void {
       return;
     }
     const seq = ++evaluationSeq;
-    // Idempotent, and cheap once it has taken. It must run here rather than at
-    // CDN load: initHydra/H only land on globalThis when the REPL's eval scope
-    // is published, which is after <strudel-editor> initialises.
-    installEvalScopeHooks();
     snapshotStrudelGlobals();
     const code = typeof editor.code === "string" ? editor.code : currentCode;
     stageVisuals(code);
