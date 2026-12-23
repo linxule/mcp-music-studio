@@ -153,6 +153,7 @@ function loadHydraModule(deps: {
     "__dynamicImport",
     "document",
     "Hydra",
+    "globalThis",
     src,
   );
   return factory(
@@ -163,6 +164,9 @@ function loadHydraModule(deps: {
     deps.dynamicImport,
     deps.document,
     deps.Hydra,
+    // clearHydra() puts `speed` and `shape` back on the global object: one of its own here, or
+    // every pattern evaluated later in this process finds our stand-ins there.
+    {},
   ) as {
     initHydra: (opts?: Record<string, unknown>) => Promise<unknown>;
     clearHydra: () => void;
