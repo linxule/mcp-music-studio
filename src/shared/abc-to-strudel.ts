@@ -10,6 +10,7 @@
 
 import { ZERO, add, equal, sub, toNumber, type Ratio } from "../score/ratio.js";
 import type { Score, ScoreBar, ScoreNote, ScoreVoice } from "../score/read.js";
+import { signIn } from "../score/unroll.js";
 import { asciiChordSymbol, irealChordSymbol, isChordSymbol } from "./harmony.js";
 
 // -----------------------------------------------------------------------------
@@ -274,6 +275,7 @@ function steps(notes: readonly ScoreNote[], before: ScoreNote | undefined, octav
 function reportLosses(score: Score, voice: ScoreVoice, n: number, voices: ScoreVoice[], dropped: Set<string>): void {
   const { notes, bars } = voice;
   if (bars.some((b) => b.ending || (b.open + b.close).includes(":"))) dropped.add("repeats and alternate endings (bars are emitted in source order)");
+  if ([...bars.flatMap((b) => b.marks ?? []), ...notes.flatMap((x) => [...x.marks, ...x.text])].some((words) => /^d[cs]/.test(signIn(words) ?? ""))) dropped.add("D.C. and D.S. (bars are emitted in source order)");
   if (new Set(bars.map((b) => b.signature)).size > 1) dropped.add("meter changes (every bar becomes one cycle)");
   if (score.tempo.length > 1) dropped.add("tempo changes inside the tune (setcps uses the first tempo)");
   if (notes.some((x) => x.grace.length)) dropped.add("grace notes");

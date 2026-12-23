@@ -9,7 +9,7 @@
 import { add, compare, mul, ratio, sub, toNumber, type Ratio } from "./ratio.js";
 import { beatOf } from "./metre.js";
 import type { Score, ScoreNote, ScoreVoice } from "./read.js";
-import { played, type Played } from "./unroll.js";
+import { lostJumps, played, signIn, type Played } from "./unroll.js";
 
 /** Decibels for each dynamic: wide enough to hear, narrow enough for a laptop. */
 const LEVEL: Record<string, number> = {
@@ -286,7 +286,10 @@ export function perform(written: Score): Performance {
   const score = played(sounding(written));
   const tempo = waitAtFermatas(score);
   const seconds = clock({ tempo });
-  const unplayed = new Set(written.voices.flatMap((v) => v.bars.flatMap((bar) => bar.marks ?? [])).map((m) => `!${m}!`));
+  const unplayed = new Set([
+    ...lostJumps(written),
+    ...written.voices.flatMap((v) => v.bars.flatMap((bar) => bar.marks ?? [])).filter((m) => !signIn(m)).map((m) => `!${m}!`),
+  ]);
   const heads: Head[] = [];
   const voices = [...score.voices, ...(score.countIn ? [score.countIn] : [])].map((voice): PlannedVoice => {
     const events = voice.notes.map((note, i) => {
@@ -314,9 +317,9 @@ export function perform(written: Score): Performance {
         if (words.includes("non vib")) vibrato = "non";
         else if (words.includes("molto vib")) vibrato = "molto";
         else if (where && !words.includes("vib") && words.search(/ord|sul |col legno|arco/) >= 0) vibrato = null;
-        if (!where && !how && !/cresc|niente|pizz|subito|vib/.test(words)) unplayed.add(words);
+        if (!where && !how && !signIn(words) && !/cresc|niente|pizz|subito|vib/.test(words)) unplayed.add(words);
       }
-      for (const mark of note.marks) if (!PLAYED_MARKS.has(mark)) unplayed.add(`!${mark}!`);
+      for (const mark of note.marks) if (!PLAYED_MARKS.has(mark) && !signIn(mark)) unplayed.add(`!${mark}!`);
       if (!note.pitches.length) continue;
 
       const arriving = notes.at(-1);

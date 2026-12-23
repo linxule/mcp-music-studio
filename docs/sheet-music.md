@@ -6,7 +6,7 @@ Write a score, see it drawn, hear it played.
 
 - **All 128 General MIDI instruments**, found by name (`"sax"` gives Soprano Sax, and the result says so). When the score picks its own instrument (`%%MIDI program`), the menu shows it; choosing another replaces it in the first voice
 - **Eight styles**: rock, jazz, bossa, waltz, march, reggae, folk, classical. One parameter adds drums, bass and chords from the chord symbols, with patterns made for 4/4, 3/4 and 6/8 where the style has them
-- **What is written is played**: dynamics and hairpins, accents, staccato, trills, turns, mordents, rolls, grace notes, fermatas, repeats and endings. D.C. and D.S. are printed but not played, and the result says so when a score has them
+- **What is written is played**: dynamics and hairpins, accents, staccato, trills, turns, mordents, rolls, grace notes, fermatas, repeats and endings, D.C. and D.S. al Fine or al Coda
 - **Swing** is the share of the beat given to its first half: 50 is straight, 66 a triplet, 75 the most. **Count-in** (`drumIntro`) is up to 8 bars, on the style's drums, or a click without a style
 - **Transposing** moves the notes, the key signature, the chord symbols and the sound together. In the ABC it is one line, `%%transpose 2`, which you can see and change
 - **The light follows the sound**, on swung beats and through fermatas too, and the page scrolls to keep the playing line in view. Scroll by hand and it steps aside

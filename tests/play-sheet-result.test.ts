@@ -44,7 +44,9 @@ describe("the answer to play-sheet-music", () => {
   });
 
   it("names marks that are printed and not played, and only those", () => {
-    expect(answer(tune("!segno!CDEF|!trill!G4!D.S.!|]")).text).toMatch(/- printed but not played: .*!D\.S\.!/);
+    expect(answer(tune("CDEF|!thumb!G4|]")).text).toMatch(/- printed but not played: !thumb!/);
+    expect(answer(tune("CDEF|G4!D.S.!|]")).text).toMatch(/- cannot be followed: D\.S\. without a segno/);
+    expect(answer(tune("!segno!CDEF|!trill!G4!D.S.!|]")).text).toMatch(/0:16\./);
     expect(answer(tune("!p!CDEF|~G2 !turn!A2|!fermata!c4|]")).text).not.toContain("not played");
   });
 

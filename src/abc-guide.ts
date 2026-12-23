@@ -199,9 +199,10 @@ C,2 G,2 | C,2 G,2 |
 |: ... :|       simple repeat
 |1 ... :|2 ...  first/second endings
 
-!D.C.!, !D.S.!, !segno!, !coda! and !fine! are printed but not played: they do
-not jump or stop the music. Write the passage out again, or use repeats and
-endings.
+!D.C.alfine! !fine!                back to the beginning, stop at Fine
+!D.S.alcoda! !segno! !dacoda! !coda!   back to the segno, then leap to the coda
+Each jump is made once, and repeats are not taken again after it. Put D.C., D.S.
+and Fine on the bar line they belong to: GABc !fine!|
 
 ## Transposing
 %%transpose 2 in the header, before K:, moves the whole tune up 2 semitones:

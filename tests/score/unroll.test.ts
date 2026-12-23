@@ -153,15 +153,71 @@ describe("the music written out in full", () => {
     expect(perform(score).voices[1]!.notes.map((n) => n.pitches[0])).toEqual([48, 50, 48, 52]);
   });
 
-  it("says so when it does not follow a jump written in words", () => {
-    const score = readScore(`${HEAD}!segno!CDEF|!fine!GABc|cBAG!D.C.!|]\n`);
-    expect(perform(score).unplayed).toEqual(["!D.C.!", "!fine!", "!segno!"]);
-  });
-
   it("is the score itself when nothing repeats", () => {
     const score = readScore(`${HEAD}CDEF|GABc|]\n`);
     expect(unroll(score)).toHaveLength(1);
     expect(played(score)).toBe(score);
+  });
+});
+
+describe("D.C. and D.S.", () => {
+  /** The bars heard, by number from 1. */
+  const heard = (body: string) => played(readScore(`${HEAD}${body}\n`)).voices[0]!.notes.map((n) => n.bar + 1).join(" ");
+  const lost = (body: string) => perform(readScore(`${HEAD}${body}\n`)).unplayed;
+
+  it.each([
+    ["back to the beginning, to the end", "C4|D4|E4!D.C.!|]", "1 2 3 1 2 3"],
+    ["to Fine", "C4|D4!fine!|E4|F4!D.C.alfine!|]", "1 2 3 4 1 2"],
+    ["to Fine, asked for or not", "C4|D4!fine!|E4!D.C.!|]", "1 2 3 1 2"],
+    ["back to the segno", "C4|!segno!D4|E4!fine!|F4!D.S.!|]", "1 2 3 4 2 3"],
+    ["to the coda", "C4|!segno!D4!dacoda!|E4|F4!D.S.alcoda!|!coda!G4|A4|]", "1 2 3 4 2 5 6"],
+    ["to the coda, marked with two coda signs", "C4|D4!coda!|E4!D.C.alcoda!|!coda!G4|]", "1 2 3 1 2 4"],
+    ["in words, as most tunes have it", '"^Segno"C4|"^Fine"D4|"^D.S. al Fine"E4|]', "1 2 3 1 2"],
+    ["in a longer word", '"^Da Capo al Fine"C4|D4|]', "1 1 2"],
+    ["repeats are not taken again", "|:C4|D4:|E4!fine!|F4!D.C.!|]", "1 2 1 2 3 4 1 2 3"],
+    ["and the last ending is", "|:C4|1 D4:|2 E4!fine!||F4!D.C.!|]", "1 2 1 3 4 1 3"],
+    ["a jump inside a repeat waits for the last time through", "|:C4|D4!D.C.!:|]", "1 2 1 2 1 2"],
+    ["words that only begin like one are not", '"^Fine morning"C4|"^D.C. 1899"D4|]', "1 2"],
+  ])("%s", (_what, body, bars) => expect(heard(body)).toBe(bars));
+
+  it("are followed by every voice, whichever has them written", () => {
+    const score = readScore("X:1\nM:4/4\nL:1/4\nK:C\nV:1\nC4|D4|E4|\nV:2\nC,4|D,4!fine!|E,4!D.C.!|\n");
+    expect(perform(score).voices.map((v) => v.notes.map((n) => n.pitches[0]))).toEqual([[60, 62, 64, 60, 62], [48, 50, 52, 48, 50]]);
+  });
+
+  it("say so when they cannot be followed", () => {
+    expect(lost("C4|D4!D.S.!|]")).toEqual(["D.S. without a segno"]);
+    expect(lost("C4|D4!D.C.alfine!|]")).toEqual(["al Fine without a Fine"]);
+    expect(lost("C4|D4!D.C.alcoda!|]")).toEqual(["al Coda without both coda signs"]);
+    expect(lost("C4!D.C.!|D4!D.C.!|]")).toEqual(["a second D.C. or D.S."]);
+    expect(lost("!segno!C4|D4!fine!|E4!D.S.!|]")).toEqual([]);
+  });
+
+  it("jump once, from the end of any section, into any mixture of repeats", () => {
+    const place = fc.tuple(fc.nat(), fc.nat(), fc.constantFrom("D.C.", "D.S.", "D.C.alfine", "D.S.alfine"));
+    fc.assert(fc.property(plans, place, (shapes, [where, stop, sign]) => {
+      const sections = shapes.map(planned);
+      const size = (list: Plan[]) => list.reduce((n, p) => n + p.body + p.endings.reduce((m, e) => m + e.bars, 0), 0);
+      // The jump closes the last section. The segno, or the beginning, is the first bar of one of them.
+      const from = sign.startsWith("D.C.") ? 0 : size(sections.slice(0, where % sections.length));
+      const all = size(sections);
+      const last: number[] = [];
+      let at = 0;
+      for (const p of sections) {
+        for (let i = 0; i < p.body; i++) last.push(at + i);
+        let ending = at + p.body;
+        for (const e of p.endings) { if (e.passes.includes(p.times)) for (let i = 0; i < e.bars; i++) last.push(ending + i); ending += e.bars; }
+        at = ending;
+      }
+      const fine = last.filter((i) => i >= from)[stop % last.filter((i) => i >= from).length]!;
+      const score = readScore(HEAD + write(sections, shapes.map((s) => s.shape), (o) => o[0]!) + "\n");
+      const { bars } = score.voices[0]!;
+      bars[all - 1]!.marks = [sign];
+      bars[fine]!.marks = [...(bars[fine]!.marks ?? []), "fine"];
+      const first = score.voices[0]!.notes.find((n) => n.bar === from)!;
+      if (sign.startsWith("D.S.")) first.marks.push("segno");
+      expect(played(score).voices[0]!.notes.map((n) => n.bar)).toEqual([...expected(sections), ...last.filter((i) => i >= from && i <= fine)].flatMap((bar) => score.voices[0]!.notes.filter((n) => n.bar === bar).map(() => bar)));
+    }), { numRuns: 500 });
   });
 });
 

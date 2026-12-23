@@ -4,6 +4,7 @@ import { INSTRUMENTS, resolveInvocationSettings } from "./music-logic.js";
 import { checkScore } from "./score/check.js";
 import { perform } from "./score/perform.js";
 import type { Score } from "./score/read.js";
+import { lostJumps } from "./score/unroll.js";
 import { PLAY_SHEET_NEUTRAL_TEXT } from "./shared/tool-defs.js";
 
 /** The local server's tip. The Worker has no such flag. */
@@ -42,9 +43,10 @@ export function playSheetMusicResult(args: { abcNotation: string; instrument?: s
   const voices = score.voices.filter((v) => !v.overlay);
   const size = `${voices.length > 1 ? `${voices.length} voices, ` : ""}${plural(Math.max(...voices.map((v) => v.bars.length)), "bar")}, ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   const silent = performance.unplayed.filter((mark) => mark.startsWith("!"));
+  const lost = lostJumps(score);
   const findings = [
     ...checkScore(score).map((f) => f.message), ...score.problems.filter((p) => !p.severe).map(line),
-    ...(silent.length ? [`printed but not played: ${silent.join(" ")}`] : []),
+    ...(silent.length ? [`printed but not played: ${silent.join(" ")}`] : []), ...(lost.length ? [`cannot be followed: ${lost.join("; ")}`] : []),
   ];
   const tunes = args.abcNotation.match(/^\s*X:/gm)?.length ?? 1;
   return { content: [{ type: "text", text: [

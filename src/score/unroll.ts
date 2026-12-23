@@ -1,5 +1,5 @@
 /**
- * @file The order the music is played in: repeats and endings, written out.
+ * @file The order the music is played in: repeats, endings, D.C. and D.S., written out.
  *
  * A Score says what is on the page. This says what is heard: a list of
  * passages, each a stretch of written time, in the order they sound. The
@@ -104,13 +104,13 @@ function sectionAt(bars: ScoreBar[], from: number): Section {
   return { from, body, endings, to, times: Math.max(turns.length, Math.min(Math.max(...signs) + 1, MOST_TIMES)) };
 }
 
-/** The bars in the order they are played, as indexes into the leading voice. */
-export function playedBars(bars: ScoreBar[]): number[] {
+/** The bars in the order they are played, as indexes into the leading voice. `once` leaves out the repeats, as players do after a D.C. */
+export function playedBars(bars: ScoreBar[], once = false): number[] {
   const order: number[] = [];
   const play = (from: number, to: number) => { for (let i = from; i < to; i++) order.push(i); };
   for (let at = 0; at < bars.length; ) {
     const section = sectionAt(bars, at);
-    for (let pass = 1; pass <= section.times; pass++) {
+    for (let pass = once ? section.times : 1; pass <= section.times; pass++) {
       play(section.from, section.body);
       const ending = section.endings.find((e) => e.passes.has(pass));
       if (ending) play(ending.from, ending.to);
@@ -119,6 +119,63 @@ export function playedBars(bars: ScoreBar[]): number[] {
   }
   return order;
 }
+
+const SIGNS = /^(d[cs])(al(fine|coda))?$|^(segno|fine|coda|tocoda|dacoda)$/;
+/** `!D.C.alfine!` and "D.C. al Fine" are the same sign; "Fine morning" is not one. */
+export const signIn = (words: string): string | null => {
+  const letters = words.toLowerCase().replace(/[^a-z\d]/g, "").replace(/^dacapo/, "dc").replace(/^dalsegno/, "ds");
+  return SIGNS.test(letters) ? letters.replace(/^dacoda$/, "tocoda") : null;
+};
+
+/** Where to jump, whichever voice says so. `after` is the bar a sign ends, `before` the bar it begins. */
+function signsIn(score: Score, bars: ScoreBar[]) {
+  const signs: { sign: string; before: number; after: number }[] = [];
+  for (const voice of score.voices)
+    for (const bar of voice.bars) {
+      const i = bars.findIndex((b) => equal(b.at, bar.at));
+      if (i < 0) continue;
+      const find = (words: string[], before: number) => {
+        for (const sign of words.map(signIn)) if (sign && !signs.some((s) => s.sign === sign && s.after === i)) signs.push({ sign, before, after: i });
+      };
+      for (const note of voice.notes) if (note.bar === bar.index) find([...note.marks, ...note.text], i);
+      find(bar.marks ?? [], i + 1); // on the bar line that closes it
+    }
+  return signs.sort((a, b) => a.after - b.after || a.before - b.before);
+}
+
+/**
+ * D.C. goes back to the beginning, D.S. to the segno, once, and without repeats; from
+ * there to Fine, or from "To Coda" to the coda, or to the end.
+ */
+function journey(score: Score, bars: ScoreBar[]): { order: number[]; lost: string[] } {
+  const order = playedBars(bars);
+  const signs = signsIn(score, bars);
+  const jumps = signs.filter((s) => /^d[cs]/.test(s.sign));
+  const [jump] = jumps;
+  if (!jump) return { order, lost: [] };
+  const target = jump.sign.startsWith("dc") ? 0 : signs.find((s) => s.sign === "segno")?.before;
+  if (target === undefined || target > jump.after) return { order, lost: ["D.S. without a segno"] };
+
+  const again = playedBars(bars, true).filter((i) => i >= target);
+  const codas = signs.filter((s) => s.sign === "coda");
+  // Where nobody wrote "To Coda", the first of two coda signs means it.
+  const leaving = signs.find((s) => s.sign === "tocoda") ?? codas.shift();
+  const leave = leaving?.after;
+  const coda = codas.find((s) => s.before > (leave ?? Infinity))?.before;
+  const fine = signs.find((s) => s.sign === "fine" && s.after >= target)?.after;
+  const toCoda = leave !== undefined && coda !== undefined && leave >= target && !jump.sign.endsWith("fine");
+  const back = toCoda ? again.filter((i) => i <= leave || i >= coda)
+    : fine !== undefined && !jump.sign.endsWith("coda") ? again.filter((i) => i <= fine) : again;
+  const lost = [
+    ...(jumps.length > 1 ? ["a second D.C. or D.S."] : []),
+    ...(jump.sign.endsWith("coda") && !toCoda ? ["al Coda without both coda signs"] : []),
+    ...(jump.sign.endsWith("fine") && fine === undefined ? ["al Fine without a Fine"] : []),
+  ];
+  return { order: [...order.slice(0, order.lastIndexOf(jump.after) + 1), ...back], lost };
+}
+
+/** What a D.C. or D.S. asks for that the score does not make possible. */
+export const lostJumps = (score: Score): string[] => journey(score, leadingBars(score)).lost;
 
 /** Where the longest voice stops. */
 function endOf(score: Score): Ratio {
@@ -129,7 +186,7 @@ function endOf(score: Score): Ratio {
 export function unroll(score: Score): Passage[] {
   const bars = leadingBars(score);
   const passages: Passage[] = [];
-  for (const i of playedBars(bars)) {
+  for (const i of journey(score, bars).order) {
     const from = bars[i]!.at;
     const to = bars[i + 1]?.at ?? endOf(score);
     const before = passages.at(-1);
@@ -152,9 +209,11 @@ export function played(score: Score): Played {
   if (passages.length < 2) return score;
   const voices: Played["voices"] = score.voices.map(({ id, name, band }) => ({ id, name, ...(band ? { band } : {}), notes: [] }));
   const tempo: Score["tempo"] = [];
+  const end = endOf(score);
   let at = ZERO;
   passages.forEach(({ from, to }, i) => {
-    const jumps = i < passages.length - 1;
+    /** Something else follows, or it stops at a Fine: no note may ring past `to`. */
+    const jumps = i < passages.length - 1 || compare(to, end) < 0;
     const within = (t: Ratio) => compare(t, from) >= 0 && (!jumps || compare(t, to) < 0);
     const moved = (t: Ratio) => add(at, sub(t, from));
     score.voices.forEach((voice, v) => {

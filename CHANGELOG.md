@@ -9,7 +9,7 @@ Notable changes per release, newest first. Every release, including those not li
 What you will notice:
 
 - **It answers at once.** A style, an instrument, a tempo or a mute changes the music while it plays, instead of rendering the whole tune again. Edits too: the page follows as you type and the music goes on.
-- **More of the score is played**: hairpins, trills, turns, mordents, rolls, fermatas, slides and accents. Swing is in the MIDI file.
+- **More of the score is played**: hairpins, trills, turns, mordents, rolls, fermatas, slides and accents, and D.C. and D.S., al Fine or al Coda. Swing is in the MIDI file.
 - **Better bands.** The eight styles have full patterns for 4/4 and, where they belong, 3/4 and 6/8. Chord names abcjs guessed wrong are read properly. A count-in works without a style.
 - **The AI hears about mistakes.** `play-sheet-music` now reports how much music it read, bars that do not add up, voices that drift apart, hairpins that never close, and marks that are printed but not played.
 - **A new page and new controls**, made for phones too: one row to play, one row to shape the sound, the rest under More. Notes are drawn as shapes, so they look the same everywhere.
