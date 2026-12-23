@@ -218,6 +218,7 @@ describe("injectTempo — conditional setters are never replaced (S2)", () => {
     ["an if header on its own line", 'if (false)\n  setcps(0.25);\nnote("c3")'],
     ["a while header on its own line", 'while (false)\n  setcps(0.25);\nnote("c3")'],
     ["a for header on its own line", 'for (const x of [])\n  setcps(0.25);\nnote("c3")'],
+    ["a for await header on its own line", 'for await (const x of [])\n  setcps(0.25);\nnote("c3")'],
     ["an else branch", 'if (a) { note("c3") } else setcps(0.25);\nnote("e3")'],
     ["an assignment broken over two lines", 'let x;\nx =\n  setcps(0.5);\nnote("c3")'],
     ["a labelled statement", 'foo: setcps(0.5);\nnote("c3")'],

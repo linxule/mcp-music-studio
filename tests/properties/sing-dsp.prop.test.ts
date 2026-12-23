@@ -195,23 +195,28 @@ describe("analyseWords & LoopWindow invariants", () => {
         fc.array(
           fc.record({
             hz: fc.integer({ min: 120, max: 320 }),
-            gapMs: fc.integer({ min: 60, max: 120 }),
+            // No gap at all is how words run together; each is as loud as it likes, and Whisper's time is a little off.
+            gapMs: fc.oneof(fc.constant(0), fc.integer({ min: 60, max: 120 })),
             toneMs: fc.integer({ min: 140, max: 240 }),
+            loudness: fc.double({ min: 0.4, max: 1, noNaN: true }),
+            lateMs: fc.integer({ min: -20, max: 20 }),
           }),
           { minLength: 2, maxLength: 4 },
         ),
         (segments) => {
           const chunks: Float32Array[] = [];
           const words: Array<{ word: string; start: number; end: number }> = [];
+          const tones: number[] = [];
           let cursorSec = 0;
           segments.forEach((seg, idx) => {
             const gapSamples = Math.round((seg.gapMs / 1000) * sr);
             const toneSamples = Math.round((seg.toneMs / 1000) * sr);
             chunks.push(new Float32Array(gapSamples));
-            chunks.push(makeHarmonicBuffer(sr, toneSamples, seg.hz, seg.hz, 4, 0, idx + 1));
+            chunks.push(makeHarmonicBuffer(sr, toneSamples, seg.hz, seg.hz, 4, 0, idx + 1).map((v) => v * seg.loudness));
             const wordStart = cursorSec + seg.gapMs / 1000;
             const wordEnd = wordStart + seg.toneMs / 1000;
-            words.push({ word: `w${idx}`, start: wordStart, end: wordEnd });
+            words.push({ word: `w${idx}`, start: Math.max(0, wordStart + seg.lateMs / 1000), end: wordEnd });
+            tones.push(wordStart);
             cursorSec = wordEnd;
           });
           const totalLen = chunks.reduce((n, c) => n + c.length, 0);
@@ -230,11 +235,12 @@ describe("analyseWords & LoopWindow invariants", () => {
             expect(w.start).toBeGreaterThanOrEqual(0);
             expect(w.start).toBeLessThan(w.end);
             expect(w.end).toBeLessThanOrEqual(duration + 1e-9);
-            if (i > 0) {
-              expect(w.start).toBeGreaterThanOrEqual(analysed[i - 1]!.start);
-            }
+            // It starts with the word or in the silence before it, never in the word before it.
+            expect(w.start).toBeLessThan(tones[i]! + 0.03);
+            expect(w.start).toBeGreaterThan(tones[i]! - segments[i]!.gapMs / 1000 - 0.03);
             expect(w.hz).not.toBeNull();
-            expect(w.loop).not.toBeNull();
+            // A short word run into a louder one may have no steady part to hold; it then plays once.
+            if (segments[i]!.gapMs) expect(w.loop).not.toBeNull();
             if (w.loop) {
               const sIdx = Math.round(w.loop.start * sr);
               const eIdx = Math.round(w.loop.end * sr);
@@ -263,7 +269,7 @@ describe("analyseWords & LoopWindow invariants", () => {
           }
         },
       ),
-      { numRuns: 50 },
+      { numRuns: 150 },
     );
   });
 
@@ -304,20 +310,18 @@ describe("sing.ts autoOctave & wordSpeeds bounds", () => {
   it("autoOctave stays in [-1, 1] and keeps lowest note >= 80 Hz whenever possible", () => {
     fc.assert(
       fc.property(
-        fc.array(fc.integer({ min: 36, max: 96 }), { minLength: 1, maxLength: 12 }),
+        fc.array(fc.integer({ min: 36, max: 96 }), { minLength: 1, maxLength: 11 }).filter((midis) => midis.length % 2 === 1),
         fc.double({ min: 65, max: 500, noNaN: true }),
         (midis, spokenHz) => {
           const shift = autoOctave(midis, spokenHz);
           expect([-1, 0, 1]).toContain(shift);
 
-          const minMidi = Math.min(...midis);
-          const floorMidi = 69 + 12 * Math.log2(AUTO_OCTAVE_FLOOR_HZ / 440);
-          const anySafe = [-1, 0, 1].some((k) => minMidi + 12 * k >= floorMidi);
-          if (anySafe) {
-            expect(midiToHz(minMidi + 12 * shift)).toBeGreaterThanOrEqual(
-              AUTO_OCTAVE_FLOOR_HZ - 1e-9,
-            );
-          }
+          // Of the shifts that keep the lowest note above the floor, none is nearer to the voice.
+          const safe = [-1, 0, 1].filter((k) => midiToHz(Math.min(...midis) + 12 * k) >= AUTO_OCTAVE_FLOOR_HZ - 1e-9);
+          if (safe.length) expect(safe).toContain(shift);
+          const middle = midiToHz([...midis].sort((a, b) => a - b)[midis.length >> 1]!);
+          const octavesOff = (k: number) => Math.abs(Math.log2((middle * 2 ** k) / spokenHz));
+          for (const k of safe) expect(octavesOff(shift)).toBeLessThanOrEqual(octavesOff(k) + 1e-9);
         },
       ),
       { numRuns: 200 },
@@ -337,10 +341,13 @@ describe("sing.ts autoOctave & wordSpeeds bounds", () => {
           expect(speeds.length).toBe(targetMidi.length);
           expect(clamped).toBeGreaterThanOrEqual(0);
           expect(clamped).toBeLessThanOrEqual(targetMidi.length);
-          for (const s of speeds) {
+          speeds.forEach((s, i) => {
             expect(s).toBeGreaterThanOrEqual(SING_MIN_SPEED);
             expect(s).toBeLessThanOrEqual(SING_MAX_SPEED);
-          }
+            // A voiced word sounds at its note, unless that takes more speed than there is.
+            const spoken = spokenHz[i];
+            if (spoken && s > SING_MIN_SPEED && s < SING_MAX_SPEED) expect(spoken * s).toBeCloseTo(midiToHz(targetMidi[i]!), 6);
+          });
         },
       ),
       { numRuns: 200 },

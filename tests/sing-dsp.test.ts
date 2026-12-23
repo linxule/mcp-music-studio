@@ -165,14 +165,15 @@ describe("analyseWords", () => {
     const the = tone(rate, 0.12, 200, { harmonics: 4 });
     const night = tone(rate, 0.3, 210, { harmonics: 4 }).map((v) => v * 1.5);
     const signal = concat(new Float32Array(rate * 0.1), the, night);
-    // Whisper puts "night" a little late, as it does.
-    const words = analyseWords(signal, rate, [
-      { word: "the", start: 0.08, end: 0.22 },
-      { word: "night", start: 0.25, end: 0.52 },
-    ]);
-    expect(words[0].start).toBeCloseTo(0.1, 2);
-    expect(words[1].start).toBeGreaterThan(0.15);
-    expect(words[1].start).toBeLessThan(0.3);
+    // Whisper puts "night" (0.22 s) a little early or a little late, as it does.
+    for (const heard of [0.2, 0.22, 0.24, 0.26]) {
+      const words = analyseWords(signal, rate, [
+        { word: "the", start: 0.08, end: 0.22 },
+        { word: "night", start: heard, end: 0.52 },
+      ]);
+      expect(words[0].start).toBeCloseTo(0.1, 2);
+      expect(Math.abs(words[1].start - 0.22), `heard at ${heard}`).toBeLessThan(0.045);
+    }
   });
 
   it("keeps every word at least 30 ms long and inside the clip", () => {

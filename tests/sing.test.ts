@@ -345,6 +345,25 @@ describe("sing() in the stage runtime", () => {
     expect(spoken.queryArc(0, 1)[0].value).not.toHaveProperty("loop");
   });
 
+  it("a held word is in tune where it is held, not on average", async () => {
+    // "deep" slides from 200 Hz up to 240 Hz and stays there: the note is held on the 240.
+    const rate = 24_000;
+    const channel = new Float32Array(rate);
+    let phase = 0;
+    for (let i = 0; i < rate * 0.6; i++) {
+      phase += (2 * Math.PI * (200 + 40 * Math.min(1, Math.max(0, i / rate - 0.2) / 0.05))) / rate;
+      channel[i] = 0.5 * Math.sin(phase);
+    }
+    const { stage } = sung(async () => ({ words: [{ word: "deep", start: 0, end: 0.6 }], channel, sampleRate: rate, duration: 1 }));
+    const token = stage.begin();
+    const held = stage.globals.sing("deep", "a3", { octave: 0 }) as any;
+    stage.commit(token);
+    await new Promise((r) => setTimeout(r, 0));
+    const { speed, loopBegin } = held.queryArc(0, 1)[0].value;
+    expect(loopBegin).toBeGreaterThan(0.2);
+    expect(speed * 240).toBeCloseTo(220, -0.5);
+  });
+
   it("counts words at the speed limit", async () => {
     const { stage } = sung();
     const token = stage.begin();

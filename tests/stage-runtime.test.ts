@@ -4,7 +4,7 @@
 import { note, s, signal } from "@strudel/core";
 import { mini } from "@strudel/mini";
 import { describe, expect, it, vi } from "vitest";
-import { createStage, guardBrowserSpeech, type StageEnv } from "../src/shared/stage-runtime";
+import { createBrowserStageEnv, createStage, guardBrowserSpeech, type StageEnv } from "../src/shared/stage-runtime";
 import { createStageHarness as harness } from "./helpers/studio-harness";
 
 describe("cycle()", () => {
@@ -282,13 +282,32 @@ describe("Opus gauntlet fixes", () => {
     h.stage.globals.onFrame(() => runs.push("B"));
     h.stage.commit(a); // stale: ignored
     h.stage.rollback(a); // stale: ignored
+    h.frame(0.05);
+    expect(runs).toEqual([]); // B plays from its own commit, not from A's
     h.stage.commit(b);
     h.frame(0.1);
     expect(runs).toEqual(["B"]);
   });
 
+  it("the clock is what is heard now, a latency behind the scheduler", () => {
+    const { env } = createBrowserStageEnv({ getScheduler: () => ({ now: () => 8, latency: 0.1, cps: 2 }), isPlaying: () => true, tapArea: {} as HTMLElement, reportError: () => {} });
+    expect(env.audibleCycle()).toBeCloseTo(7.8);
+  });
+
+  it("a spoken line the service refuses is not kept as a sound, and says why", async () => {
+    const samples = vi.fn();
+    const reportSpeech = vi.fn();
+    vi.stubGlobal("samples", samples);
+    vi.stubGlobal("fetch", async () => new Response("the month's budget is used up", { status: 429 }));
+    const { env, speechReady } = createBrowserStageEnv({ getScheduler: () => null, isPlaying: () => false, tapArea: {} as HTMLElement, reportError: () => {}, ttsOrigin: "https://example.test", reportSpeech });
+    env.registerSample!("say_1", "https://example.test/tts?text=hi");
+    await speechReady(1000);
+    vi.unstubAllGlobals();
+    expect(samples).not.toHaveBeenCalled();
+    expect(reportSpeech.mock.calls[0]![1]).toContain("the month's budget is used up");
+  });
+
   it("a touch that scrolls is not a tap; a touch that stays is, at the press position", async () => {
-    const { createBrowserStageEnv } = await import("../src/shared/stage-runtime");
     const listeners = new Map<string, (e: any) => void>();
     const area: any = {
       addEventListener: (type: string, fn: (e: any) => void) => listeners.set(type, fn),

@@ -51,13 +51,13 @@ describe("F1: the pattern cannot see the server process", () => {
     expect(v.error?.message).toMatch(/dynamic import callback was not specified/i);
   });
 
-  it("cannot read the parent's environment, because the child has none", async () => {
-    // Belt and braces: even if `process` came back, `env: {}` means there is
-    // nothing in it. Asserted through the vm's own view.
+  it("finds none of the server's environment, even through the way out of the vm", async () => {
+    process.env.MUSIC_STUDIO_TEST_SECRET = "a key";
     const v = await validateStrudelCode(
-      `if (typeof process !== 'undefined' && Object.keys(process.env || {}).length > 2) { throw new Error('ENV-INHERITED') }; note('c4')`,
+      `const env = s('bd').constructor.constructor('return process.env')(); if (true) { throw new Error('found ' + env.MUSIC_STUDIO_TEST_SECRET) }; note('c4')`,
     );
-    expect(v.ok).toBe(true);
+    delete process.env.MUSIC_STUDIO_TEST_SECRET;
+    expect(v.error?.message).toBe("found undefined");
   });
 });
 
