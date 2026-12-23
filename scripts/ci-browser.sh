@@ -11,7 +11,8 @@
 #
 # Not here: verify-stage (say() needs Workers AI, which --local cannot reach).
 # WebKit skips verify-sensors (Playwright's WebKit has no fake motion sensors or
-# microphone) and verify-share-webmcp (WebMCP is a Chromium flag).
+# microphone), verify-share-webmcp (WebMCP is a Chromium flag) and verify-widget
+# (not yet tried there).
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -26,7 +27,7 @@ if [ ${#CHECKS[@]} -eq 0 ]; then
   if [ "${BROWSER:-chromium}" = "webkit" ]; then
     CHECKS=(plain session controls remember swap studio share-player share-score score-click score-stage record)
   else
-    CHECKS=(plain session controls sensors remember swap studio share-player share-score share-webmcp score-click score-stage record)
+    CHECKS=(plain widget session controls sensors remember swap studio share-player share-score share-webmcp score-click score-stage record)
   fi
 fi
 

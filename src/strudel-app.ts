@@ -266,11 +266,6 @@ async function loadStrudelCDN(): Promise<void> {
     script.src = STRUDEL_CDN;
     script.onload = () => {
       installConsoleWatch();
-      // The eval-scope globals (initHydra, H, …) are only published once
-      // <strudel-editor> builds its REPL — which is exactly why the accessors go
-      // in NOW: their setters catch that publish. Waiting for the globals to
-      // exist meant the first evaluation of a session ran unwrapped.
-      installEvalScopeHooks();
       resolve();
     };
     script.onerror = () => {
@@ -306,12 +301,6 @@ function setStatus(text: string, type: StatusType = "normal") {
 function updatePlayState(playing: boolean) {
   // The session's heartbeat rides on its poll; re-poll so it hears this now.
   if (playing !== widgetState.isPlaying) widgetState.session?.nudge();
-  // Audio may only now exist (a start after a blocked autoplay): limit it.
-  if (playing) {
-    try {
-      ensureLimiter();
-    } catch { /* declared further down this module */ }
-  }
   if (!playing) {
     clearDrawLayers();
     // Stop means quiet: a sentence from say() does not outlive the music.
@@ -817,9 +806,9 @@ function defineWrappedGlobal(key: string, wrap: (original: any) => any): void {
  * on a rest.
  *
  * The accessor was always meant to handle "not published yet" — its setter
- * wraps whatever arrives. So define it whether or not the global exists, from
- * the moment the bundle loads, and re-assert if a later publish used
- * defineProperty (which replaces an accessor instead of calling its setter).
+ * wraps whatever arrives. So define it whether or not the global exists, before
+ * the first evaluation, and re-assert if a later publish used defineProperty
+ * (which replaces an accessor instead of calling its setter).
  */
 function installEvalScopeHooks(): void {
   const w = window as any;
@@ -1296,8 +1285,6 @@ function installEvaluateHook(editor: any): void {
   const original = editor.evaluate.bind(editor);
   // remember() state applied at setPattern (hookSchedulerForEarlyState below).
   let earlyStateToken: number | null = null;
-  // The renderGeneration the early-state evaluation began in: a cancel moves it.
-  let earlyStateGeneration = -1;
   let evaluationsInFlight = 0;
   const hookedSchedulers = new WeakSet<object>();
   editor.evaluate = async (shouldPlay?: unknown) => {
@@ -1353,9 +1340,8 @@ function installEvaluateHook(editor: any): void {
    * round 3: #1 partial).
    * A quantized swap never uses it: its state lands at the bar.
    *
-   * The activation is PROVISIONAL (remember-store): a cancel or a newer run
-   * after this point rolls it back; only the commit announces its merges.
-   * An evaluation already cancelled (renderGeneration moved) skips it.
+   * The activation is PROVISIONAL (remember-store): a cancel, before or after
+   * this point, or a newer run rolls it back; only the commit announces its merges.
    */
   function hookSchedulerForEarlyState(scheduler: any): void {
     if (!scheduler || hookedSchedulers.has(scheduler) || typeof scheduler.setPattern !== "function") return;
@@ -1363,7 +1349,7 @@ function installEvaluateHook(editor: any): void {
     const install = scheduler.setPattern;
     scheduler.setPattern = function (this: unknown, ...args: unknown[]) {
       const token = earlyStateToken;
-      if (token !== null && evaluationsInFlight === 1 && earlyStateGeneration === renderGeneration) {
+      if (token !== null && evaluationsInFlight === 1) {
         earlyStateToken = null;
         try {
           stage.activateStateNow(token);
@@ -1430,7 +1416,6 @@ function installEvaluateHook(editor: any): void {
     hookSchedulerForEarlyState(editor.repl?.scheduler);
     evaluationsInFlight++;
     earlyStateToken = splice ? null : stageToken;
-    earlyStateGeneration = generation;
     try {
       await original(holdForVoice ? false : shouldPlay !== false);
     } catch (err) {
