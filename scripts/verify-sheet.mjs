@@ -6,7 +6,7 @@
 //   bun run build
 //   bunx vite --config dev/vite.config.ts --port 5177
 //   node scripts/verify-sheet.mjs          # BROWSER=webkit for Safari's engine
-import { createReporter, engine, loadHarness, openPage, sleep } from "./lib/verify-harness.mjs";
+import { BROWSER, createReporter, engine, loadHarness, openPage, sleep } from "./lib/verify-harness.mjs";
 
 const HARNESS = process.env.HARNESS ?? "http://localhost:5177/";
 const { check, finish } = createReporter();
@@ -240,7 +240,7 @@ check((await notes()) === drawn && (await isPlaying()), "…while the last good 
 const reports = async () => (await log()).filter((l) => /update-model-context/.test(l) && /edited the ABC/.test(l)).length;
 await sleep(800);
 const told = await reports();
-await f().fill("#abc-editor", 'X:1\nM:4/4\nL:1/4\nQ:1/4=100\nK:C\n"C"C E G c|"G"d B G D|"C"C4|]');
+await f().fill("#abc-editor", 'X:1\nM:4/4\nL:1/4\nQ:1/4=40\nK:C\n"C"C E G c|"G"d B G D|"C"C4|]');
 check(await until(async () => (await notes()) === 9, 4000), "a corrected edit is on the page", String(await notes()));
 check(await f().evaluate(() => document.getElementById("editor-message").hidden), "…and the message is gone");
 check(await isPlaying(), "…and it still plays");
@@ -285,6 +285,7 @@ await press("fullscreen");
 check(await until(() => f().evaluate(() => document.getElementById("fullscreen").getAttribute("aria-pressed") === "true"), 3000), "fullscreen, and the button shows it");
 check(await f().evaluate(() => document.querySelector(".main").getBoundingClientRect().height <= innerHeight + 1), "…and the player fits the frame");
 await press("fullscreen");
+check(await until(() => f().evaluate(() => document.getElementById("fullscreen").getAttribute("aria-pressed") === "false"), 3000), "…and the same button leaves it");
 
 // ── A widget the host rebuilt, a call that must not play, a cancelled one ───
 if (await isPlaying()) await press("play");
@@ -306,9 +307,59 @@ await playing();
 await page.click("#cancel");
 check(await playing(false, 3000), "a cancelled call stops");
 check(/cancelled/.test(await status()), "…and says so", await status());
+await f().selectOption("#style-select", "rock");
+await sleep(700);
+check(!(await isPlaying()), "…and a change after it does not start the music again");
 await press("play");
 check(await playing(), "…and what is on the page can still be played");
 await press("play");
+await page.click("#send");
+await page.click("#cancel");
+await sleep(2500);
+check(!(await isPlaying()), "a call cancelled at once never plays");
+
+// ── A score that names its own instrument, and words at the edge of the page ─
+({ frame } = await load({ autoplay: false, abcNotation: `X:1\nM:4/4\nL:1/4\nK:C\n%%MIDI program 60\nCDEF|GABc|cBAG|FED"^a long remark that runs off the end"C|]` }));
+await until(async () => (await f().locator("rect[data-note]").count()) === 16);
+check((await f().inputValue("#instrument-select")) === "French Horn", "the menu shows the instrument the score names", await f().inputValue("#instrument-select"));
+await f().selectOption("#instrument-select", "Banjo");
+check(await until(() => f().evaluate(() => performance.getEntriesByType("resource").some((r) => /banjo-mp3/.test(r.name))), 5000), "…and another choice replaces it");
+const remark = await f().evaluate(() => {
+  const words = [...document.querySelectorAll("#sheet-music text")].find((t) => /long remark/.test(t.textContent));
+  const box = words.getBoundingClientRect();
+  // Every ancestor up to the scroller must let it out, and the scroller must be wide enough.
+  let shown = document.querySelector(".sheet-section").getBoundingClientRect().right >= box.right;
+  for (let x = words.parentElement; !x.matches(".sheet-section"); x = x.parentElement) if (getComputedStyle(x).overflowX !== "visible" && x.getBoundingClientRect().right < box.right) shown = false;
+  return { shown, right: Math.round(box.right) };
+});
+check(remark.shown, "words over the last bar are not cut off", JSON.stringify(remark));
+
+// ── A slow connection ───────────────────────────────────────────────────────
+let open;
+const gate = new Promise((done) => { open = done; });
+await page.route("**/midi-js-soundfonts/**", async (route) => { await gate; await route.continue(); });
+({ frame } = await load({ autoplay: false, abcNotation: ABC.replace("K:C", "%%MIDI program 11\nK:C") }));
+await until(() => f().locator("rect[data-note]").count());
+await press("play");
+check(await until(async () => /Loading sounds/.test(await status()), 3000), "while sounds load, it says so", await status());
+await press("play");
+open();
+check(await playing(), "…and pressing again meanwhile does not turn it off");
+// A new instrument that takes its time: the old one plays on, and then it changes.
+let open2;
+const gate2 = new Promise((done) => { open2 = done; });
+await page.unroute("**/midi-js-soundfonts/**");
+await page.route("**/tuba-mp3/**", async (route) => { await gate2; await route.continue(); });
+await press("loop");
+await f().selectOption("#instrument-select", "Tuba");
+const meanwhile = await heard(1500);
+check(meanwhile.peak > 0.01 && (await isPlaying()), "a new instrument that is slow to load leaves no hole in the music");
+open2();
+await sleep(1500);
+check((await isPlaying()) && (await f().inputValue("#instrument-select")) === "Tuba", "…and joins when it is here");
+await press("loop");
+await press("play");
+await page.unroute("**/tuba-mp3/**");
 
 // ── Sounds that cannot be fetched ───────────────────────────────────────────
 const sounds = "**/midi-js-soundfonts/**";
@@ -358,6 +409,29 @@ if (inStudio) {
   await inStudio.click("#more-toggle");
   const bad = await unreadable(inStudio);
   check(bad.length === 0, "…and every control in it can be read", bad.join(", "));
+}
+
+// ── A browser that lets nothing sound until it is touched, as most do ───────
+// Playwright's evaluate and click count as a touch, so this goes through the raw
+// protocol until the one real click. WebKit without a window has no such policy.
+if (BROWSER === "chromium") {
+  const strict = await engine.launch({ headless: true });
+  const { context, page: quiet } = await openPage(strict, { viewport: { width: 1000, height: 1000 }, initScripts: [PROBES] });
+  const cdp = await context.newCDPSession(quiet);
+  const run = async (expression) => (await cdp.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: false })).result.value;
+  await quiet.goto(HARNESS);
+  await until(() => run(`document.getElementById("state").textContent.startsWith("connected")`));
+  await run(`(async () => { await __harness.usePreset("abc-basic"); __harness.setArgs(${JSON.stringify({ abcNotation: ABC })}); await __harness.send(); })()`);
+  const state = () => run(`(() => { const d = __harness.doc, p = d.getElementById("play"), b = p.getBoundingClientRect(), o = __harness.frame.getBoundingClientRect();
+    return { playing: p.dataset.playing, status: d.getElementById("status").textContent, peak: __harness.win.eval("__peak"), x: o.x + b.x + b.width / 2, y: o.y + b.y + b.height / 2 }; })()`);
+  await sleep(2500);
+  const shy = await state();
+  check(shy.playing === "false" && shy.peak < 0.001 && /▶ to play/.test(shy.status), "a tune the browser holds back does not pretend to play", JSON.stringify(shy));
+  await quiet.mouse.click(shy.x, shy.y);
+  await sleep(1500);
+  const touched = await state();
+  check(touched.playing === "true" && touched.peak > 0.01, "…and one press on Play lets it be heard, and does not pause it", JSON.stringify(touched));
+  await strict.close();
 }
 
 const real = errors.filter((e) => !/ResizeObserver loop/.test(e));

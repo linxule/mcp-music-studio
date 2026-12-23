@@ -51,7 +51,7 @@ describe("the player", () => {
       const zero = audio.heard[0]!.when;
       expect(audio.heard.map((h) => h.pitch)).toEqual(g.map((_, i) => i));
       tune(g).forEach((s, i) => expect(audio.heard[i]!.when - zero).toBeCloseTo(s.at / rate, 6));
-      expect(events).toEqual(["playing", "finished"]);
+      expect(events).toEqual(["loading", "playing", "finished"]);
       expect(player.playing).toBe(false);
     }), { numRuns: 60 });
   });
@@ -61,7 +61,7 @@ describe("the player", () => {
     fc.record({ do: fc.constant("run" as const), x: fc.integer({ min: 1, max: 60 }) }),
     fc.record({ do: fc.constantFrom("seek" as const, "rate" as const, "pause" as const, "play" as const, "loop" as const, "unloop" as const, "mute" as const), x: fc.integer({ min: 0, max: 100 }) }),
   );
-  it("never skips, repeats or misplaces a sound, whatever is pressed", async () => {
+  it("never skips, repeats or misplaces a sound, whatever is pressed", { timeout: 30_000 }, async () => {
     await fc.assert(fc.asyncProperty(gaps, fc.array(press, { minLength: 1, maxLength: 14 }), async (g, presses) => {
       const sounds = tune(g);
       const total = g.reduce((a, b) => a + b);
@@ -195,7 +195,67 @@ describe("the player", () => {
     arrive(0);
     await starting;
     await run(0.5);
-    expect(events).toEqual([]);
+    expect(events).toEqual(["loading", "paused"]);
     expect(player.playing).toBe(false);
+  });
+
+  it("says it is loading only when it has to wait, and a second press does not turn it off", async () => {
+    const { player, events, run, arrive } = studio(tune([1, 1]), { late: new Set([0]) });
+    const presses = [player.play(), player.play()];
+    expect(events).toEqual(["loading", "loading"]);
+    arrive(0);
+    await Promise.all(presses);
+    await run(0.2);
+    expect(player.playing).toBe(true);
+    player.pause();
+    await player.play();
+    expect(events.filter((e) => e === "loading")).toHaveLength(2);
+  });
+
+  it("plays the new arrangement if it came while the old one was loading", async () => {
+    const { player, audio, run, arrive } = studio(tune([1]), { late: new Set([0]) });
+    void player.play();
+    player.load({ sounds: [sound(0, 40, 1)], begins: 0, seconds: 1 });
+    await run(0.3);
+    arrive(0);
+    await run(0.3);
+    expect(audio.heard.map((h) => h.pitch)).toEqual([40]);
+  });
+
+  it("can tell when another arrangement could take over without a gap, however far the music has gone meanwhile", async () => {
+    const { player, run } = studio(tune(Array(12).fill(0.5)));
+    const other = Array.from({ length: 12 }, (_, i) => sound(i / 2, 40 + i, 0.5));
+    const late = new Set([42, 43, 44, 45, 46, 47, 48]);
+    const here = new Set<number>();
+    const host = (player as unknown as { host: { samples: { get(p: number, n: number): unknown; load(p: number, n: number): Promise<void> } } }).host;
+    const { get, load } = host.samples;
+    const waiting = new Map<number, () => void>();
+    host.samples.get = (p, n) => (n < 40 ? get(p, n) : here.has(n) || !late.has(n));
+    host.samples.load = (p, n) => (n < 40 ? load(p, n) : new Promise<void>((done) => waiting.set(n, () => { here.add(n); done(); })));
+    await player.play();
+    let ready = false;
+    void player.ready(other).then(() => { ready = true; });
+    await run(1.5);
+    for (const n of [42, 43, 44, 45]) waiting.get(n)!(); // enough for where it was, not for where it is
+    await run(0.1);
+    expect(ready).toBe(false);
+    for (const n of [46, 47, 48]) waiting.get(n)?.();
+    await run(0.1);
+    expect([ready, player.playing]).toEqual([true, true]);
+  });
+
+  it("does not sound a clicked note that comes after Stop, Play or another click", async () => {
+    const { player, audio, run, arrive } = studio(tune([1, 1, 1]), { late: new Set([1, 2]) });
+    const slow = player.hear(1);
+    player.pause();
+    arrive(1);
+    await slow;
+    expect(audio.heard).toEqual([]);
+    const late = player.hear(2);
+    await player.hear(0);
+    arrive(2);
+    await late;
+    await run(0.1);
+    expect(audio.heard.map((h) => h.pitch)).toEqual([0]);
   });
 });

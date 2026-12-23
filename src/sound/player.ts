@@ -23,7 +23,8 @@ export interface Loop {
   to: number;
 }
 
-export type PlayerEvent = "playing" | "paused" | "finished" | "failed";
+/** `loading`: it will play as soon as the first sounds are here. */
+export type PlayerEvent = "loading" | "playing" | "paused" | "finished" | "failed";
 
 /** How far ahead sounds are handed over. A page in the background is woken once a second. */
 const AHEAD = 0.25;
@@ -47,6 +48,7 @@ export class Player {
   private piece: Piece = { sounds: [], begins: 0, seconds: 0 };
   private rest = 0;
   private going = false;
+  private loading = false;
   /** From `when` on the audio clock, the music is at `at`. The latest two matter around a loop's turn. */
   private runs: { when: number; at: number }[] = [];
   private next = 0;
@@ -58,6 +60,8 @@ export class Player {
   private readonly buses = new Map<number, GainNode>();
   /** Bumped by whatever makes an earlier "play once it is loaded" out of date. */
   private wish = 0;
+  /** Notes asked for one at a time; only the latest is worth hearing late. */
+  private asked = 0;
 
   constructor(private readonly host: PlayerHost) {}
 
@@ -78,7 +82,7 @@ export class Player {
 
   /** Another piece, or the same one arranged differently. Music that is playing carries on from where it was. */
   load(piece: Piece, position = this.position): void {
-    const was = this.going;
+    const was = this.going || this.loading;
     this.silence();
     this.piece = piece;
     this.turn = null;
@@ -92,6 +96,16 @@ export class Player {
     await Promise.all(this.recordings(sounds.filter((s) => s.at < until)));
   }
 
+  /** Resolves when `sounds` could take over from where the music is by then, without a gap. */
+  async ready(sounds: Sound[]): Promise<void> {
+    for (;;) {
+      const at = this.position;
+      const coming = sounds.filter((s) => s.at + s.hold > at && s.at < at + 2 * READY && !this.host.samples.get(s.program, s.pitch));
+      if (!coming.length) return;
+      await Promise.all(this.recordings(coming));
+    }
+  }
+
   private recordings(sounds: Sound[]): Promise<void>[] {
     const needed = new Map(sounds.map((s) => [`${s.program} ${Math.floor(s.pitch)}`, s]));
     return [...needed.values()].map((s) => this.host.samples.load(s.program, s.pitch));
@@ -103,8 +117,13 @@ export class Player {
     if (!sounds.length) return;
     if (this.rest >= seconds - 1e-3) this.rest = this.turn?.from ?? begins;
     const first = this.rest;
+    const opening = sounds.filter((s) => s.at + s.hold > first && s.at < first + READY);
+    if (opening.some((s) => !this.host.samples.get(s.program, s.pitch))) {
+      this.loading = true;
+      this.host.on("loading");
+    }
     try {
-      const soon = this.recordings(sounds.filter((s) => s.at + s.hold > first && s.at < first + READY));
+      const soon = this.recordings(opening);
       // The rest is on its way too; whoever needs one of them will wait for it.
       for (const later of this.recordings(sounds.filter((s) => s.at >= first + READY))) later.catch(() => {});
       await Promise.all(soon);
@@ -113,6 +132,7 @@ export class Player {
       return;
     }
     if (wish !== this.wish) return;
+    this.loading = false;
     this.going = true;
     this.start(this.rest);
     this.timer = setInterval(() => this.tick(), TICK_MS);
@@ -121,7 +141,7 @@ export class Player {
 
   pause(): void {
     this.wish++;
-    if (!this.going) return;
+    if (!this.going && !this.loading) return;
     this.rest = this.position;
     this.silence();
     this.host.on("paused");
@@ -165,7 +185,11 @@ export class Player {
     // The first time round only, if it is repeated.
     const again = this.piece.sounds.find((s) => s.id === id && s.at > first.at + first.hold + 2);
     const mine = this.piece.sounds.filter((s) => s.id === id && s.voice === first.voice && (!again || s.at < again.at));
+    const wish = this.wish;
+    const asked = ++this.asked;
     await Promise.all(this.recordings(mine));
+    // Another note, Play or Stop meanwhile: nobody is waiting for this one.
+    if (wish !== this.wish || asked !== this.asked) return;
     const ctx = this.host.context();
     const zero = ctx.currentTime + 0.005 - first.at;
     this.hush();
@@ -281,7 +305,7 @@ export class Player {
   }
 
   private silence(): void {
-    this.going = false;
+    this.going = this.loading = false;
     clearInterval(this.timer);
     this.hush();
   }

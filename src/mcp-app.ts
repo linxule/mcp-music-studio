@@ -128,10 +128,15 @@ function adopt(abc: string, drawing: Drawing, position?: number): void {
   perform(position);
 }
 
-/** The same Score, arranged as it is wished for now. Music that is playing goes on. */
-function rearrange(): void {
+let arranging = 0;
+/** The same Score, arranged as it is wished for now. Music that is playing goes on as it was until the new sounds are here. */
+async function rearrange(): Promise<void> {
   if (!piece) return;
-  piece.performance = arrange(piece.drawing.score, wishes);
+  const [mine, before] = [++arranging, piece];
+  const performance = arrange(piece.drawing.score, wishes);
+  if (player.playing) await player.ready(soundsOf(performance)).catch(() => {}); // what fails is said when it is played
+  if (mine !== arranging || piece !== before || disposed) return;
+  piece.performance = performance;
   perform();
 }
 
@@ -206,9 +211,9 @@ function showPlayback(event?: PlayerEvent | globalThis.Event): void {
       void app.sendLog({ level: "info", logger: "music-studio", data: { event: "play-pressed" } }).catch(() => {});
     }
   }
-  // An error stays up, except a failed load, which playing answers.
-  if (event !== "failed" && (!failedStatus() || (on && statusEl.textContent === LOAD_FAILED)))
-    setStatus(on ? (looping?.chosen ? "Looping the selection" : "Playing...") : event === "paused" ? "Paused" : event === "finished" ? "Finished — ▶ to play again" : player.playing || piece ? "Click ▶ to play" : statusEl.textContent!);
+  // An error stays up, except a failed load, which another try answers.
+  if (event !== "failed" && (!failedStatus() || ((on || event === "loading") && statusEl.textContent === LOAD_FAILED)))
+    setStatus(on ? (looping?.chosen ? "Looping the selection" : "Playing...") : event === "loading" ? "Loading sounds…" : event === "paused" ? "Paused" : event === "finished" ? "Finished — ▶ to play again" : player.playing || piece ? "Click ▶ to play" : statusEl.textContent!);
   if (on) requestAnimationFrame(follow);
   else moveCursor();
 }
@@ -298,7 +303,7 @@ controls.loop.addEventListener("click", () => {
 controls.style.addEventListener("change", () => {
   const { style: _, ...rest } = wishes;
   wishes = isStyleName(controls.style.value) ? { ...rest, style: controls.style.value } : rest;
-  rearrange();
+  void rearrange();
 });
 
 /** The menu shows what the first voice will play: the score's own choice, until the listener makes one. */
@@ -316,7 +321,7 @@ function showInstrument(): void {
 controls.instrument.addEventListener("change", () => {
   instrumentName = controls.instrument.value;
   wishes = { ...wishes, instrument: INSTRUMENTS[instrumentName] ?? 0, override: true };
-  rearrange();
+  void rearrange();
 });
 
 function setSoundFont(name: string): void {
