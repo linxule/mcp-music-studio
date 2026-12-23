@@ -164,7 +164,9 @@ describe("resolvePartCycles + orderByBoxes zero-cycle properties", () => {
           const away = new View(((4 - turn) % 4) as Turn, center);
           const seen = (mat: string, a: Vec3, b: Vec3) => {
             const [p, q] = [a, b].map((v) => away.rot([shift + v[0] * s, shift + v[1] * s, v[2] * s]));
-            return part(mat, box(Math.min(p![0], q![0]), Math.min(p![1], q![1]), p![2], Math.max(p![0], q![0]), Math.max(p![1], q![1]), q![2]));
+            const [x0, y0, x1, y1] = [Math.min(p![0], q![0]), Math.min(p![1], q![1]), Math.max(p![0], q![0]), Math.max(p![1], q![1])];
+            // An uncut line from end to end: a half that kept its whole length could not be cut again.
+            return part(mat, box(x0, y0, p![2], x1, y1, q![2]), { strokes: [{ cls: "", pts: [[x0, y0, q![2]], [x1, y1, q![2]]] }] });
           };
           const pinwheel = [seen("ivory", [2, 0, 0], [10, 2, 4]), seen("ebony", [1, 2, 0], [7, 4, 2]), seen("brass", [0, 0, 2], [2, 4, 4])];
           const view = new View(turn, center);
