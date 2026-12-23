@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { FONT_SHA256 } from "../../src/page/glyphs.js";
-import { drawScore, readScore } from "../../src/score/read.js";
+import { drawScore, readScore, receipt } from "../../src/score/read.js";
 import { transposed } from "../../src/score/source.js";
 
 const tune = (body: string, key = "C") => `X:1\nM:4/4\nL:1/8\nK:${key}\n${body}\n`;
@@ -65,5 +65,24 @@ describe("transposing", () => {
       expect(transposed(abc, a).split("\n").length - abc.split("\n").length).toBe(a ? 1 : 0);
       expect(readScore(transposed(abc, a)).voices[0]!.notes[0]!.pitches).toEqual([60 + a]);
     }));
+  });
+});
+
+// The engine has never disagreed with us (56,009 public tunes), so this has to be made up.
+describe("the receipt", () => {
+  const score = readScore(tune("CDEF|[Ge]AB z|", "A"));
+  const honest = score.voices[0]!.notes.filter((n) => n.pitches.length).map((n, i) => ({ id: n.id, line: n.bar, x: 20 * i }));
+
+  it("is clean when page and sound agree", () => expect(receipt(score, honest)).toBeNull());
+  it("finds a note that is played and not drawn", () => {
+    fc.assert(fc.property(fc.nat({ max: honest.length - 1 }), (i) => { expect(receipt(score, honest.filter((_, k) => k !== i))).toMatch(/^1 of 7 notes are not on the page, the first on line \d+/); }));
+  });
+  it("finds a note that is drawn and not played, or drawn twice", () => {
+    expect(receipt(score, [...honest, { id: 3, line: 0, x: 500 }])).toMatch(/not played/);
+    expect(receipt(score, [...honest, honest[2]!])).toMatch(/not played/);
+  });
+  it("finds two notes drawn in the wrong order, on the same line only", () => {
+    expect(receipt(score, honest.map((d, i) => (i === 1 ? { ...d, x: honest[2]!.x + 5 } : d)))).toMatch(/out of order/);
+    expect(receipt(score, honest.map((d) => ({ ...d, x: d.line ? d.x - 80 : d.x })))).toBeNull();
   });
 });

@@ -253,7 +253,7 @@ const together = (score: Score) => {
  * The receipt: the notes on the page are the notes in the Score, each of them once,
  * and on every line they run left to right in time.
  */
-function receipt(score: Score, drawn: Drawn[]): string | null {
+export function receipt(score: Score, drawn: Drawn[]): string | null {
   const times = new Map(score.voices.flatMap((v) => v.notes.filter((n) => n.pitches.length).map((n) => [n.id, n.at])));
   const ids = new Set(drawn.map((d) => d.id));
   const missing = [...times.keys()].filter((id) => !ids.has(id));
