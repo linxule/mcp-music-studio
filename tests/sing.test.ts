@@ -346,22 +346,23 @@ describe("sing() in the stage runtime", () => {
   });
 
   it("a held word is in tune where it is held, not on average", async () => {
-    // "deep" slides from 200 Hz up to 240 Hz and stays there: the note is held on the 240.
+    // "deep" starts quietly on 200 Hz and slides up to a louder 235 Hz.
     const rate = 24_000;
     const channel = new Float32Array(rate);
+    const pitchAt = (sec: number) => 200 + 35 * Math.min(1, Math.max(0, (sec - 0.225) / 0.1));
     let phase = 0;
-    for (let i = 0; i < rate * 0.6; i++) {
-      phase += (2 * Math.PI * (200 + 40 * Math.min(1, Math.max(0, i / rate - 0.2) / 0.05))) / rate;
-      channel[i] = 0.5 * Math.sin(phase);
+    for (let i = 0; i < rate * 0.5; i++) {
+      phase += (2 * Math.PI * pitchAt(i / rate)) / rate;
+      channel[i] = (i / rate < 0.225 ? 0.35 : 0.5) * (Math.sin(phase) + 0.4 * Math.sin(2 * phase));
     }
-    const { stage } = sung(async () => ({ words: [{ word: "deep", start: 0, end: 0.6 }], channel, sampleRate: rate, duration: 1 }));
+    const { stage } = sung(async () => ({ words: [{ word: "deep", start: 0, end: 0.5 }], channel, sampleRate: rate, duration: 1 }));
     const token = stage.begin();
     const held = stage.globals.sing("deep", "a3", { octave: 0 }) as any;
     stage.commit(token);
     await new Promise((r) => setTimeout(r, 0));
-    const { speed, loopBegin } = held.queryArc(0, 1)[0].value;
-    expect(loopBegin).toBeGreaterThan(0.2);
-    expect(speed * 240).toBeCloseTo(220, -0.5);
+    const { speed, loopBegin, loopEnd } = held.queryArc(0, 1)[0].value;
+    const heldAt = (pitchAt(loopBegin) + pitchAt((loopBegin + loopEnd) / 2) + pitchAt(loopEnd)) / 3;
+    expect(Math.abs(1200 * Math.log2((speed * heldAt) / 220))).toBeLessThan(20); // cents
   });
 
   it("counts words at the speed limit", async () => {

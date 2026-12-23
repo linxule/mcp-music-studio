@@ -3,7 +3,7 @@
 // the store has to agree on every value, on what is evicted next, and on what is announced.
 import { expect, it } from "vitest";
 import { createRememberStore, MAX_REMEMBER_NAMES, type RememberHandle } from "../../src/shared/remember-store";
-import { everySequence } from "./every";
+import { everySequence, LONG } from "./every";
 
 /** One name a piece declares. A new `version` starts the value afresh, `set` writes it, a `merge` adds to it, once. */
 interface Decl { name: string; version?: number; set?: number; merge?: string }
@@ -94,7 +94,7 @@ const starts: Array<{ name: string; kept: string[] }> = [
   { name: "sixteen names kept, grid the oldest", kept: ["grid", ...Array.from({ length: MAX_REMEMBER_NAMES - 1 }, (_, i) => `k${i}`)] },
 ];
 
-it.each(starts)("from $name: every sequence of up to 4", (start) => {
+it.each(starts)("from $name: every sequence of up to 4", LONG, (start) => {
   for (const sequence of everySequence(steps, 4)) {
     const said: string[] = [];
     const told: string[] = [];

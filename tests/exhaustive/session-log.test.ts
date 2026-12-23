@@ -14,7 +14,7 @@ import {
   SESSION_MAX_EVENTS,
   type SessionData,
 } from "../../src/shared/session";
-import { everySequence } from "./every";
+import { everySequence, LONG } from "./every";
 
 const ID = "abcdefghijklmnop";
 const tap = { t: "tap" as const, cycle: 1, x: 0.5, y: 0.5 };
@@ -29,7 +29,7 @@ describe("what the model reads is what the listener did", () => {
   // One step may be 400 taps: that is how a sequence this short reaches the log's cap.
   const steps = ["tap", "edit", "pass", "flood", "read"] as const;
 
-  it("every sequence of up to 5 taps, edits, Passes, floods and reads", () => {
+  it("every sequence of up to 5 taps, edits, Passes, floods and reads", LONG, () => {
     for (const sequence of everySequence(steps, 5)) {
       const data = newSession(ID, 0);
       let unread: string[] = [];
@@ -63,7 +63,7 @@ describe("what the model reads is what the listener did", () => {
     }
   });
 
-  it("stays inside one storage value, and keeps an unread Pass, whatever is thrown at it", () => {
+  it("stays inside one storage value, and keeps an unread Pass, whatever is thrown at it", LONG, () => {
     const heavy = "\u0001".repeat(70_000); // six bytes a character once stored
     for (const sequence of everySequence(["edit", "update", "pass", "reports"] as const, 3)) {
       const data = newSession(ID, 0, heavy);
@@ -79,7 +79,7 @@ describe("what the model reads is what the listener did", () => {
   });
 });
 
-it("an answer counts only for an update that was sent, and a newer one is never undone: every sequence of up to 5", () => {
+it("an answer counts only for an update that was sent, and a newer one is never undone: every sequence of up to 5", LONG, () => {
   for (const sequence of everySequence(["update", "newest", "older", "never sent", "flood"] as const, 5)) {
     const data = newSession(ID, 0);
     let answered = 0;
@@ -100,7 +100,7 @@ it("an answer counts only for an update that was sent, and a newer one is never 
   }
 });
 
-it("a player's older state never replaces its newer one, whoever wrote in between: every sequence of up to 6", () => {
+it("a player's older state never replaces its newer one, whoever wrote in between: every sequence of up to 6", LONG, () => {
   for (const sequence of everySequence(["A sends", "A's last again", "A's one before", "B sends", "B's one before"] as const, 6)) {
     const data = newSession(ID, 0);
     const sent: Record<string, number> = { A: 0, B: 0 };

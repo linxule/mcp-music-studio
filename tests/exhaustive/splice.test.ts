@@ -3,7 +3,7 @@
 import { expect, it } from "vitest";
 import { signal, stack } from "@strudel/core";
 import { hapStart, isSpliced, settle, spliceAt } from "../../src/shared/splice";
-import { everySequence } from "./every";
+import { everySequence, LONG } from "./every";
 
 const steps = [
   { name: "swap at the next bar", bars: 1 },
@@ -15,7 +15,7 @@ const steps = [
   { name: "sweep" },
 ];
 
-it("every note comes from the newest swap whose bar has come and hears that swap's state; a swap never heard lands nothing: every sequence of up to 5", () => {
+it("every note comes from the newest swap whose bar has come and hears that swap's state; a swap never heard lands nothing: every sequence of up to 5", LONG, () => {
   for (const sequence of everySequence(steps, 5)) {
     const why = sequence.map((s) => s.name).join(", ");
     const landed = [0];

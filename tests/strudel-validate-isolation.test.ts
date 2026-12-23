@@ -52,11 +52,10 @@ describe("F1: the pattern cannot see the server process", () => {
   });
 
   it("finds none of the server's environment, even through the way out of the vm", async () => {
-    process.env.MUSIC_STUDIO_TEST_SECRET = "a key";
+    expect(process.env.PATH).toBeTruthy();
     const v = await validateStrudelCode(
-      `const env = s('bd').constructor.constructor('return process.env')(); if (true) { throw new Error('found ' + env.MUSIC_STUDIO_TEST_SECRET) }; note('c4')`,
+      `const env = s('bd').constructor.constructor('return process.env')(); if (true) { throw new Error('found ' + env.PATH) }; note('c4')`,
     );
-    delete process.env.MUSIC_STUDIO_TEST_SECRET;
     expect(v.error?.message).toBe("found undefined");
   });
 });

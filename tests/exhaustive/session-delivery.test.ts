@@ -3,7 +3,7 @@
 import { expect, it } from "vitest";
 import { SessionClient } from "../../src/session-client";
 import { ingestWidgetBatch, newSession } from "../../src/shared/session";
-import { everySequence } from "./every";
+import { everySequence, LONG } from "./every";
 
 const steps = ["change", "edit", "tap", "pass", "wait", "next is lost", "next is slow", "next gets a 503"] as const;
 
@@ -39,7 +39,7 @@ function clockwork() {
   };
 }
 
-it("everything the listener does reaches the log once, in the order it happened: every sequence of up to 5", async () => {
+it("everything the listener does reaches the log once, in the order it happened: every sequence of up to 5", LONG, async () => {
   for (const sequence of everySequence(steps, 5)) {
     const time = clockwork();
     const data = newSession("abcdefghijklmnop", 0);

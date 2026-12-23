@@ -847,6 +847,9 @@ describe("listening — get-session(wait)", () => {
     const { text } = await (await read).json();
     expect(text).toContain("The listener passed the turn to you.");
     expect(text).toContain("the human tapped 1 time");
+    // What they do next is in the next read.
+    await h.call("events", { method: "POST", body: JSON.stringify({ events: [{ t: "edit", cycle: 3, code: "s('hh')" }] }) });
+    expect((await (await h.call("state")).json()).text).toContain("the human edited the code");
     // Nobody listening now.
     const later = await (await h.call("events", { method: "POST", body: JSON.stringify({ events: [{ t: "pass", cycle: 3 }] }) })).json();
     expect(later.listening).toBe(false);

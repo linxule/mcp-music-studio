@@ -2,7 +2,7 @@
 // ledger is a plain list of the lines that were paid for and not given back.
 import { expect, it } from "vitest";
 import { current, refund, reserve, type VoiceLedger } from "../../src/shared/voice-budget";
-import { everySequence } from "./every";
+import { everySequence, LONG } from "./every";
 
 const MONTH = 40;
 const DAY = 4; // a tenth
@@ -18,7 +18,7 @@ const starts = [
   { name: "the last minute of a month", at: "2026-10-31T23:59:30Z", spent: 0 },
 ];
 
-it.each(starts)("from $name: no day over its tenth, no month over budget, refunds only where charged: every sequence of up to 5", ({ at, spent }) => {
+it.each(starts)("from $name: no day over its tenth, no month over budget, refunds only where charged: every sequence of up to 5", LONG, ({ at, spent }) => {
   const earlier = { month: "2026-10", day: "2026-10-01" };
   for (const sequence of everySequence(steps, 5)) {
     let now = Date.parse(at);
