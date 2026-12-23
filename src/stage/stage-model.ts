@@ -1,29 +1,12 @@
 /**
- * @file What the Stage shows, as data: who plays (one player per instrument
- * in the tune's audio, accompaniment included), which figure draws them, and
- * which of their notes sound at a moment. No DOM, so the timing rules are
- * tested directly.
- *
- * Source of truth is abcjs's own note map (create-note-map.js): the notes the
- * synth renders, one track per voice plus the style's chord, bass and drum
- * tracks, each note `{ pitch, instrument, start, end, volume }` in whole
- * notes. Before the first ▶ the widget builds one from `tune.setUpAudio()`
- * (instruments as GM numbers); once primed it takes the map abcjs actually
- * played, after swing, via `sequenceCallback` (instruments as names).
+ * @file What the Stage shows, as data: who plays (one player per instrument in the
+ * piece, the band included), which figure draws them, and which of their notes
+ * sound at a moment. No DOM, so the timing rules are tested directly.
  */
-import instrumentIndexToName from "abcjs/src/synth/instrument-index-to-name.js";
 import { INSTRUMENTS } from "../music-logic";
+import type { Sound } from "../score/sounds";
+import { GM_FOLDERS } from "../sound/gm";
 import type { FigureKind } from "./figures";
-
-export interface MapNote {
-  pitch: number;
-  /** GM program number, or abcjs's instrument name ("percussion" = drums). */
-  instrument: number | string;
-  /** Whole notes. */
-  start: number;
-  end: number;
-  volume: number;
-}
 
 export interface StageNote {
   pitch: number;
@@ -35,7 +18,7 @@ export interface StageNote {
 }
 
 export interface Player {
-  /** abcjs's instrument name — stable across re-primes. */
+  /** The instrument's name in the sound banks: the same whatever is arranged around it. */
   id: string;
   /** GM program, 128 for the drum kit. */
   program: number;
@@ -47,14 +30,11 @@ export interface Player {
   high: number;
   /** The longest note, which bounds how far back a sounding note can have started. */
   longest: number;
-  /** The audio's tracks this player's notes come from (a score's voices first, in `voicesOff` numbering). */
+  /** The parts of the performance this player's notes come from. */
   tracks?: number[];
 }
 
 export const DRUMS = 128;
-
-/** abcjs's GM program → instrument-name table: the names its note map uses ("percussion" = 128). */
-const instrumentNames: readonly string[] = instrumentIndexToName;
 
 /** GM program → the figure that draws it. Anything without its own figure plays on a keyboard with its name on the screen. */
 export function figureFor(program: number): FigureKind {
@@ -87,12 +67,6 @@ export const isElectric = (program: number) => program >= 26 && program <= 31;
 const LABELS = new Map<number, string>();
 for (const [name, program] of Object.entries(INSTRUMENTS)) if (!LABELS.has(program)) LABELS.set(program, name);
 
-export function programOf(instrument: number | string): number {
-  if (typeof instrument === "number") return instrument;
-  const i = instrumentNames.indexOf(instrument);
-  return i < 0 ? 0 : i;
-}
-
 /**
  * A name tag's word: the instrument, not its variety ("Acoustic Grand Piano"
  * → "Piano", "Electric Bass (finger)" → "Bass").
@@ -109,65 +83,28 @@ export function shortName(label: string): string {
 export const labelOf = (program: number) => (program === DRUMS ? "Drums" : LABELS.get(program) ?? `Program ${program}`);
 
 /**
- * abcjs's flattened sequence (`tune.setUpAudio()`) as a note map — the same
- * walk as create-note-map.js: `program` events set the instrument for the
- * notes after them, notes may carry their own, a note's `gap` is cut from its
- * end (at most two thirds of it).
+ * One player per instrument, in order of first appearance (so the melody, the
+ * score's first voice, comes first). A part that is `silent` keeps its notes,
+ * marked as yours to play.
  */
-export function noteMapFromSequence(tracks: readonly (readonly Record<string, unknown>[])[]): MapNote[][] {
-  let current = 0;
-  return tracks.map((track) => {
-    const out: MapNote[] = [];
-    for (const ev of track) {
-      if (ev.cmd === "program" && typeof ev.instrument === "number") current = ev.instrument;
-      if (ev.cmd !== "note" || typeof ev.pitch !== "number" || typeof ev.start !== "number" || typeof ev.duration !== "number") continue;
-      if (!(ev.duration > 0)) continue;
-      const gap = Math.min(typeof ev.gap === "number" ? ev.gap : 0, (ev.duration * 2) / 3);
-      out.push({
-        pitch: ev.pitch,
-        instrument: typeof ev.instrument === "number" ? ev.instrument : current,
-        start: ev.start,
-        end: ev.start + ev.duration - gap,
-        volume: typeof ev.volume === "number" ? ev.volume : 0,
-      });
-    }
-    return out;
-  });
-}
-
-/**
- * One player per instrument, in order of first appearance (so the melody,
- * the score's first voice, comes first). Times scale from whole notes to
- * seconds by `secondsPerWhole`.
- */
-export function playersFrom(tracks: readonly (readonly MapNote[])[], secondsPerWhole: number): Player[] {
+export function playersFrom(sounds: readonly Sound[], silent: (voice: number) => boolean = () => false): Player[] {
   const players = new Map<number, Player>();
-  tracks.forEach((track, index) => {
-    for (const n of track) {
-      const program = programOf(n.instrument);
-      let p = players.get(program);
-      if (!p) {
-        p = {
-          id: typeof n.instrument === "string" ? n.instrument : instrumentNames[program] ?? String(program),
-          program,
-          label: labelOf(program),
-          figure: figureFor(program),
-          notes: [],
-          low: Infinity,
-          high: -Infinity,
-          longest: 0,
-          tracks: [],
-        };
-        players.set(program, p);
-      }
-      if (!p.tracks!.includes(index)) p.tracks!.push(index);
-      const start = n.start * secondsPerWhole, end = Math.max(start, n.end * secondsPerWhole);
-      p.notes.push({ pitch: n.pitch, start, end, volume: n.volume });
-      if (n.pitch < p.low) p.low = n.pitch;
-      if (n.pitch > p.high) p.high = n.pitch;
-      if (end - start > p.longest) p.longest = end - start;
+  for (const s of [...sounds].sort((a, b) => a.voice - b.voice || a.at - b.at)) {
+    let p = players.get(s.program);
+    if (!p) {
+      p = {
+        id: GM_FOLDERS[s.program] ?? String(s.program), program: s.program, label: labelOf(s.program), figure: figureFor(s.program),
+        notes: [], low: Infinity, high: -Infinity, longest: 0, tracks: [],
+      };
+      players.set(s.program, p);
     }
-  });
+    if (!p.tracks!.includes(s.voice)) p.tracks!.push(s.voice);
+    const pitch = Math.floor(s.pitch);
+    p.notes.push({ pitch, start: s.at, end: s.at + s.hold, volume: silent(s.voice) ? 0 : s.gain });
+    p.low = Math.min(p.low, pitch);
+    p.high = Math.max(p.high, pitch);
+    p.longest = Math.max(p.longest, s.hold);
+  }
   for (const p of players.values()) p.notes.sort((a, b) => a.start - b.start || a.pitch - b.pitch);
   return [...players.values()];
 }

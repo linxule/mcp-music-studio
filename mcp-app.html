@@ -9,48 +9,25 @@
 <body>
   <main class="main">
     <header class="header">
-      <span id="piece-title" class="piece-title" hidden></span>
-      <div id="audio-controls" class="audio-controls">
-        <!-- SynthController will inject audio controls here -->
-      </div>
-      <div id="toolbar" class="toolbar">
-        <div id="style-selector" class="toolbar-group"></div>
-        <div id="instrument-selector" class="toolbar-group"></div>
-        <div id="soundfont-selector" class="toolbar-group"></div>
-      </div>
+      <h1 id="piece-title" class="piece-title" hidden></h1>
+      <div id="transport" class="transport" hidden></div>
+      <div id="toolbar" class="toolbar" hidden></div>
+      <div id="more" class="toolbar" hidden></div>
+      <div id="parts" class="toolbar parts" role="group" aria-label="Parts (press to mute)" hidden></div>
       <span id="status" class="status" role="status" aria-live="polite">Loading score…</span>
     </header>
 
-    <!-- Collapsible ABC source editor. Hidden until the toolbar's "Edit"
-         button is pressed; edits re-render the score below it. -->
     <section id="editor-pane" class="editor-pane" hidden>
       <label class="control-label" for="abc-editor">ABC source</label>
-      <textarea
-        id="abc-editor"
-        class="abc-editor"
-        rows="6"
-        spellcheck="false"
-        autocomplete="off"
-        autocapitalize="off"
-        autocorrect="off"
-        aria-describedby="editor-hint"
-      ></textarea>
+      <textarea id="abc-editor" class="abc-editor" rows="6" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" aria-describedby="editor-hint"></textarea>
       <p id="editor-message" class="editor-message" role="status" aria-live="polite" hidden></p>
-      <p id="editor-hint" class="editor-hint">
-        Re-renders as you type. ⌘/Ctrl+Enter to re-render and play.
-      </p>
+      <p id="editor-hint" class="editor-hint">The page follows as you type. ⌘/Ctrl+Enter plays.</p>
     </section>
 
     <section class="sheet-section" tabindex="0" aria-label="Sheet music">
-      <div id="sheet-music" class="sheet-music-container">
-        <!-- ABC notation will be rendered here by abcjs -->
-        <div class="loading-skeleton" role="status" aria-live="polite">
-          <span class="spinner" aria-hidden="true"></span>
-          <span>Loading score…</span>
-        </div>
-      </div>
+      <div id="sheet-music"></div>
     </section>
-    <footer style="font-size:11px;padding:6px 12px"><a id="source-link" href="https://github.com/linxule/mcp-music-studio">Source &amp; licenses</a></footer>
+    <footer class="footer"><a id="source-link" href="https://github.com/linxule/mcp-music-studio">Source &amp; licenses</a></footer>
   </main>
 
   <script type="module" src="./src/mcp-app.ts"></script>

@@ -292,7 +292,7 @@ export const readScore = (abc: string): Score => read(abc).score;
  */
 export function drawScore(abc: string, width: number): { score: Score; page: string[] } {
   const draw = (across: number, onNarrow?: (times: number) => void) => read(abc,
-    `%%pagewidth ${Math.max(200, Math.round(across))}px\n%%leftmargin 0\n%%rightmargin 0\n%%topmargin 0\n%%botmargin 0\n%%titlespace 0\n%%musicspace 6\n`, onNarrow);
+    `%%pagewidth ${Math.max(200, Math.round(across))}px\n%%leftmargin 0\n%%rightmargin 0\n%%topmargin 0\n%%botmargin 0\n%%topspace 0\n%%titlespace 0\n%%musicspace 6\n`, onNarrow);
   let times = 1;
   const drawing = draw(width, (n) => { times = Math.max(times, n); });
   // A bar too dense for a phone gets a wider page, shown smaller, rather than notes on top of each other.

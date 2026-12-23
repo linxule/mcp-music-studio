@@ -195,6 +195,7 @@ export function buildPage(markup: string[]): Page {
       const id = tag === "rect" && /^n(\d+)$/.exec(node.getAttribute("class") ?? "")?.[1];
       if (id) {
         made.dataset.note = id;
+        made.dataset.at = String(Number(node.getAttribute("data-at")) || 0);
         notes.set(Number(id), [...(notes.get(Number(id)) ?? []), made]);
       }
       copy(node, made, font);
@@ -222,23 +223,31 @@ export function buildPage(markup: string[]): Page {
       copyAttributes(from, svg);
       svg.setAttribute("fill", "currentColor");
       copy(from, svg, fontOf(from, { ...plain, music: true, size: MUSIC_SIZE }));
-      for (const box of svg.querySelectorAll<SVGElement>(":scope > rect[data-note]")) claimHeads(svg, box, notes);
+      claimHeads(svg, notes);
       return svg;
     });
   });
   return { lines, notes };
 }
 
-/** The symbols under a note's box are its heads, dots and accidentals; they light up with it. */
-function claimHeads(svg: SVGSVGElement, box: SVGElement, notes: Page["notes"]): void {
-  const [x, y, w, h] = ["x", "y", "width", "height"].map((name) => Number(box.getAttribute(name))) as [number, number, number, number];
-  const mine = notes.get(Number(box.dataset.note));
-  const shapes = [...svg.querySelectorAll<SVGElement>(":scope > path[transform]")];
-  const under = (room: number) => shapes.filter((shape) => {
-    const [, sx, sy] = /^translate\(([-\d.]+),([-\d.]+)\)/.exec(shape.getAttribute("transform")!) ?? [];
-    return Number(sx) >= x - room && Number(sx) <= x + w && Number(sy) >= y - 1 && Number(sy) <= y + h + 1;
+/** Its heads, and the accidentals before them, light up with a note. Each belongs to the nearest box it lies under. */
+function claimHeads(svg: SVGSVGElement, notes: Page["notes"]): void {
+  const boxes = [...svg.querySelectorAll<SVGElement>(":scope > rect[data-note]")].map((box) => {
+    const [x, y, h] = ["x", "y", "height"].map((name) => Number(box.getAttribute(name))) as [number, number, number];
+    // A head's origin is its left edge.
+    return { parts: notes.get(Number(box.dataset.note))!, x, head: x + Number(box.dataset.at) - 3.7, top: y - 1, bottom: y + h + 1 };
   });
-  const found = under(1);
+  const shapes = [...svg.querySelectorAll<SVGElement>(":scope > path[transform]")].flatMap((shape) => {
+    const [, x, y] = /^translate\(([-\d.]+),([-\d.]+)\)/.exec(shape.getAttribute("transform")!) ?? [];
+    return x ? [{ shape, x: Number(x), y: Number(y) }] : [];
+  });
+  const claim = (among: typeof boxes, room: number) => {
+    for (const { shape, x, y } of shapes) {
+      const over = among.filter((b) => x >= b.x - room && x <= b.head + 8.2 && y >= b.top && y <= b.bottom);
+      if (over.length) over.reduce((a, b) => (Math.abs(b.head - x) < Math.abs(a.head - x) ? b : a)).parts.push(shape);
+    }
+  };
+  claim(boxes, 1);
   // A head moved aside for another voice stands just left of its box.
-  mine?.push(...(found.length ? found : under(7)));
+  claim(boxes.filter((b) => b.parts.length < 2), 7);
 }

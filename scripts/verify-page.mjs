@@ -47,7 +47,7 @@ for (const [name, abc] of Object.entries(proofs)) {
 if (fetched.length) failures.push(`fetched: ${[...new Set(fetched)].slice(0, 5).join(", ")}`);
 
 for (const [name, abc] of scores) for (const width of [340, 760]) {
-  const { shown, drawn, ids, missing, bare } = await page.evaluate(([abc, width]) => {
+  const { shown, drawn, ids, missing, bare, shared } = await page.evaluate(([abc, width]) => {
     const { score, page } = studio.drawScore(abc, width);
     const built = studio.buildPage(page);
     document.getElementById("page").replaceChildren(...built.lines);
@@ -55,10 +55,10 @@ for (const [name, abc] of scores) for (const width of [340, 760]) {
     const symbols = page.join("").match(/[\ue000-\uf8ff]/g) ?? [];
     return {
       drawn: symbols.length, shown: document.querySelectorAll("#page path[transform]").length,
-      ids: built.notes.size, bare: built.lines.filter((line) => line.querySelector("[data-note]") && !line.querySelector(".slW")).length, missing: score.voices.flatMap((v) => v.notes).filter((n) => n.pitches.length && !(built.notes.get(n.id)?.length > 1)).length,
+      ids: built.notes.size, shared: (() => { const parts = [...built.notes.values()].flat(); return parts.length - new Set(parts).size; })(), bare: built.lines.filter((line) => line.querySelector("[data-note]") && !line.querySelector(".slW")).length, missing: score.voices.flatMap((v) => v.notes).filter((n) => n.pitches.length && !(built.notes.get(n.id)?.length > 1)).length,
     };
   }, [abc, width]);
-  if (!drawn || shown < drawn || !ids || missing || bare) failures.push(`${name} at ${width}px: ${drawn} symbols, ${shown} shown, ${ids} boxes, ${missing} notes without a head, ${bare} lines without a staff`);
+  if (!drawn || shown < drawn || !ids || missing || bare || shared) failures.push(`${name} at ${width}px: ${drawn} symbols, ${shown} shown, ${ids} boxes, ${missing} notes without a head, ${bare} lines without a staff, ${shared} shapes claimed by two notes`);
 }
 await browser.close();
 console.log(`${BROWSER}: ${Object.keys(proofs).length} hostile scores, ${scores.length} real ones at two widths`);

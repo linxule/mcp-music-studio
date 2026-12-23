@@ -7,7 +7,8 @@
  * is either realised here or listed in `unplayed`; it is never dropped quietly.
  */
 import { add, compare, mul, ratio, sub, toNumber, type Ratio } from "./ratio.js";
-import type { Score, ScoreBar, ScoreNote, ScoreVoice } from "./read.js";
+import { beatOf } from "./metre.js";
+import type { Score, ScoreNote, ScoreVoice } from "./read.js";
 import { played, type Played } from "./unroll.js";
 
 /** Decibels for each dynamic: wide enough to hear, narrow enough for a laptop. */
@@ -64,8 +65,17 @@ export interface PlannedVoice {
   loudness: [number, number][];
 }
 
+/** A written note, each time it comes round, and how long it is held: what a finger on the page would follow. */
+export interface Head {
+  id: number;
+  from: number;
+  to: number;
+}
+
 export interface Performance {
   voices: PlannedVoice[];
+  /** In the order they come. */
+  heads: Head[];
   /** When the first sound is: 0, or earlier if bars are counted in. */
   begins: number;
   seconds: number;
@@ -242,12 +252,6 @@ function waitAtFermatas(score: Played): Score["tempo"] {
   return tempo;
 }
 
-/** The beat a metre is felt in: a dotted quarter in 6/8, otherwise the note under the line. */
-function beatOf(bar: ScoreBar): Ratio {
-  const [top, bottom] = bar.signature === "C" ? [4, 4] : bar.signature === "C|" ? [2, 2] : bar.signature.split("/").map(Number);
-  return bottom === 8 && top! % 3 === 0 && top! > 3 ? ratio(3, 8) : ratio(1, bottom || 4);
-}
-
 /**
  * What the page does not show and the ear should hear: `%%MIDI transpose`, a
  * percussion channel, and the metre's accents (`%%MIDI beat`). Done on the written
@@ -261,7 +265,7 @@ function sounding(score: Score): Score {
     if (!score.directives.length && !voice.bars.length) return voice;
     return { ...voice, notes: voice.notes.map((note) => {
       const bar = voice.bars[note.bar]!;
-      const beat = beatOf(bar);
+      const beat = beatOf(bar.signature);
       const early = bar.index === 0 && bar.meter && compare(bar.length, bar.meter) < 0 ? sub(bar.meter, bar.length) : ratio(0);
       const place = mul(add(sub(note.at, bar.at), early), ratio(beat.d, beat.n));
       const [first, strong, weak] = (told(note, "beat")?.params ?? ["105", "95", "85"]).map(Number);
@@ -283,12 +287,14 @@ export function perform(written: Score): Performance {
   const tempo = waitAtFermatas(score);
   const seconds = clock({ tempo });
   const unplayed = new Set(written.voices.flatMap((v) => v.bars.flatMap((bar) => bar.marks ?? [])).map((m) => `!${m}!`));
+  const heads: Head[] = [];
   const voices = [...score.voices, ...(score.countIn ? [score.countIn] : [])].map((voice): PlannedVoice => {
     const events = voice.notes.map((note, i) => {
       const start = seconds(note.at);
       const held = i === voice.notes.length - 1 && note.marks.includes("fermata") ? FERMATA_SECONDS : 0;
       return { note, start, written: seconds(add(note.at, note.dur)) - start + held };
     });
+    for (const { note, start, written } of events) if (note.id >= 0 && note.pitches.length) heads.push({ id: note.id, from: start, to: start + written });
     let place: Place = "ord";
     let style: Style = "plain";
     let vibrato: PlannedNote["vibrato"] = null;
@@ -335,7 +341,7 @@ export function perform(written: Score): Performance {
   });
   const end = Math.max(0, ...voices.flatMap((v) => v.notes.map((n) => n.start + n.written)));
   return {
-    voices, begins: Math.min(0, seconds(score.countIn?.bars[0]?.at ?? ratio(0))), seconds: end, unplayed: [...unplayed].sort(),
+    voices, heads: heads.sort((a, b) => a.from - b.from), begins: Math.min(0, seconds(score.countIn?.bars[0]?.at ?? ratio(0))), seconds: end, unplayed: [...unplayed].sort(),
     tempo: tempo.map((t) => ({ seconds: seconds(t.at), whole: toNumber(t.at), secondsPerWhole: t.secondsPerWhole })),
   };
 }

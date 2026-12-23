@@ -24,6 +24,7 @@ import {
   impulseResponseChannels,
   type RoomSettings,
 } from "./room-settings";
+import { ceiling } from "./sound/strike";
 
 export { ROOM, ROOM_PREF_KEY, impulseResponseChannels, seededRandom, type RoomSettings } from "./room-settings";
 
@@ -85,11 +86,11 @@ export class LiveRoom {
     return this.enabled;
   }
 
-  /** The node abcjs's sources should connect to, for `ctx`. */
+  /** Where everything that sounds on `ctx` goes in. */
   inputFor(ctx: AudioContext): AudioNode {
     let graph = this.graphs.get(ctx);
     if (!graph) {
-      graph = buildRoom(ctx, ctx.destination, { enabled: this.enabled, settings: this.settings });
+      graph = buildRoom(ctx, ceiling(ctx), { enabled: this.enabled, settings: this.settings });
       this.graphs.set(ctx, graph);
     }
     return graph.input;

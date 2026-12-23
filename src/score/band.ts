@@ -6,6 +6,7 @@
  * export need to know nothing about it.
  */
 import { ZERO, add, compare, equal, mul, ratio, sub, type Ratio } from "./ratio.js";
+import { metreOf } from "./metre.js";
 import type { Score, ScoreBar, ScoreNote, ScoreVoice } from "./read.js";
 
 export const DRUMS = 128;
@@ -248,8 +249,6 @@ function instructions(score: Score) {
   return (at: Ratio, ...commands: string[]) => timed.findLast((d) => d.at && compare(d.at, at) <= 0 && commands.includes(d.command));
 }
 
-const metreOf = (bar: ScoreBar) => (bar.signature === "C" ? "4/4" : bar.signature === "C|" ? "2/2" : bar.signature);
-
 function grooveFor(style: Style | undefined, metre: string): Groove | undefined {
   const [beats, unit] = metre.split("/").map(Number);
   if (unit === 8 && beats! % 3 === 0 && beats! >= 6) {
@@ -284,7 +283,7 @@ function countInto(lead: ScoreVoice, count: number, groove: Groove | undefined):
   const first = lead.bars[0]!;
   const whole = first.meter ?? first.length;
   const line = compare(first.length, whole) < 0 ? first.length : ZERO;
-  const [beats, unit] = metreOf(first).split("/").map(Number);
+  const [beats, unit] = metreOf(first.signature).split("/").map(Number);
   const pulses = unit === 8 && beats! % 3 === 0 ? beats! / 3 : beats || 1;
   const hits = groove?.drums?.flatMap(([drum, volume, steps]) => hitsOf(steps).map((hit) => ({ ...hit, drum, volume: loudnessOf(volume, hit.what) }))) ??
     Array.from({ length: pulses }, (_, i) => ({ from: ratio(i, pulses), length: ratio(1, pulses), drum: i ? LOW : HIGH, volume: i ? 75 : 95 }));
@@ -324,7 +323,7 @@ export function withBand(score: Score, name?: StyleName, count = 0): Score {
   let chord: Voicing | null = null;
   let drumsSince = 0;
   lead.bars.forEach((bar, i) => {
-    const metre = metreOf(bar);
+    const metre = metreOf(bar.signature);
     const whole = bar.meter ?? bar.length;
     const end = add(bar.at, bar.length);
     const pickup = i === 0 && compare(bar.length, whole) < 0;
@@ -410,6 +409,6 @@ export function withBand(score: Score, name?: StyleName, count = 0): Score {
     .map(([id, notes]): ScoreVoice => ({ id, name: id, overlay: false, band: id as keyof typeof parts, bars: lead.bars, notes: notes.sort((a, b) => compare(a.at, b.at)) }));
   return {
     ...score, voices: [...score.voices, ...voices],
-    ...(count > 0 && lead.bars[0] ? { countIn: countInto(lead, count, grooveFor(style, metreOf(lead.bars[0]))) } : {}),
+    ...(count > 0 && lead.bars[0] ? { countIn: countInto(lead, count, grooveFor(style, metreOf(lead.bars[0].signature))) } : {}),
   };
 }

@@ -99,152 +99,52 @@ body {
   max-height: none;
 }
 
-/* Header */
-.header {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  flex-shrink: 0;
+/* The controls: what it is, where it is, how it sounds. */
+.header { display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
+.piece-title { margin: 0; font-size: 1rem; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.status { min-height: 1.25em; font-size: 0.8125rem; color: var(--color-text-muted); }
+.status.error { color: var(--color-danger); }
+
+.transport { display: flex; align-items: center; gap: 10px; }
+.play {
+  flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--color-primary); color: var(--color-bg); cursor: pointer; transition: transform 0.12s ease;
 }
+.play svg { width: 22px; height: 22px; fill: currentColor; }
+.play:active { transform: scale(0.94); }
+.clock { flex: none; min-width: 2.4em; font-size: 0.8125rem; font-variant-numeric: tabular-nums; color: var(--color-text-muted); }
+#length { text-align: right; }
+.fullscreen { flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--color-text-muted); font-size: 1.125rem; line-height: 1; cursor: pointer; }
+.fullscreen:hover { color: var(--color-text); }
+.seek { flex: 1; min-width: 0; height: 28px; margin: 0; appearance: none; background: none; cursor: pointer; }
+.seek::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--color-primary) var(--done, 0%), var(--color-border) 0); }
+.seek::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--color-primary) var(--done, 0%), var(--color-border) 0); }
+.seek::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: var(--color-primary); }
+.seek::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--color-primary); }
 
-/* Piece title — the tool's `title` argument, else the ABC's T: header.
-   Hidden (via the `hidden` attribute) when the piece has neither. */
-.piece-title {
-  font-size: 0.9375rem;
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--color-text);
-  overflow-wrap: anywhere;
+.toolbar { display: flex; flex-wrap: wrap; gap: 6px; }
+.toolbar[hidden], .transport[hidden], .chip[hidden] { display: none; }
+.chip {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 11px; border: 1px solid var(--color-border); border-radius: 16px;
+  background: var(--color-card-bg); color: var(--color-text); font: 500 0.8125rem/1 var(--font-sans, system-ui, sans-serif); white-space: nowrap; cursor: pointer;
 }
-
-#audio-controls:empty {
-  display: none;
-}
-
-#audio-controls:not(:empty) ~ #status {
-  display: none;
-}
-
-/* …but never swallow an error. Once the transport is loaded this rule used to
-   hide every failure message (a rejected download, an edit that wouldn't
-   parse) behind the play controls. */
-#audio-controls:not(:empty) ~ #status.error {
-  display: block;
-}
-
-.audio-controls {
-  width: 100%;
-  min-width: 0;
-
-  .abcjs-inline-audio {
-    border-radius: 8px;
-
-    .abcjs-midi-loop.abcjs-pushed {
-      background-color: var(--color-success) !important;
-      border-color: var(--color-success) !important;
-    }
-  }
-}
-
-.status {
-  font-size: 0.875rem;
-  color: var(--color-text-muted);
-}
-
-.status.error {
-  color: var(--color-danger);
-}
-
-/* Toolbar */
-.toolbar {
-  display: none;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.toolbar.visible {
-  display: flex;
-}
-
-.toolbar-group {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1;
-  /* min(): never wider than the row on a very narrow frame. */
-  min-width: min(140px, 100%);
-}
-
-.control-label {
-  font-size: 0.75rem;
-  color: var(--color-text-muted);
-  white-space: nowrap;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
-.control-select {
-  flex: 1;
-  padding: 5px 8px;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  background: var(--color-card-bg);
-  color: var(--color-text);
-  font-size: 0.8125rem;
-  cursor: pointer;
-  min-width: 0;
-}
-
-.control-select:focus {
-  outline: 2px solid var(--color-primary);
-  outline-offset: -1px;
-}
-
-.toolbar-btn {
-  padding: 5px 10px;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  background: var(--color-card-bg);
-  color: var(--color-text);
-  font-size: 1rem;
-  cursor: pointer;
-  line-height: 1;
-}
-
-/* Text-label buttons (MIDI) sit next to the single-glyph ones without
-   towering over them. */
-.toolbar-btn.toolbar-btn-text {
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  padding: 6px 10px;
-}
-
-.toolbar-btn:hover {
-  background: var(--color-border);
-}
-
-.toolbar-btn:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.toolbar-btn:disabled:hover {
-  background: var(--color-card-bg);
-}
-
-/* Toggle buttons (Edit, Room) read as pressed rather than merely hovered.
-   Room once had its own rule that coloured its TEXT primary — on this primary
-   background, so the lit button showed no label at all (0.5.10–0.5.12). */
-.toolbar-btn[aria-pressed="true"] {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: #ffffff;
-}
-
-.toolbar-btn[aria-pressed="true"]:hover {
-  background: var(--color-primary);
-}
+.chip:hover { border-color: color-mix(in srgb, var(--color-text) 35%, transparent); }
+.chip:disabled { opacity: 0.5; cursor: default; }
+.chip[aria-pressed="true"] { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-bg); }
+.chip select { max-width: 9.5em; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-overflow: ellipsis; cursor: pointer; }
+.chip select option { color: CanvasText; background: Canvas; }
+.control-label { font-size: 0.75rem; font-weight: 400; color: var(--color-text-muted); }
+.tempo { gap: 0; padding: 0; cursor: default; }
+.tempo button { min-height: 30px; padding: 0 10px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.tempo .pace { min-width: 4.6em; padding: 0; font-variant-numeric: tabular-nums; }
+/* A muted part reads as switched off, not merely unpressed. */
+.part { min-height: 26px; padding: 0 10px; font-size: 0.75rem; }
+.part[aria-pressed="true"] { background: color-mix(in srgb, var(--color-text) 9%, transparent); border-color: transparent; color: var(--color-text); }
+.part[aria-pressed="false"] { background: none; text-decoration: line-through; color: var(--color-text-muted); }
+:is(.play, .fullscreen, .chip, .chip select, .tempo button, .seek):focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.chip:has(select:focus-visible) { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.chip select:focus-visible { outline: 0; }
+@media (pointer: coarse) { .chip { min-height: 38px; border-radius: 19px; } .part { min-height: 34px; } .tempo button { min-height: 36px; padding: 0 13px; } .play { width: 46px; height: 46px; } }
 
 /* ABC source editor (collapsible pane between the toolbar and the score) */
 .editor-pane {
@@ -314,129 +214,14 @@ body {
   color: var(--color-text-muted);
 }
 
-/* Loading skeleton / spinner (pre-render and streaming states) */
-.loading-skeleton {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  min-height: 160px;
-  color: var(--color-text-muted);
-  font-size: 0.875rem;
-}
-
-.spinner {
-  width: 18px;
-  height: 18px;
-  border: 2px solid var(--color-border);
-  border-top-color: var(--color-primary);
-  border-radius: 50%;
-  animation: spinner-rotate 0.7s linear infinite;
-}
-
-@keyframes spinner-rotate {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .spinner {
-    animation-duration: 2s;
-  }
-}
-
-/* Note highlighting during playback.
-   Color fill is the primary cue; a non-color emphasis (bold stroke) is
-   added so the highlight is perceivable without relying on color alone. */
-.note-playing path,
-.note-playing circle,
-.note-playing ellipse,
-.note-playing polygon {
-  fill: var(--color-playback, var(--color-primary)) !important;
-  stroke: var(--color-playback, var(--color-primary)) !important;
-  stroke-width: 1.5px;
-  transition: fill 0.08s ease;
-}
-
-.note-playing path[stroke] {
-  stroke: var(--color-playback, var(--color-primary)) !important;
-}
-
-/* Selected notes (a click, Shift-click, or a selection in the editor). abcjs
-   writes its selectionColor into a fill/stroke attribute; any CSS outranks a
-   presentation attribute, so the theme decides. Playback still wins (above). */
-#sheet-music .abcjs-note_selected {
-  fill: var(--color-selection);
-}
-
-#sheet-music .abcjs-note_selected[highlight="stroke"] {
-  stroke: var(--color-selection);
-}
-
-/* Practice row: Loop selection and the voice mutes, under the transport. */
-.practice-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.practice-row[hidden] {
-  display: none;
-}
-
-.practice-voices {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-}
-
-.practice-voices:empty {
-  display: none;
-}
-
-/* A muted voice reads as switched off, not merely unpressed. */
-.practice-voice-btn[aria-pressed="false"] {
-  text-decoration: line-through;
-  color: var(--color-text-muted);
-}
-
-/* Sheet Music Section — the score's one scroll container. It takes whatever
-   height .main leaves (flex), so it scrolls when the score is taller than the
-   frame. The note-follow in src/mcp-app.ts scrolls it explicitly (and only
-   it), so there is no scroll-behavior here to fight a hand scroll. */
+/* The page, and the one thing here that scrolls. It takes whatever height is left.
+   Nothing on the page is cut at its edge: long words over a last bar run into the margin. */
 .sheet-section {
-  flex: 1 1 auto;
-  background: var(--color-card-bg);
-  border-radius: 8px;
-  padding: 16px;
-  border: 1px solid var(--color-border);
-  min-height: 140px;
-  overflow-y: auto;
-
-  .sheet-music-container {
-    width: 100%;
-    overflow-x: auto;
-  }
+  flex: 1 1 auto; min-height: 140px; padding: 16px; border: 1px solid var(--color-border); border-radius: 10px;
+  background: var(--color-card-bg); overflow: hidden auto;
 }
-
-/* abcjs clips its SVG a few px past the last barline, so a text annotation that
-   starts in a line's last bar ("^Stretto: truth in augmentation") lost its last
-   letters. Let it spill into the card's padding. The card clips anything
-   beyond that (overflow-x: hidden) instead of growing a sideways scrollbar. */
-.sheet-section {
-  overflow-x: hidden;
-}
-
-.sheet-section #sheet-music,
-.sheet-section #sheet-music svg {
-  overflow: visible !important;
-}
-
-/* Focusable (tabindex) so the score scrolls from the keyboard too. */
-.sheet-section:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
-}
+.sheet-section:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+#sheet-music { width: 100%; }
+#sheet-music:empty { min-height: 120px; }
+.footer { padding: 2px 4px; font-size: 0.6875rem; }
+.footer a { color: var(--color-text-muted); }

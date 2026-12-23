@@ -48,7 +48,7 @@ export interface Listener {
   onNarrow?(times: number): void;
   /** Asks for the page, which comes a line of music at a time. */
   onSvg?(svg: string): void;
-  /** Called with each note and rest as it is drawn. An empty box named `n` and the number returned is put over it. */
+  /** Called with each note and rest as it is drawn. An empty box named `n` and the number returned is put over it; `data-at` says how far into it the note stands. */
   onDrawn?(type: "note" | "rest", start: number, x: number): number;
 }
 
@@ -134,7 +134,8 @@ export function runEngine(source: string, listener: Listener): void {
     ...(listener.onSvg ? { img_out: listener.onSvg } : {}),
     ...(listener.onDrawn ? { anno_stop: (type, start, _stop, x, y, width, height, symbol) => {
       if (type !== "note" && type !== "rest") return;
-      engine.out_svg(`<rect class="n${listener.onDrawn!(type, start, symbol?.x ?? x)}" x="`);
+      const at = symbol?.x ?? x;
+      engine.out_svg(`<rect class="n${listener.onDrawn!(type, start, at)}" data-at="${(at - x).toFixed(1)}" x="`);
       engine.out_sxsy(x, '" y="', y);
       engine.out_svg(`" width="${width.toFixed(1)}" height="${engine.ah(height).toFixed(1)}"/>\n`);
     } } : {}),

@@ -18,7 +18,8 @@ export function buildEngine() {
     const text = readFileSync(new URL(name, vendor), "utf8");
     if (createHash("sha256").update(text).digest("hex") !== sums.get(name))
       throw new Error(`vendor/abc2svg/${name} is not the official file. Change src/score/engine.ts instead.`);
-    return text;
+    // Notes are drawn as shapes (src/page/glyphs.ts), so the font itself is not carried along.
+    return name === "font.js" ? `var musicfont = 'url("")'` : text;
   });
   const module = `// Built by scripts/build-engine.mjs from vendor/abc2svg. Do not edit.\n${parts.join("\n")}\nexport { Abc, abc2svg };\n`;
   if (!existsSync(target) || readFileSync(target, "utf8") !== module) writeFileSync(target, module);
