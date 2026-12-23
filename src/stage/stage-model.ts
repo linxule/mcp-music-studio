@@ -5,7 +5,7 @@
  */
 import { INSTRUMENTS } from "../music-logic";
 import type { Sound } from "../score/sounds";
-import { GM_FOLDERS } from "../sound/gm";
+import { DRUMS, GM_FOLDERS } from "../sound/gm";
 import type { FigureKind } from "./figures";
 
 export interface StageNote {
@@ -34,7 +34,6 @@ export interface Player {
   tracks?: number[];
 }
 
-export const DRUMS = 128;
 
 /** GM program → the figure that draws it. Anything without its own figure plays on a keyboard with its name on the screen. */
 export function figureFor(program: number): FigureKind {

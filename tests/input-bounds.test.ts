@@ -142,7 +142,7 @@ describe("searchMusicDocs upstream limits", () => {
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(new Response("docs", { status: 200 }));
-    await searchMusicDocs("anything", "strudel", {});
+    await searchMusicDocs("anything", {});
     const init = fetchSpy.mock.calls[0]?.[1] as RequestInit | undefined;
     expect(init?.signal).toBeInstanceOf(AbortSignal);
     expect(SEARCH_DOCS_TIMEOUT_MS).toBeGreaterThan(0);
@@ -153,7 +153,7 @@ describe("searchMusicDocs upstream limits", () => {
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(new Response("nope", { status: 429 }))
       .mockResolvedValueOnce(new Response("docs", { status: 200 }));
-    await searchMusicDocs("x", "strudel", { apiKey: "ctx7sk-secret" });
+    await searchMusicDocs("x", { apiKey: "ctx7sk-secret" });
     const retry = fetchSpy.mock.calls[1]?.[1] as RequestInit | undefined;
     expect(retry?.signal).toBeInstanceOf(AbortSignal);
   });
@@ -164,7 +164,7 @@ describe("searchMusicDocs upstream limits", () => {
         name: "TimeoutError",
       }),
     );
-    const result = await searchMusicDocs("x", "strudel", {});
+    const result = await searchMusicDocs("x", {});
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toContain("Documentation search error");
   });
@@ -187,7 +187,7 @@ describe("searchMusicDocs upstream limits", () => {
       new Response(body, { status: 200 }),
     );
 
-    const result = await searchMusicDocs("flood", "strudel", {});
+    const result = await searchMusicDocs("flood", {});
     // Read at most the cap, and never the thousand chunks on offer.
     expect(chunksServed).toBeLessThanOrEqual(
       SEARCH_DOCS_MAX_BODY_BYTES / chunk.byteLength + 2,
@@ -200,7 +200,7 @@ describe("searchMusicDocs upstream limits", () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response("setcps(0.5) — sets cycles per second", { status: 200 }),
     );
-    const result = await searchMusicDocs("setcps", "strudel", {});
+    const result = await searchMusicDocs("setcps", {});
     expect(result.content[0]?.text).toContain("sets cycles per second");
   });
 
@@ -218,7 +218,7 @@ describe("searchMusicDocs upstream limits", () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response(body, { status: 200 }),
     );
-    const result = await searchMusicDocs("emoji", "strudel", {});
+    const result = await searchMusicDocs("emoji", {});
     expect(result.content[0]?.text).toBe("a🎹b");
   });
 });

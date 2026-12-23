@@ -43,7 +43,7 @@ Demandez ensuite une chanson, un rythme ou un clip musical. Aucun compte n'est r
 | `update-session` | Remplace le code dans le lecteur d'une session à la mesure ou phrase suivante |
 | `get-music-guide` | Guide de référence pour la notation ABC : syntaxe, instruments, styles, genres |
 | `get-strudel-guide` | Guide de référence pour Strudel : sons, effets, visuels, Stage, pièces de la galerie |
-| `search-music-docs` | Recherche dans la documentation de Strudel et abcjs |
+| `search-music-docs` | Recherche dans la documentation de Strudel |
 | `analyze-harmony` | Identifie les accords, détecte la tonalité, construit des progressions |
 | `convert-abc-to-strudel` | Convertit une mélodie notée en motif Strudel |
 | `create-share-link` | Enregistre un morceau pendant 30 jours et renvoie un lien accessible à tous |

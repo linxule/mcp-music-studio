@@ -115,7 +115,14 @@ function shareClefs(engine: Abc, voices: AbcVoice[]): void {
   });
 }
 
+function* linked(symbol: AbcSymbol | undefined): Generator<AbcSymbol> {
+  for (let s = symbol; s; s = s.next) yield s;
+}
+
 export const UNFINISHED_PAGE = "The page could not be finished";
+
+/** Said of `[Q:1/4=60]` in a tune that began at our own tempo. */
+const BESIDE_THE_POINT = /^No previous tempo/;
 
 /** What the engine calls an error and a player would shrug at. H to W are letters for ornaments a tune defines itself; a stray dash is a lost tie. */
 const HARMLESS = /^(Bad tie|Different bars|Bad character '[-H-Wh-w]'|There cannot be chord symbols on measure bars)/;
@@ -128,6 +135,7 @@ export function runEngine(source: string, listener: Listener): void {
     read_file: () => "",
     imagesize: "",
     errbld: (severity, text, _file, offset) => {
+      if (BESIDE_THE_POINT.test(text)) return;
       if (!parsed) return listener.onProblem(text, severity === "error" && !HARMLESS.test(text), offset);
       // From here on it is about the page, not about what the author wrote.
       const [, needs, has] = /^Line too much shrunk ([\d.]+) \S+ ([\d.]+)/.exec(text) ?? [];
@@ -153,6 +161,16 @@ export function runEngine(source: string, listener: Listener): void {
   const block = engine.do_begin_end;
   engine.do_begin_end = function (type, option, text) {
     if (type === "text") block.call(this, type, option, text);
+  };
+
+  // The engine tunes `K:HP` like a set of pipes, a semitone and a half sharp, and one by one
+  // out of tune with every other instrument. Here a pipe tune sounds as it is written.
+  const pipes = /^\s*%%\s*temperament/m.test(source) ? -1 : source.search(/^\s*K:\s*H[Pp]|\[K:\s*H[Pp]/m);
+  const inTune = (voices: AbcVoice[]) => {
+    for (const voice of voices)
+      for (let s = voice.sym; s; s = s.next)
+        for (const chord of s.type === TYPE.GRACE ? linked(s.extra) : [s])
+          if (s.istart > pipes) for (const note of chord.notes ?? []) note.midi = Math.floor(note.midi - 1);
   };
 
   const firstLabel = source.search(/^V:|\[V:/m);
@@ -185,6 +203,7 @@ export function runEngine(source: string, listener: Listener): void {
   engine.voice_adj = function (staffChange) {
     adjust.call(this, staffChange);
     if (staffChange) return; // the voices are still being read
+    if (pipes >= 0) inTune(this.get_voice_tb());
     times = timeVoices(this.get_voice_tb());
     shareClefs(this, this.get_voice_tb());
   };

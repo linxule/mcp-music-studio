@@ -5,6 +5,8 @@
  * edit with a place in the author's text, so every position the engine reports can
  * be turned back into a position the author would recognise.
  */
+import { signIn } from "./unroll.js";
+
 export interface Edit {
   /** Offset in the author's ABC. */
   at: number;
@@ -58,11 +60,12 @@ export const KEY_ENDS = "key-ends";
  * matched first, so nothing inside them is touched.
  */
 const LOOSE = new RegExp([
-  /"[^"]*"|![^!\n]*!/, // left alone
+  /(?<said>"[^"]*")|![^!\n]*!/, // left alone
   /(?<chord>\[(?=[^\]]* )\s*[-=_^A-Ga-g][-=_^A-Ga-gxz,'\d/ ]*\])/, // [D3 A3]
   /(?<=[A-Ga-g][,'\d/]*|\]\d*) +(?=-)/, // A2 -|
   /(?<slur>\)+)-/, // (cB)-B
   /(?<key>\[K:)/,
+  /(?<pace>\[Q:\s*(?=\d+\s*\]))/, // [Q:120]
 ].map((r) => r.source).join("|"), "g");
 
 const FIELD = /^\s*(?:%|[A-Za-z]:)/;
@@ -94,12 +97,23 @@ export function tidy(author: string): Edit[] {
   const abc = plain(author);
   const edits = frame(abc);
   let keyed = 0;
+  let unit: [number, number] = [1, 8];
   let at = 0;
   for (const line of abc.split("\n")) {
     const indent = /^\s+(?=%%|[A-Za-z]:)/.exec(line);
     if (/^\s*K:/.test(line) && keyed++) edits.push({ at, remove: 0, insert: `I:${KEY_ENDS}\n` });
     if (PICKS_BY_PATTERN.test(line)) edits.push({ at, remove: 0, insert: "% " });
     else if (indent) edits.push({ at, remove: indent[0].length, insert: "" });
+    // `Q:120` and `Q:C=120` count quarter notes, `Q:C3=40` three of the tune's unit; `L:1` is `L:1/1`.
+    const pace = /^(\s*Q:\s*(?:"[^"]*"\s*)?)(?:C(\d*)\s*=\s*)?(?=\d+\s*(?:$|["%]))/.exec(line);
+    if (pace) {
+      const [all, lead, count] = pace;
+      const beat = count ? `${Number(count) * unit[0]}/${unit[1]}` : "1/4";
+      edits.push({ at: at + lead!.length, remove: all.length - lead!.length, insert: `${beat}=` });
+    }
+    const length = /^\s*L:\s*(\d+)(?:\s*\/\s*(\d+))?/.exec(line);
+    if (length) unit = [Number(length[1]), Number(length[2] ?? 1)];
+    if (length && !length[2]) edits.push({ at: at + length[0].length, remove: 0, insert: "/1" });
     // `K:perc` and an empty `K:` name no key. The engine cannot transpose from nowhere.
     const nowhere = keyed === 1 ? /^\s*K:\s*(?![A-G]|H[Pp]|none)/.exec(line) : null;
     if (nowhere) edits.push({ at: at + nowhere[0].length, remove: 0, insert: "C " });
@@ -107,6 +121,9 @@ export function tidy(author: string): Edit[] {
       for (const { 0: found, index, groups } of line.matchAll(LOOSE)) {
         const start = at + index;
         if (groups?.chord) for (const space of found.matchAll(/ +/g)) edits.push({ at: start + space.index, remove: space[0].length, insert: "" });
+        // "Fine" and "D.C. al Fine" are directions, not chords in F and in D.
+        else if (groups?.said) { if (signIn(groups.said)) edits.push({ at: start + 1, remove: 0, insert: "^" }); }
+        else if (groups?.pace) edits.push({ at: start + found.length, remove: 0, insert: "1/4=" });
         else if (groups?.key) edits.push({ at: start, remove: 0, insert: `[I:${KEY_ENDS}]` });
         else if (groups?.slur) edits.push({ at: start, remove: found.length, insert: `-${groups.slur}` });
         else if (/^ +$/.test(found)) edits.push({ at: start, remove: found.length, insert: "" });

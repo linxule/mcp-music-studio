@@ -43,7 +43,7 @@ https://music-studio.linxule.com/mcp
 | `update-session` | ライブセッションのプレイヤーのコードを、次の小節またはフレーズで新しいコードに差し替える |
 | `get-music-guide` | ABC記譜法のリファレンス。構文、楽器、スタイル、ジャンル |
 | `get-strudel-guide` | Strudel のリファレンス。サウンド、エフェクト、ビジュアル、ステージ、ギャラリー作品 |
-| `search-music-docs` | Strudel と abcjs のドキュメントを検索する |
+| `search-music-docs` | Strudel のドキュメントを検索する |
 | `analyze-harmony` | コードに名前をつけ、キーを見つけ、進行を組み立てる |
 | `convert-abc-to-strudel` | 楽譜のメロディを Strudel のパターンにする |
 | `create-share-link` | 作品を30日間保存し、誰でも開けるリンクを返す |

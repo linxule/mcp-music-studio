@@ -640,11 +640,10 @@ export function buildStrudelGuideResult({
 // -----------------------------------------------------------------------------
 
 export const SEARCH_DOCS_DESCRIPTION =
-  "Search detailed documentation for Strudel live coding or ABC notation. " +
-  "Returns relevant code examples and explanations from the official docs. " +
-  "Use this when the curated guides (get-strudel-guide, get-music-guide) don't " +
-  "cover what you need — for specific functions, advanced techniques, or when " +
-  "you're unsure about syntax. Powered by semantic search over strudel.cc and the abcjs docs.";
+  "Search the Strudel documentation (strudel.cc) by meaning. Returns code examples and " +
+  "explanations. Use it when get-strudel-guide doesn't cover what you need: a specific " +
+  "function, an advanced technique, or syntax you're unsure of. For ABC notation use " +
+  "get-music-guide, which says exactly what this player plays.";
 
 /** Max query length accepted (code points) — bounds KV-key cardinality and upstream cost. */
 export const SEARCH_DOCS_MAX_QUERY = 500;
@@ -672,18 +671,9 @@ export const searchDocsInputSchema = z.object({
         "Good: 'how to use FM synthesis with envelope' or 'chop and slice sample manipulation'. " +
         "Bad: 'effects' or 'help'.",
     ),
-  library: z
-    .enum(["strudel", "abcjs"])
-    .default("strudel")
-    .describe(
-      "Which library to search: 'strudel' for live coding patterns, 'abcjs' for ABC notation and its %%MIDI directives.",
-    ),
 });
 
-export const CONTEXT7_LIBRARY_IDS: Record<"strudel" | "abcjs", string> = {
-  strudel: "/websites/strudel_cc",
-  abcjs: "/paulrosen/abcjs",
-};
+const CONTEXT7_LIBRARY_ID = "/websites/strudel_cc";
 
 /** Max chars of upstream docs returned before truncation (avoids flooding context). */
 export const SEARCH_DOCS_MAX_CHARS = 12000;
@@ -708,10 +698,7 @@ export interface SearchDocsDeps {
  * threw — silently disabling the cache for exactly the queries most likely to
  * repeat. Hashing gives a fixed 77-byte ASCII key regardless of the input.
  */
-export async function buildSearchCacheKey(
-  library: string,
-  query: string,
-): Promise<string> {
+export async function buildSearchCacheKey(query: string): Promise<string> {
   const digest = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(query),
@@ -719,7 +706,7 @@ export async function buildSearchCacheKey(
   const hex = Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
-  return `ctx7:${library}:${hex}`;
+  return `ctx7:strudel:${hex}`;
 }
 
 /**
@@ -781,13 +768,11 @@ async function readCappedText(
 
 export async function searchMusicDocs(
   query: string,
-  library: "strudel" | "abcjs",
   deps: SearchDocsDeps = {},
 ): Promise<CallToolResult> {
-  const libraryId = CONTEXT7_LIBRARY_IDS[library] ?? CONTEXT7_LIBRARY_IDS.strudel;
   const maxChars = deps.maxChars ?? SEARCH_DOCS_MAX_CHARS;
   const q = truncateCodePoints(query, SEARCH_DOCS_MAX_QUERY);
-  const cacheKey = await buildSearchCacheKey(library, q);
+  const cacheKey = await buildSearchCacheKey(q);
 
   if (deps.cacheGet) {
     try {
@@ -798,7 +783,7 @@ export async function searchMusicDocs(
     }
   }
 
-  const params = new URLSearchParams({ libraryId, query: q, type: "txt" });
+  const params = new URLSearchParams({ libraryId: CONTEXT7_LIBRARY_ID, query: q, type: "txt" });
   const url = `https://context7.com/api/v2/context?${params}`;
   const apiKey = deps.apiKey ?? "";
 
@@ -833,7 +818,7 @@ export async function searchMusicDocs(
         content: [
           {
             type: "text",
-            text: `No results found for "${q}" in ${library} docs. Try rephrasing or use the curated guides.`,
+            text: `No results found for "${q}" in the Strudel docs. Try rephrasing or use the curated guides.`,
           },
         ],
       };
@@ -1209,8 +1194,8 @@ export function registerSharedCapabilities(
       inputSchema: searchDocsInputSchema,
       annotations: SEARCH_TOOL_ANNOTATIONS,
     },
-    async ({ query, library }: z.infer<typeof searchDocsInputSchema>) =>
-      searchMusicDocs(query, library, {
+    async ({ query }: z.infer<typeof searchDocsInputSchema>) =>
+      searchMusicDocs(query, {
         apiKey: hooks.context7ApiKey,
         cacheGet: hooks.searchCache?.get,
         cachePut: hooks.searchCache?.put,

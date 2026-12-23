@@ -24,12 +24,16 @@ export interface AbcSymbol {
   text?: string;
   tempo?: number;
   tempo_notes?: number[];
+  /** The words before the number, or instead of one. */
+  tempo_str1?: string;
 }
 export interface AbcVoice {
   v: number;
   id: string;
   nm?: string;
   sym?: AbcSymbol;
+  /** The voice that what follows a `&` in this one goes to. */
+  voice_down?: AbcVoice;
   meter: { wmeasure: number; a_meter?: { top: string; bot?: string }[] };
   clef?: { clef_type: string };
   /** While reading: the accidentals so far in this bar by pitch, and the key by letter. */

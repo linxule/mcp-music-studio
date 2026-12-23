@@ -43,7 +43,7 @@ Then ask for a song, a beat or a music video. No account is needed. Your browser
 | `update-session` | Swap new code into a live session's player on the next bar or phrase |
 | `get-music-guide` | Reference for ABC notation: syntax, instruments, styles, genres |
 | `get-strudel-guide` | Reference for Strudel: sounds, effects, visuals, stage, gallery pieces |
-| `search-music-docs` | Search the Strudel and abcjs documentation |
+| `search-music-docs` | Search the Strudel documentation |
 | `analyze-harmony` | Name chords, find the key, build progressions |
 | `convert-abc-to-strudel` | Turn a scored melody into a Strudel pattern |
 | `create-share-link` | Store a piece for 30 days and return a link anyone can open |

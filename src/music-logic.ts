@@ -402,6 +402,8 @@ export function injectTempoHeader(
     return nextAbc.replace(/(K:[^\n]*\n)/m, `$1${injection}\n`);
   }
 
+  // With no K: the header has not ended yet, and a line above X: belongs to no tune.
+  if (/^\s*X:/m.test(nextAbc)) return nextAbc.replace(/^(\s*X:.*)$/m, `$1\n${injection}`);
   return `${injection}\n${nextAbc}`;
 }
 

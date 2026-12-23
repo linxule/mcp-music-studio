@@ -43,7 +43,7 @@ https://music-studio.linxule.com/mcp
 | `update-session` | 在下一小节或乐句处，把新代码换进实时会话的播放器 |
 | `get-music-guide` | ABC 记谱法参考：语法、乐器、风格、流派 |
 | `get-strudel-guide` | Strudel 参考：音色、效果、视觉、舞台、gallery 作品 |
-| `search-music-docs` | 搜索 Strudel 和 abcjs 的文档 |
+| `search-music-docs` | 搜索 Strudel 的文档 |
 | `analyze-harmony` | 识别和弦名称、判断调性、构建和弦进行 |
 | `convert-abc-to-strudel` | 把写好的旋律变成 Strudel 模式 |
 | `create-share-link` | 把作品托管 30 天，返回一个任何人都能打开的链接 |

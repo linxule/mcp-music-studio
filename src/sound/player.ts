@@ -9,6 +9,7 @@
  * Positions are seconds of music at the written tempo.
  */
 import type { Sound } from "../score/sounds.js";
+import { DRUMS } from "./gm.js";
 import type { Samples } from "./samples.js";
 import { strike, type Struck } from "./strike.js";
 
@@ -237,7 +238,7 @@ export class Player {
     const when = ctx.currentTime + SOON;
     for (const sound of this.piece.sounds) {
       if (sound.at >= at) break;
-      if (sound.at + sound.hold > at + 0.03 && sound.program !== 128)
+      if (sound.at + sound.hold > at + 0.03 && sound.program !== DRUMS)
         this.sound(ctx, this.bus(ctx, sound.voice), sound, when, { rate: this.pace, elapsed: at - sound.at });
     }
     this.begin(at, when);

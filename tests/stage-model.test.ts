@@ -17,8 +17,8 @@ import {
   whistle,
 } from "../src/stage/figures";
 import { CLARINET, FLUTE, pitchForKey, fingeringFor, type FingeringChart } from "../src/stage/fingerings";
+import { DRUMS } from "../src/sound/gm";
 import {
-  DRUMS,
   MIN_LIT_SECONDS,
   figureFor,
   momentAt,

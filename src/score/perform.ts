@@ -7,9 +7,11 @@
  * is either realised here or listed in `unplayed`; it is never dropped quietly.
  */
 import { add, compare, mul, ratio, sub, toNumber, type Ratio } from "./ratio.js";
+import { isChord } from "./band.js";
 import { beatOf } from "./metre.js";
 import type { Score, ScoreNote, ScoreVoice } from "./read.js";
 import { lostJumps, played, signIn, type Played } from "./unroll.js";
+import { DRUMS } from "../sound/gm.js";
 
 /** Decibels for each dynamic: wide enough to hear, narrow enough for a laptop. */
 const LEVEL: Record<string, number> = {
@@ -285,7 +287,7 @@ function sounding(score: Score): Score {
         return mine[low - 1];
       };
     };
-    const [accents, even, moved, channel] = [listen("beat"), listen("beataccents", "nobeataccents"), listen("transpose"), listen("channel")];
+    const [accents, even, moved] = [listen("beat"), listen("beataccents", "nobeataccents"), listen("transpose")];
     if (!score.directives.length && !voice.bars.length) return voice;
     return { ...voice, notes: voice.notes.map((note) => {
       const bar = voice.bars[note.bar]!;
@@ -296,8 +298,7 @@ function sounding(score: Score): Score {
       const shift = Number(moved(note)?.params.at(-1) ?? 0) || 0;
       return {
         ...note,
-        pitches: shift ? note.pitches.map((p) => p + shift) : note.pitches,
-        program: Number(channel(note)?.params[0]) === 10 ? 128 : note.program,
+        pitches: shift && note.program !== DRUMS ? note.pitches.map((p) => p + shift) : note.pitches,
         volume: even(note)?.command === "nobeataccents" ? strong! : place.n === 0n ? first! : place.d === 1n ? strong! : weak!,
       };
     }) };
@@ -344,6 +345,7 @@ export function perform(written: Score): Performance {
         if (!where && !how && !signIn(words) && !/cresc|niente|pizz|subito|vib/.test(words)) unplayed.add(words);
       }
       for (const mark of note.marks) if (!PLAYED_MARKS.has(mark) && !signIn(mark)) unplayed.add(`!${mark}!`);
+      if (note.chord && !isChord(note.chord)) unplayed.add(`"${note.chord}"`);
       if (!note.pitches.length) continue;
 
       const arriving = notes.at(-1);

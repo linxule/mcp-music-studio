@@ -8,8 +8,7 @@
 import { ZERO, add, compare, equal, mul, ratio, sub, type Ratio } from "./ratio.js";
 import { metreOf } from "./metre.js";
 import type { Score, ScoreBar, ScoreNote, ScoreVoice } from "./read.js";
-
-export const DRUMS = 128;
+import { DRUMS } from "../sound/gm.js";
 
 // -----------------------------------------------------------------------------
 // Grooves
@@ -156,6 +155,9 @@ const altered = (accidental: string | undefined) => (accidental === "#" ? 1 : ac
 
 const DEGREE: Record<number, number> = { 2: 2, 4: 5, 5: 7, 6: 9, 8: 12, 9: 14, 11: 17, 13: 21 };
 
+/** Everything a chord name is made of, after its root. */
+const QUALITY = /[Mm]a(?!dd|ug)(?:j(?:or)?)?|mi(?:n(?:or)?)?|dim|dom|aug|sus|add|omit|no|alt|[mMΔ∆△°˚ºø^]|[oh](?=\d|$)|([#b+-]?)(13|11|[2-9])|[+-]/g;
+
 /**
  * A chord name after its root is a recipe: a triad, then what is added to it or
  * changed in it. Returns semitones above the root, lowest first.
@@ -167,21 +169,21 @@ export function chordTones(quality: string): number[] {
   let major = false;
   let diminished = false;
   const added = new Set<number>();
-  const words = [...quality.matchAll(/maj|min|dim|aug|sus|add|omit|no|[mMΔ∆°˚ø]|([#b+-]?)(13|11|[2-9])|[+-]/g)];
+  const words = [...quality.matchAll(QUALITY)];
   let doing = "";
   words.forEach(([word, accidental, digits], i) => {
     const was = doing;
     doing = "";
     if (digits === undefined) {
-      if (word === "m" || word === "min" || word === "-") third = 3;
-      else if (/^(maj|M|Δ|∆)$/.test(word)) {
+      if (/^(m|mi|min|minor|-)$/.test(word)) third = 3;
+      else if (/^(ma|maj|major|M|[Δ∆△^])$/i.test(word)) {
         major = true;
-        if (seventh !== null || (/[Δ∆]/.test(word) && !words[i + 1])) seventh = 11;
-      } else if (/^(dim|°|˚)$/.test(word)) [third, fifth, diminished] = [3, 6, true];
-      else if (word === "ø") [third, fifth, seventh] = [3, 6, 10];
+        if (seventh !== null || (/[Δ∆△^]/.test(word) && !words[i + 1])) seventh = 11;
+      } else if (/^(dim|o|[°˚º])$/.test(word)) [third, fifth, diminished] = [3, 6, true];
+      else if (word === "ø" || word === "h") [third, fifth, seventh] = [3, 6, 10];
       else if (word === "aug" || word === "+") fifth = 8;
       else if (word === "sus") [third, doing] = [5, "sus"];
-      else doing = word === "add" ? "add" : "no";
+      else if (word === "add" || word === "no" || word === "omit") doing = word === "add" ? "add" : "no";
       return;
     }
     const n = Number(digits);
@@ -213,7 +215,8 @@ export function chordTones(quality: string): number[] {
 export function voice(symbol: string): Voicing | null {
   const [, letter, accidental, quality, slash, slashAccidental] =
     /^\(?([A-G])([#b]?)(.*?)(?:\/([A-G])([#b]?))?\)?$/.exec(symbol.trim().replace(/♭/g, "b").replace(/♯/g, "#")) ?? [];
-  if (!letter) return null;
+  // "Chorus" and "Dolce" begin like chords in C and D, and are words.
+  if (!letter || quality!.replace(QUALITY, "").search(/[^\s(),/*]/) >= 0) return null;
   const root = PITCH[letter]! + altered(accidental);
   const tones = chordTones(quality!);
   // The alternating bass is the chord's own fifth, a fourth below the root.
@@ -234,6 +237,8 @@ function pitchesFor(what: string, chord: Voicing, first: boolean): number[] {
   const { notes } = chord;
   return [notes[rung % notes.length]! + 12 * (Math.floor(rung / notes.length) + (what === what.toLowerCase() ? 1 : 0))];
 }
+/** False for words written where a chord goes. */
+export const isChord = (symbol: string) => NO_CHORD.test(symbol) || voice(symbol) !== null;
 const isBass = (what: string) => "rf35".includes(what);
 
 // -----------------------------------------------------------------------------
@@ -316,7 +321,7 @@ const sounded = (note: Pick<ScoreNote, "voice" | "bar" | "at" | "dur" | "pitches
 /** The score with its band, and `count` bars before it. Bars, repeats and everything written are untouched. */
 export function withBand(score: Score, name?: StyleName, count = 0): Score {
   const lead = score.voices[0];
-  const chart = score.voices.find((v) => v.notes.some((n) => n.chord && (voice(n.chord) || NO_CHORD.test(n.chord))));
+  const chart = score.voices.find((v) => v.notes.some((n) => n.chord && isChord(n.chord)));
   if (!lead) return score;
   const style: Style | undefined = name && STYLES[name];
   const told = instructions(score);

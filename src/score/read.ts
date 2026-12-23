@@ -6,8 +6,11 @@
  * here; nothing else interprets ABC.
  */
 import { TYPE, UNFINISHED_PAGE, runEngine, units, type Parsed } from "./engine.js";
-import { ZERO, add, compare, equal, ratio, toNumber, type Ratio } from "./ratio.js";
+import { paceIn } from "./metre.js";
+import { ZERO, add, compare, equal, format, ratio, toNumber, type Ratio } from "./ratio.js";
 import { applyEdits, tidy, restWhereLeftOut, withoutSlurs, type Edit, type Source } from "./source.js";
+import { signIn } from "./unroll.js";
+import { DRUMS } from "../sound/gm.js";
 
 /** Where something is written, as offsets into the ABC the caller passed. */
 export interface Span {
@@ -35,7 +38,7 @@ export interface ScoreNote {
   /** One syllable per verse. */
   lyrics: string[];
   grace: number[];
-  /** `%%MIDI program` in force here. 128 is a drum kit. */
+  /** `%%MIDI program` in force here, or the drum kit where `%%MIDI channel 10` is. */
   program: number;
   /** 0 to 127, where the band or the tune asks for one. */
   volume?: number;
@@ -104,11 +107,13 @@ const MOST_BARS = 10_000;
 const MOST_PROBLEMS = 100;
 
 function readVoice(voice: Parsed["voices"][number], index: number, { times, directives }: Parsed, source: Source, tooLong: () => void) {
-  const out: ScoreVoice = { id: voice.id, name: voice.nm ?? "", overlay: /\do\d*$/.test(voice.id), bars: [], notes: [] };
+  const out: ScoreVoice = { id: voice.id, name: voice.nm ?? "", overlay: false, bars: [], notes: [] };
   const tempo: Score["tempo"] = [];
   const programs = directives.filter((d) => d.command === "program" && (d.voice === null || d.voice === voice.id))
     .map((d) => ({ offset: d.offset, program: Number(d.params.at(-1)) })).filter((d) => d.program >= 0 && d.program < 128);
-  const programAt = (offset: number) => programs.findLast((d) => d.offset < offset)?.program ?? 0;
+  const channels = directives.filter((d) => d.command === "channel" && (d.voice === null || d.voice === voice.id));
+  const programAt = (offset: number) =>
+    Number(channels.findLast((d) => d.offset < offset)?.params[0]) === 10 ? DRUMS : programs.findLast((d) => d.offset < offset)?.program ?? 0;
   let meter = voice.meter.wmeasure > 1 ? units(voice.meter.wmeasure) : null;
   let signature = metreOf(voice.meter.a_meter);
   let length = ZERO;
@@ -140,6 +145,10 @@ function readVoice(voice: Parsed["voices"][number], index: number, { times, dire
     } else if (s.type === TYPE.TEMPO) {
       if (s.tempo && s.tempo_notes?.length)
         tempo.push({ at, secondsPerWhole: 60 / (s.tempo * toNumber(units(s.tempo_notes.reduce((a, b) => a + b)))), written: true });
+      else {
+        const pace = paceIn(s.tempo_str1 ?? "");
+        if (pace) tempo.push({ at, secondsPerWhole: 240 / pace, written: true });
+      }
     } else if (s.type === TYPE.BAR) {
       const line = s.bar_type ?? "|";
       if (barAt) {
@@ -154,7 +163,11 @@ function readVoice(voice: Parsed["voices"][number], index: number, { times, dire
         if (before) before.close = opening;
       }
       const closed = out.bars.at(-1);
-      if (closed && s.a_dd?.length) closed.marks = [...(closed.marks ?? []), ...s.a_dd.map((d) => d.name)];
+      // A hairpin or a slide closed on the bar line ends with the note before it.
+      const marks = (s.a_dd ?? []).map((d) => d.name);
+      out.notes.at(-1)?.marks.push(...marks.filter((m) => m.endsWith(")")));
+      const signs = [...marks.filter((m) => !m.endsWith(")")), ...(s.a_gch ?? []).map((g) => g.text).filter((words) => signIn(words))];
+      if (closed && signs.length) closed.marks = [...(closed.marks ?? []), ...signs];
     } else if (s.type === TYPE.GRACE) {
       for (let g = s.extra; g; g = g.next)
         if (g.type === TYPE.NOTE) grace.push(...(g.notes ?? []).map((n) => n.midi));
@@ -195,6 +208,24 @@ function readVoice(voice: Parsed["voices"][number], index: number, { times, dire
   return { voice: out, tempo };
 }
 
+/** Metres by how long their bars last, for a tune that names none. */
+const BY_LENGTH: Record<string, string> = { "1/2": "2/4", "3/4": "3/4", "1": "4/4", "5/4": "5/4", "3/2": "3/2", "9/8": "9/8", "7/8": "7/8" };
+
+/** `M:` was left out, not refused: if half the bars or more last as long as each other, that is the metre. A pickup and its last bar are the short ones. */
+function countBars(voices: ScoreVoice[]): void {
+  const bars = voices[0]?.bars ?? [];
+  const count = new Map<string, { length: Ratio; bars: number }>();
+  for (const { length } of bars) {
+    const same = count.get(format(length)) ?? { length, bars: 0 };
+    same.bars++;
+    count.set(format(length), same);
+  }
+  const [usual] = [...count.values()].sort((a, b) => b.bars - a.bars || compare(b.length, a.length));
+  const signature = usual && BY_LENGTH[format(usual.length)];
+  if (!signature || usual.bars * 2 < bars.length) return;
+  for (const bar of voices.flatMap((v) => v.bars)) Object.assign(bar, { signature, meter: usual.length });
+}
+
 /** Where a note was drawn: on which line of the page, and how far along it. */
 interface Drawn { id: number; line: number; x: number }
 
@@ -218,6 +249,21 @@ function parse(abc: string, edits: Edit[], format = "", page?: string[], drawn?:
       const tempo = read.flatMap((r) => r.tempo).sort((a, b) => compare(a.at, b.at));
       score.title = parsed.info.T?.split("\n")[0] ?? "";
       score.voices = read.map((r) => r.voice);
+      // What follows a `&` is a voice of its own to the engine, with no bar lines. It has the bars of the voice it is over.
+      parsed.voices.forEach((below, i) => {
+        const over = parsed.voices.findIndex((v) => v.voice_down === below);
+        if (over < 0) return;
+        const [voice, { bars }] = [score.voices[i]!, score.voices[over]!];
+        voice.overlay = true;
+        if (!bars.length) return;
+        voice.bars = bars;
+        let bar = 0;
+        for (const note of voice.notes) {
+          while (bars[bar + 1] && compare(bars[bar + 1]!.at, note.at) <= 0) bar++;
+          note.bar = bar;
+        }
+      });
+      if (!/^\s*M:|\[M:/m.test(abc)) countBars(score.voices);
       score.tempo = tempo[0]?.at.n === 0n ? tempo : [...score.tempo, ...tempo];
       score.directives = parsed.directives.map((d) => ({ ...d, offset: source.origin(d.offset) }));
     },
@@ -232,6 +278,7 @@ function parse(abc: string, edits: Edit[], format = "", page?: string[], drawn?:
   const moves = score.directives.filter((d) => d.command === "%%transpose").map((d) => ({ offset: d.offset, by: Number(d.params[0]) || 0 }));
   if (moves.length)
     for (const note of score.voices.flatMap((v) => v.notes)) {
+      if (note.program === DRUMS) continue; // a snare is not a higher bass drum
       const by = moves.findLast((m) => m.offset < note.id)?.by ?? 0;
       note.pitches = note.pitches.map((p) => p + by);
       note.grace = note.grace.map((p) => p + by);

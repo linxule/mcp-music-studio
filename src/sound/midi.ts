@@ -1,11 +1,16 @@
 /** @file A performance as a standard MIDI file: what is heard, swing, repeats, band and all. */
 import type { Performance } from "../score/perform.js";
 import { soundsOf, type Sound } from "../score/sounds.js";
+import { DRUMS } from "./gm.js";
 
 /** Divides by everything a tune is likely to use. */
 const PER_QUARTER = 960;
 const DRUM_CHANNEL = 9;
 const CENTRE = 0x2000;
+/** How far a bend can reach, in semitones. Two is the custom and too little for a slide. */
+const REACH = 24;
+/** A slide is written as this many small bends, from where strike() starts it to its end. */
+const SLIDE_STEPS = 24;
 
 const text = (s: string) => [...new TextEncoder().encode(s)];
 const u16 = (n: number) => [(n >> 8) & 255, n & 255];
@@ -36,6 +41,9 @@ function track(events: Event[]): number[] {
   return [...text("MTrk"), ...u32(body.length), ...body];
 }
 
+/** Channel 10 is the drums'. */
+const channelOf = (channel: number) => (channel >= DRUM_CHANNEL ? channel + 1 : channel);
+
 export function toMidi(performance: Performance, title = ""): Uint8Array<ArrayBuffer> {
   const { tempo, begins, voices } = performance;
   const wholeAt = (seconds: number) => {
@@ -53,16 +61,24 @@ export function toMidi(performance: Performance, title = ""): Uint8Array<ArrayBu
     })),
   ];
   const sounds = soundsOf(performance);
-  const melodic = voices.map((_, v) => v).filter((v) => sounds.some((s) => s.voice === v && s.program !== 128));
+  const melodic = voices.map((_, v) => v).filter((v) => sounds.some((s) => s.voice === v && s.program !== DRUMS));
   const tracks = voices.map((voice, v) => {
     const mine = sounds.filter((s) => s.voice === v);
     const channel = (melodic.indexOf(v) + 16) % 15;
     const events: Event[] = [{ tick: 0, order: 0, bytes: meta(3, text(voice.name)) }];
     let program = -1;
     let bend = 0;
+    const bendTo = (ch: number, at: number, semitones: number) => {
+      const wanted = Math.round(Math.max(-1, Math.min(1, semitones / REACH)) * (CENTRE - 1));
+      if (wanted === bend) return;
+      bend = wanted;
+      events.push({ tick: at, order: 1, bytes: [0xe0 | ch, (CENTRE + wanted) & 127, (CENTRE + wanted) >> 7] });
+    };
+    if (mine.some((s) => s.slideTo !== undefined || s.pitch % 1))
+      events.push({ tick: 0, order: 0, bytes: [[101, 0], [100, 0], [6, REACH], [38, 0]].flatMap(([control, value], i) => [...(i ? [0] : []), 0xb0 | channelOf(channel), control!, value!]) });
     mine.forEach((s: Sound, i) => {
-      const drum = s.program === 128;
-      const ch = drum ? DRUM_CHANNEL : channel >= DRUM_CHANNEL ? channel + 1 : channel;
+      const drum = s.program === DRUMS;
+      const ch = drum ? DRUM_CHANNEL : channelOf(channel);
       const from = tick(s.at);
       // The same key struck again ends the one before it.
       const again = mine.find((n, k) => k > i && n.pitch === s.pitch && n.at > s.at);
@@ -70,10 +86,13 @@ export function toMidi(performance: Performance, title = ""): Uint8Array<ArrayBu
       if (!drum && s.program !== program) events.push({ tick: from, order: 1, bytes: [0xc0 | ch, (program = s.program)] });
       const key = Math.floor(s.pitch);
       if (key < 0 || key > 127) return;
-      const wanted = Math.round((s.pitch - key) * (CENTRE / 2));
-      if (wanted !== bend) events.push({ tick: from, order: 1, bytes: [0xe0 | ch, (CENTRE + (bend = wanted)) & 127, (CENTRE + wanted) >> 7] });
+      if (!drum) bendTo(ch, from, s.pitch - key);
       const velocity = Math.min(127, Math.max(1, Math.round(s.gain * 96)));
       events.push({ tick: from, order: 3, bytes: [0x90 | ch, key, velocity] }, { tick: to, order: 2, bytes: [0x80 | ch, key, 0] });
+      // A bend moves the whole channel, so a slide is only written where its note is alone.
+      const alone = s.slideTo !== undefined && !mine.some((n) => n !== s && n.at < s.at + s.hold - 1e-6 && n.at + n.hold > s.at + 1e-6);
+      if (alone) for (let k = 1; k <= SLIDE_STEPS; k++)
+        bendTo(ch, Math.min(to - 1, tick(s.at + s.hold * (0.4 + (0.6 * k) / SLIDE_STEPS))), s.pitch - key + ((s.slideTo! - s.pitch) * k) / SLIDE_STEPS);
     });
     return track(events);
   });

@@ -153,8 +153,6 @@ function trackRequest(env: Env, ctx: ExecutionContext, request: Request) {
           let detail = "";
           if (tool === "get-music-guide" || tool === "get-strudel-guide") {
             detail = args.topic ?? "";
-          } else if (tool === "search-music-docs") {
-            detail = args.library ?? "strudel";
           }
           track(env, {
             blobs: ["tool_call", tool, detail, uaForLog],

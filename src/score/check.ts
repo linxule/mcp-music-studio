@@ -111,7 +111,7 @@ export function checkScore(score: Score): Finding[] {
   const drifting = new Set(out.map((f) => `${f.voice}:${f.bar}`));
   score.voices.forEach((voice, v) => {
     const bars: Finding[] = [];
-    checkBars(score, voice, v, bars);
+    if (!voice.overlay) checkBars(score, voice, v, bars);
     out.push(...bars.filter((f) => !drifting.has(`${v}:${f.bar}`)));
     checkMarks(score, voice, v, out);
   });

@@ -2,6 +2,7 @@
 import { withBand, type StyleName } from "./band.js";
 import { perform, type Performance } from "./perform.js";
 import type { Score } from "./read.js";
+import { DRUMS } from "../sound/gm.js";
 import { swing } from "./swing.js";
 
 export interface Wishes {
@@ -24,7 +25,7 @@ function withInstrument(score: Score, program: number, override: boolean): Score
       const own = programs.filter((d) => d.voice === null || d.voice === voice.id);
       // The pick replaces what the voice starts with; a change written later in the tune still happens.
       const until = (override && v === 0 ? own[1] : own[0])?.offset ?? Infinity;
-      return { ...voice, notes: voice.notes.map((note) => (note.id < until ? { ...note, program } : note)) };
+      return { ...voice, notes: voice.notes.map((note) => (note.id < until && note.program !== DRUMS ? { ...note, program } : note)) };
     }),
   };
 }

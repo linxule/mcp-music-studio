@@ -9,11 +9,11 @@ Notable changes per release, newest first. Every release, including those not li
 What you will notice:
 
 - **It answers at once.** A style, an instrument, a tempo or a mute changes the music while it plays, instead of rendering the whole tune again. Edits too: the page follows as you type and the music goes on.
-- **More of the score is played**: hairpins, trills, turns, mordents, rolls, fermatas, slides and accents, and D.C. and D.S., al Fine or al Coda. Swing is in the MIDI file.
+- **More of the score is played**: hairpins, trills, turns, mordents, rolls, fermatas, slides and accents, and D.C. and D.S., al Fine or al Coda. Swing and slides are in the MIDI file.
 - **Better bands.** The eight styles have full patterns for 4/4 and, where they belong, 3/4 and 6/8. Chord names abcjs guessed wrong are read properly. A count-in works without a style.
 - **The AI hears about mistakes.** `play-sheet-music` now reports how much music it read, bars that do not add up, voices that drift apart, hairpins that never close, and marks that are printed but not played.
 - **A new page and new controls**, made for phones too: one row to play, one row to shape the sound, the rest under More. Notes are drawn as shapes, so they look the same everywhere.
-- **Tunes people really write are read**: without `X:` or `K:`, with curly quotes, indented fields, or a slur that never ends. A score that would hang the parser is stopped after a few seconds and says so.
+- **Tunes people really write are read**: without `X:`, `K:` or `M:`, with `Q:120`, `"D.C. al Fine"` in plain quotes, curly quotes, indented fields, or a slur that never ends. Words written where a chord goes ("Chorus") are no longer played as one. A score that would hang the parser is stopped after a few seconds and says so.
 - `--render-mode browser` saves the same player as a file, and `html` returns a small page that loads it.
 
 What changed underneath:
@@ -21,6 +21,8 @@ What changed underneath:
 - abcjs is no longer a dependency. abc2svg 1.23.8 is vendored, unmodified, with its source.
 - Transposing writes one line, `%%transpose N`, into the tune instead of rewriting every note.
 - `/score?classic=1` opens the full player; the separate score page is gone. Patterns keep theirs.
+- `search-music-docs` searches the Strudel documentation only. For ABC, `get-music-guide` says exactly what this player plays; the abcjs documentation no longer does.
+- A drum part (`%%MIDI channel 10`) stays the drums it is when a tune is transposed, and converts to Strudel as `s("bd sd …")`.
 - MCP SDK 2.6, ext-apps 2.2, Vite 8.4, TypeScript 7.
 
 ## 0.14.1 — December 8, 2026

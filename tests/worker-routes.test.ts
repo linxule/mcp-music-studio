@@ -664,20 +664,19 @@ describe("/privacy, serverInfo icons, KV cache keys & attachPlayLink", () => {
 
   it("buildSearchCacheKey produces deterministic fixed-length <=512B ASCII keys and uiToolMeta returns fresh objects", async () => {
     const bytes = (s: string) => new TextEncoder().encode(s).byteLength;
-    const key = await buildSearchCacheKey("strudel", "fm synthesis");
+    const key = await buildSearchCacheKey("fm synthesis");
     expect(key).toMatch(/^ctx7:strudel:[0-9a-f]{64}$/);
     expect(bytes(key)).toBe(key.length);
     for (const filler of ["q", "音", "🎹", "é"]) {
-      const k = await buildSearchCacheKey("strudel", filler.repeat(SEARCH_DOCS_MAX_QUERY));
+      const k = await buildSearchCacheKey(filler.repeat(SEARCH_DOCS_MAX_QUERY));
       expect(bytes(k)).toBeLessThanOrEqual(512);
-      expect(bytes(k)).toBe(bytes(await buildSearchCacheKey("strudel", "x")));
+      expect(bytes(k)).toBe(bytes(await buildSearchCacheKey("x")));
     }
-    const rev = await buildSearchCacheKey("strudel", "reverb");
-    expect(await buildSearchCacheKey("strudel", "reverb")).toBe(rev);
-    expect(await buildSearchCacheKey("strudel", "delay")).not.toBe(rev);
-    expect(await buildSearchCacheKey("abcjs", "reverb")).not.toBe(rev);
-    expect(await buildSearchCacheKey("strudel", "swing 音")).not.toBe(
-      await buildSearchCacheKey("strudel", "swing 韻"),
+    const rev = await buildSearchCacheKey("reverb");
+    expect(await buildSearchCacheKey("reverb")).toBe(rev);
+    expect(await buildSearchCacheKey("delay")).not.toBe(rev);
+    expect(await buildSearchCacheKey("swing 音")).not.toBe(
+      await buildSearchCacheKey("swing 韻"),
     );
 
     const a = uiToolMeta("ui://x/y.html");

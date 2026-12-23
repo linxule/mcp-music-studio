@@ -8,6 +8,7 @@
 // Strudel: a bar is one cycle, and a note's share of it is its `@` weight.
 // =============================================================================
 
+import { DRUMS } from "../sound/gm.js";
 import { ZERO, add, equal, sub, toNumber, type Ratio } from "../score/ratio.js";
 import type { Score, ScoreBar, ScoreNote, ScoreVoice } from "../score/read.js";
 import { signIn } from "../score/unroll.js";
@@ -150,6 +151,12 @@ function jsString(value: string): string {
 // Mini-notation
 // -----------------------------------------------------------------------------
 
+/** General MIDI's drum keys as Strudel names them. */
+const DRUM_SOUNDS: Record<number, string> = {
+  35: "bd", 36: "bd", 37: "rim", 38: "sd", 39: "cp", 40: "sd", 41: "lt", 42: "hh", 43: "lt", 44: "hh", 45: "mt", 46: "oh", 47: "mt", 48: "ht", 49: "cr",
+  50: "ht", 51: "rd", 53: "rd", 55: "cr", 56: "cb", 57: "cr", 59: "rd", 70: "sh", 82: "sh",
+};
+
 interface Slot {
   dur: Ratio;
   text: string;
@@ -266,7 +273,7 @@ function steps(notes: readonly ScoreNote[], before: ScoreNote | undefined, octav
       continue;
     }
     if (held.length) dropped.add(slots.length ? "ties inside chords (the held note is struck again)" : "ties across bar lines (the note is re-articulated)");
-    const names = note.pitches.map((midi, i) => spell(note.letters[i]!, midi + 12 * octaves(note)));
+    const names = note.pitches.map((midi, i) => (note.program === DRUMS ? DRUM_SOUNDS[midi] ?? "perc" : spell(note.letters[i]!, midi + 12 * octaves(note))));
     slots.push({ dur: note.dur, text: names.length === 0 ? "~" : names.length === 1 ? names[0]! : `[${names.join(",")}]` });
   }
   return slots;
@@ -282,7 +289,7 @@ function reportLosses(score: Score, voice: ScoreVoice, n: number, voices: ScoreV
   if (notes.some((x) => x.marks.length)) dropped.add("dynamics and ornaments");
   if (notes.some((x) => x.lyrics.length)) dropped.add("lyrics");
   if (notes.some((x) => x.pitches.some((p) => p % 1))) dropped.add("microtonal accidentals (rounded to the nearest semitone)");
-  if (score.voices.some((v) => v.overlay && v.id.startsWith(voice.id))) dropped.add("the second line written with & in this voice");
+  if (score.voices.some((v) => v.overlay && v.id.replace(/o+$/, "") === voice.id)) dropped.add("the second line written with & in this voice");
 
   const rests = score.rests.find((r) => r.voice === voice.id);
   if (rests) dropped.add(`voice ${n} is left out of part of the page (${rests.bars} bar${rests.bars === 1 ? "" : "s"} filled with rests)`);
@@ -293,7 +300,7 @@ function reportLosses(score: Score, voice: ScoreVoice, n: number, voices: ScoreV
     if (command === "program" && soundForProgram(value) === null) dropped.add(`%%MIDI program ${params.join(" ")} (not a GM program)`);
     if (command === "transpose" && value % 12 !== 0) dropped.add(`%%MIDI transpose ${params.join(" ")} (only whole octaves are carried over)`);
   }
-  const others = new Set(directives.map((d) => d.command).filter((c) => c !== "program" && !c.endsWith("transpose")));
+  const others = new Set(directives.map((d) => d.command).filter((c) => c !== "program" && c !== "channel" && !c.endsWith("transpose")));
   if (others.size) dropped.add(`%%MIDI ${[...others].join(", ")} (ABC's own accompaniment — write it as extra Strudel layers instead)`);
   if (voices.length > 1) dropped.add(`${voices.length - 1} other voice${voices.length === 2 ? "" : "s"} (re-run with voice: 2…${voices.length})`);
 
@@ -329,8 +336,10 @@ export function convertAbcToStrudel(args: AbcToStrudelArgs, score: Score): AbcTo
   const REST: ChordEvent = { at: ZERO, abc: "~", ireal: null };
   let chord = REST;
   let last: ScoreNote | undefined;
+  const inBar = voice.bars.map((): ScoreNote[] => []);
+  for (const note of voice.notes) inBar[note.bar]!.push(note);
   for (const bar of voice.bars) {
-    const notes = voice.notes.filter((note) => note.bar === bar.index);
+    const notes = inBar[bar.index]!;
     bars.push(notes.some((note) => note.pitches.length) ? renderBar(steps(notes, last, octaves, dropped), bar.signature) : "~");
     last = notes.at(-1);
     // A chord lasts until the next one, so a bar that begins before its first symbol begins with the last bar's.
@@ -354,10 +363,11 @@ export function convertAbcToStrudel(args: AbcToStrudelArgs, score: Score): AbcTo
   const usable = SAFE_SOUND.test(asked);
   if (asked && !usable)
     dropped.add(`sound ${jsString(asked)} is not a usable Strudel sound name (letters, digits, _ : - only) — using ${DEFAULT_STRUDEL_SOUND}`);
-  const sound = usable ? asked : asked ? DEFAULT_STRUDEL_SOUND : soundForProgram(voice.notes.find((x) => x.pitches.length)!.program)!;
+  const { program } = voice.notes.find((x) => x.pitches.length)!;
+  const sound = usable ? asked : asked ? DEFAULT_STRUDEL_SOUND : soundForProgram(program)!;
 
   // Strudel plays only the last expression, so a melody and its chords go in one stack.
-  const layers = [`note("<${bars.join(" ")}>").s(${jsString(sound)})`];
+  const layers = [program === DRUMS ? `s("<${bars.join(" ")}>")` : `note("<${bars.join(" ")}>").s(${jsString(sound)})`];
   if (chords.some((c) => c !== "~")) layers.push(`chord("<${voicings.join(" ")}>").voicing().s(${jsString(CHORD_STRUDEL_SOUND)})`);
   lines.push(layers.length === 1 ? layers[0]! : `stack(\n  ${layers.join(",\n  ")}\n)`);
   const code = lines.join("\n");
