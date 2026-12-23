@@ -32,6 +32,9 @@ export interface AbcVoice {
   sym?: AbcSymbol;
   meter: { wmeasure: number; a_meter?: { top: string; bot?: string }[] };
   clef?: { clef_type: string };
+  /** While reading: the accidentals so far in this bar by pitch, and the key by letter. */
+  acc?: number[];
+  ckey?: { k_map?: ArrayLike<number> };
 }
 export interface AbcUser {
   img_out?(svg: string): void;

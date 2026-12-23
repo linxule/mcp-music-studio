@@ -4,16 +4,17 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { FONT_SHA256 } from "../../src/page/glyphs.js";
 import { drawScore, readScore } from "../../src/score/read.js";
+import { transposed } from "../../src/score/source.js";
 
 const tune = (body: string, key = "C") => `X:1\nM:4/4\nL:1/8\nK:${key}\n${body}\n`;
-const says = (abc: string) => drawScore(abc, { width: 400 }).score.problems.map((p) => p.message);
+const says = (abc: string) => drawScore(abc, 400).score.problems.map((p) => p.message);
 
 describe("the page", () => {
   it("has a box over every note and rest, named after it, and the same Score as reading alone", () => {
     const token = fc.constantFrom("C", "^F2", "z", "[CEG]2", "{g}A", "(3Bcd", "a/b/", "D>E", "|", "\n", "[V:2]C,4|[V:1]");
     fc.assert(fc.property(fc.array(token, { minLength: 1, maxLength: 24 }), fc.integer({ min: 250, max: 900 }), (parts, width) => {
       const abc = tune(`${parts.join(" ")} |]`);
-      const { score, page } = drawScore(abc, { width });
+      const { score, page } = drawScore(abc, width);
       expect(score).toEqual(readScore(abc));
       const boxes = new Set([...page.join("").matchAll(/<rect class="n(\d+)"/g)].map((m) => Number(m[1])));
       for (const note of score.voices.flatMap((v) => v.notes)) if (note.pitches.length) expect(boxes.has(note.id)).toBe(true);
@@ -22,10 +23,10 @@ describe("the page", () => {
 
   // Two crashes in the engine, found in 20,000 public tunes and while shrinking the one that had it.
   it("keeps the music when the layout fails, and says what went wrong when the reading does", () => {
-    const { score } = drawScore(tune("CDEF|E){G}) A2|", "A"), { width: 400 });
+    const { score } = drawScore(tune("CDEF|E){G}) A2|", "A"), 400);
     expect(score.voices[0]!.notes).toHaveLength(6);
     expect(score.problems).toEqual([expect.objectContaining({ severe: false, message: expect.stringMatching(/page could not be finished/) }), expect.anything()]);
-    for (const read of [readScore, (abc: string) => drawScore(abc, { width: 400 }).score])
+    for (const read of [readScore, (abc: string) => drawScore(abc, 400).score])
       expect(read(tune("CD{})E|")).problems).toContainEqual(expect.objectContaining({ severe: true, message: expect.stringMatching(/could not be read/) }));
   });
 
@@ -47,12 +48,21 @@ describe("transposing", () => {
       fc.constantFrom("C", "D", "Bb", "Em", "F#", "Ador", "Gmix", "none"), fc.integer({ min: -12, max: 12 }),
       (parts, key, by) => {
         const abc = tune(`${parts.join(" ")} |]`, key);
-        const [before, after] = [readScore(abc), readScore(abc, { transpose: by })];
-        const heard = (score: typeof before, shift: number) => score.voices.map((v) => v.notes.map((n) => [n.pitches.map((p) => p + shift), n.grace.map((p) => p + shift), n.id]));
+        const [before, after] = [readScore(abc), readScore(transposed(abc, by))];
+        const heard = (score: typeof before, shift: number) => score.voices.map((v) => v.notes.map((n) => [n.pitches.map((p) => p + shift), n.grace.map((p) => p + shift)]));
         expect(heard(after, 0)).toEqual(heard(before, by));
         for (const n of after.voices.flatMap((v) => v.notes)) for (const accidental of written(n)) expect(Math.abs(accidental)).toBeLessThanOrEqual(2);
       },
     ), { numRuns: 500 });
-    expect(readScore(tune('"Am7/G"A8|'), { transpose: 2 }).voices[0]!.notes[0]!.chord).toBe("Bm7/A");
+    expect(readScore(transposed(tune('"Am7/G"A8|'), 2)).voices[0]!.notes[0]!.chord).toBe("Bm7/A");
+  });
+
+  it("is one line in the tune, which adds up and goes away again", () => {
+    fc.assert(fc.property(fc.integer({ min: -12, max: 12 }), fc.integer({ min: -12, max: 12 }), fc.constantFrom(tune("CDEF|"), "K:C\nCDEF|\n", "% a comment\nX:1\nT:t\nK:C\nC|\n"), (a, b, abc) => {
+      expect(transposed(transposed(abc, a), b)).toBe(transposed(abc, a + b));
+      expect(transposed(transposed(abc, a), -a)).toBe(abc);
+      expect(transposed(abc, a).split("\n").length - abc.split("\n").length).toBe(a ? 1 : 0);
+      expect(readScore(transposed(abc, a)).voices[0]!.notes[0]!.pitches).toEqual([60 + a]);
+    }));
   });
 });

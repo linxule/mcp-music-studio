@@ -78,7 +78,7 @@ export interface Score {
   countIn?: ScoreVoice;
   /** Tempo changes, in seconds per whole note. The first is at 0; `written` is false if nobody asked for it. */
   tempo: { at: Ratio; secondsPerWhole: number; written: boolean }[];
-  /** `%%MIDI` lines, in source order. */
+  /** `%%MIDI` and `%%transpose` lines, in source order. */
   directives: { voice: string | null; offset: number; command: string; params: string[] }[];
   /** Voices left out of part of the page, which rest there. */
   rests: { voice: string; bars: number }[];
@@ -186,25 +186,14 @@ function readVoice(voice: Parsed["voices"][number], index: number, { times, dire
   return { voice: out, tempo };
 }
 
-export interface ReadOptions {
-  /** Semitones to move the music by, on the page and in the sound. */
-  transpose?: number;
-}
-
-interface PageOptions extends ReadOptions {
-  /** `%%` lines placed ahead of the tune, for the page only. */
-  format?: string;
-}
-
 /** Where a note was drawn: on which line of the page, and how far along it. */
 interface Drawn { id: number; line: number; x: number }
 
 const lineOf = (abc: string, offset: number) => abc.slice(0, offset).split("\n").length;
 
-/** One pass of the engine. `page` and `drawn` are filled in if they are given. */
-function parse(abc: string, edits: Edit[], { format = "", transpose = 0 }: PageOptions, page?: string[], drawn?: Drawn[]): Score {
-  const ahead = `${transpose ? `%%transpose ${transpose}\n` : ""}${format}`;
-  const source = applyEdits(abc, ahead ? [{ at: 0, remove: 0, insert: ahead }, ...edits] : edits);
+/** One pass of the engine. `format` goes ahead of the tune. `page` and `drawn` are filled in if they are given. */
+function parse(abc: string, edits: Edit[], format = "", page?: string[], drawn?: Drawn[], onNarrow?: (times: number) => void): Score {
+  const source = applyEdits(abc, format ? [{ at: 0, remove: 0, insert: format }, ...edits] : edits);
   const score: Score = {
     abc, title: "", voices: [], tempo: [UNWRITTEN_TEMPO], directives: [], rests: [], problems: [],
   };
@@ -221,6 +210,7 @@ function parse(abc: string, edits: Edit[], { format = "", transpose = 0 }: PageO
       score.tempo = tempo[0]?.at.n === 0n ? tempo : [...score.tempo, ...tempo];
       score.directives = parsed.directives.map((d) => ({ ...d, offset: source.origin(d.offset) }));
     },
+    ...(onNarrow ? { onNarrow } : {}),
     ...(page ? { onSvg: (svg) => void page.push(svg) } : {}),
     ...(drawn ? { onDrawn: (type, start, x) => {
       const id = source.origin(start);
@@ -228,13 +218,13 @@ function parse(abc: string, edits: Edit[], { format = "", transpose = 0 }: PageO
       return id;
     } } : {}),
   });
-  // The engine moves what is printed and leaves the pitch it was written at.
-  if (transpose)
-    for (const voice of score.voices)
-      for (const note of voice.notes) {
-        note.pitches = note.pitches.map((p) => p + transpose);
-        note.grace = note.grace.map((p) => p + transpose);
-      }
+  const moves = score.directives.filter((d) => d.command === "%%transpose").map((d) => ({ offset: d.offset, by: Number(d.params[0]) || 0 }));
+  if (moves.length)
+    for (const note of score.voices.flatMap((v) => v.notes)) {
+      const by = moves.findLast((m) => m.offset < note.id)?.by ?? 0;
+      note.pitches = note.pitches.map((p) => p + by);
+      note.grace = note.grace.map((p) => p + by);
+    }
   return score;
 }
 
@@ -264,7 +254,7 @@ function receipt(score: Score, drawn: Drawn[]): string | null {
   return back < 0 ? null : `Notes on line ${lineOf(score.abc, along[back]!.id)} are drawn out of order.`;
 }
 
-function read(abc: string, options: PageOptions, drawing: boolean): { score: Score; page: string[] } {
+function read(abc: string, format?: string, onNarrow?: (times: number) => void): { score: Score; page: string[] } {
   const zero = DIVIDED_BY_ZERO.exec(abc);
   if (zero)
     return { page: [], score: {
@@ -274,7 +264,7 @@ function read(abc: string, options: PageOptions, drawing: boolean): { score: Sco
   const pass = (edits: Edit[]) => {
     const page: string[] = [];
     const drawn: Drawn[] = [];
-    return { page, drawn, score: drawing ? parse(abc, edits, options, page, drawn) : parse(abc, edits, options) };
+    return { page, drawn, score: format === undefined ? parse(abc, edits) : parse(abc, edits, format, page, drawn, onNarrow) };
   };
   const edits = tidy(abc);
   let result = pass(edits);
@@ -287,20 +277,24 @@ function read(abc: string, options: PageOptions, drawing: boolean): { score: Sco
     if (filled && together(filled.score)) result = { ...filled, score: { ...filled.score, rests: left.rests } };
   }
   const { score, page, drawn } = result;
-  const disagreement = drawing && score.voices.length ? receipt(score, drawn) : null;
+  const disagreement = format !== undefined && score.voices.length ? receipt(score, drawn) : null;
   if (disagreement) score.problems.push({ message: disagreement, severe: false });
   return { score, page };
 }
 
 /** Read the first tune in `abc`. */
-export const readScore = (abc: string, options: ReadOptions = {}): Score => read(abc, options, false).score;
+export const readScore = (abc: string): Score => read(abc).score;
 
 /**
  * Read it and draw it: SVG, a line of music to each, `width` pixels wide. Every note
  * and rest lies under a box named after its `id`. The markup is the engine's own and
  * must go through src/page/page.ts before it is shown.
  */
-export function drawScore(abc: string, { width, transpose }: ReadOptions & { width: number }): { score: Score; page: string[] } {
-  const format = `%%pagewidth ${Math.max(200, Math.round(width))}px\n%%leftmargin 0\n%%rightmargin 0\n%%topmargin 0\n%%botmargin 0\n%%titlespace 0\n%%musicspace 6\n`;
-  return read(abc, { format, ...(transpose ? { transpose } : {}) }, true);
+export function drawScore(abc: string, width: number): { score: Score; page: string[] } {
+  const draw = (across: number, onNarrow?: (times: number) => void) => read(abc,
+    `%%pagewidth ${Math.max(200, Math.round(across))}px\n%%leftmargin 0\n%%rightmargin 0\n%%topmargin 0\n%%botmargin 0\n%%titlespace 0\n%%musicspace 6\n`, onNarrow);
+  let times = 1;
+  const drawing = draw(width, (n) => { times = Math.max(times, n); });
+  // A bar too dense for a phone gets a wider page, shown smaller, rather than notes on top of each other.
+  return times > 1.02 ? draw(width * times * 1.02) : drawing;
 }

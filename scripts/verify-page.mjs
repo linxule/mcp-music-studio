@@ -34,7 +34,7 @@ for (const [name, abc] of Object.entries(proofs)) {
   const bad = await page.evaluate(async ([abc, elements]) => {
     delete window.__pwn;
     const at = document.getElementById("page");
-    at.replaceChildren(...studio.buildPage(studio.drawScore(abc, { width: 400 }).page).lines);
+    at.replaceChildren(...studio.buildPage(studio.drawScore(abc, 400).page).lines);
     await new Promise((done) => setTimeout(done, 25));
     const strange = [...at.querySelectorAll("*")].flatMap((e) => [
       ...(elements.split(" ").includes(e.localName) ? [] : [`<${e.localName}>`]),
@@ -48,7 +48,7 @@ if (fetched.length) failures.push(`fetched: ${[...new Set(fetched)].slice(0, 5).
 
 for (const [name, abc] of scores) for (const width of [340, 760]) {
   const { shown, drawn, ids, missing, bare } = await page.evaluate(([abc, width]) => {
-    const { score, page } = studio.drawScore(abc, { width });
+    const { score, page } = studio.drawScore(abc, width);
     const built = studio.buildPage(page);
     document.getElementById("page").replaceChildren(...built.lines);
     // Every symbol the engine set in its music font must have become a shape.

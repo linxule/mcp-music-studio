@@ -18,7 +18,12 @@ export interface Source {
   origin(offset: number): number;
 }
 
-export function applyEdits(abc: string, edits: readonly Edit[]): Source {
+/** Typographic characters, each for the plain one it stands for, so no offset moves. */
+const TYPESET: Record<string, string> = { "“": '"', "”": '"', "„": '"', "‘": "'", "’": "'", "–": "-", "—": "-", "\u00a0": " ", "\u202f": " ", "\u2009": " ", "｜": "|" };
+const plain = (abc: string) => abc.replace(/[“”„‘’–—\u00a0\u202f\u2009｜]/g, (c) => TYPESET[c]!);
+
+export function applyEdits(author: string, edits: readonly Edit[]): Source {
+  const abc = plain(author);
   const sorted = edits.toSorted((a, b) => a.at - b.at);
   /** From `start` in the new text on, the author's offset is `offset - shift`. */
   const steps: { start: number; at: number; shift: number }[] = [];
@@ -42,6 +47,13 @@ export function applyEdits(abc: string, edits: readonly Edit[]): Source {
 }
 
 /**
+ * Put ahead of every key change. The engine remembers a note's accidental to the end
+ * of the bar, even one that came from the key, and would play the old key's C sharp
+ * under a new key printed without one. On this word engine.ts makes it forget those.
+ */
+export const KEY_ENDS = "key-ends";
+
+/**
  * Spellings people use and the parser refuses. Quoted text and decorations are
  * matched first, so nothing inside them is touched.
  */
@@ -50,16 +62,41 @@ const LOOSE = new RegExp([
   /(?<chord>\[(?=[^\]]* )\s*[-=_^A-Ga-g][-=_^A-Ga-gxz,'\d/ ]*\])/, // [D3 A3]
   /(?<=[A-Ga-g][,'\d/]*|\]\d*) +(?=-)/, // A2 -|
   /(?<slur>\)+)-/, // (cB)-B
+  /(?<key>\[K:)/,
 ].map((r) => r.source).join("|"), "g");
 
-export function tidy(abc: string): Edit[] {
+const FIELD = /^\s*(?:%|[A-Za-z]:)/;
+
+/** `X:` starts a tune and `K:` ends its header. Without them nothing is read, so they are put where they belong. */
+function frame(abc: string): Edit[] {
   const edits: Edit[] = [];
+  const first = abc.search(/\S/);
+  if (first < 0) return edits;
+  if (!/^\s*X:/m.test(abc)) edits.push({ at: abc.lastIndexOf("\n", first) + 1, remove: 0, insert: "X:1\n" });
+  if (!/^\s*K:/m.test(abc)) {
+    let at = 0;
+    for (const line of abc.split("\n")) {
+      if (line.trim() && !FIELD.test(line)) return [...edits, { at, remove: 0, insert: "K:C\n" }];
+      at += line.length + 1;
+    }
+  }
+  return edits;
+}
+
+export function tidy(author: string): Edit[] {
+  const abc = plain(author);
+  const edits = frame(abc);
+  let keyed = 0;
   let at = 0;
   for (const line of abc.split("\n")) {
-    if (!/^\s*(?:%|[A-Za-z]:)/.test(line))
+    const indent = /^\s+(?=%%|[A-Za-z]:)/.exec(line);
+    if (/^\s*K:/.test(line) && keyed++) edits.push({ at, remove: 0, insert: `I:${KEY_ENDS}\n` });
+    if (indent) edits.push({ at, remove: indent[0].length, insert: "" });
+    if (!FIELD.test(line))
       for (const { 0: found, index, groups } of line.matchAll(LOOSE)) {
         const start = at + index;
         if (groups?.chord) for (const space of found.matchAll(/ +/g)) edits.push({ at: start + space.index, remove: space[0].length, insert: "" });
+        else if (groups?.key) edits.push({ at: start, remove: 0, insert: `[I:${KEY_ENDS}]` });
         else if (groups?.slur) edits.push({ at: start, remove: found.length, insert: `-${groups.slur}` });
         else if (/^ +$/.test(found)) edits.push({ at: start, remove: found.length, insert: "" });
       }
@@ -138,4 +175,20 @@ function firstMusic(abc: string, part: Part): number {
     at += line.length + 1;
   }
   return part.to;
+}
+
+/**
+ * The tune moved by some semitones, as a line of its own in the header, where whoever
+ * edits it can see it, change it or take it out.
+ */
+export function transposed(abc: string, by: number): string {
+  if (!by) return abc;
+  const body = abc.search(/^K:/m);
+  const written = /^%%transpose[ \t]+([-+]?\d+)[ \t]*(\n|$)/m.exec(body < 0 ? abc : abc.slice(0, body));
+  const total = by + Number(written?.[1] ?? 0);
+  const line = total ? `%%transpose ${total}\n` : "";
+  // Without one, it goes under the tune's number.
+  const number = /^X:.*\n/m.exec(abc);
+  const at = written?.index ?? (number ? number.index + number[0].length : 0);
+  return abc.slice(0, at) + line + abc.slice(at + (written?.[0].length ?? 0));
 }

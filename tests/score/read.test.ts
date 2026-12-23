@@ -105,3 +105,30 @@ describe("editing the text before it is parsed", () => {
     }), { numRuns: 500 });
   });
 });
+
+describe("ABC as people and models write it", () => {
+  const L = "L:1/4\n";
+  it.each([
+    ["no X: line", `T:x\nM:4/4\n${L}K:C\nCDEF|\n`, 4], ["no header at all", "CDEF|GABc|\n", 8], ["only a key", "K:C\nCDEF|\n", 4],
+    ["no key", `X:1\nT:x\n${L}CDEF|\n`, 4], ["a blank line in the header", `X:1\nT:x\n\n${L}K:C\nCDEF|\n`, 4], ["indented", `  X:1\n  ${L}  K:C\n  CDEF|\n`, 4],
+    ["Windows line ends", `X:1\r\nL:1/4\r\nK:C\r\nCDEF|\r\nGABc|\r\n`, 8], ["in a code fence", `\`\`\`abc\nX:1\n${L}K:C\nCDEF|\n\`\`\`\n`, 4],
+    ["a hard space", `X:1\n${L}K:C\nCDEF|\u00a0GABc|\n`, 8], ["curly quotes", `X:1\n${L}K:C\n“C”CDEF|\n`, 4], ["words after it", `X:1\n${L}K:C\nCDEF|\n\nThis is a tune.\n`, 4],
+  ])("is read: %s", (_what, abc, notes) => {
+    const score = readScore(abc);
+    expect(score.voices[0]!.notes.map((n) => n.pitches[0])).toEqual([60, 62, 64, 65, 67, 69, 71, 72].slice(0, notes));
+    expect(score.voices[0]!.notes.every((n) => /[A-Gc]/.test(abc[n.id]!) || abc[n.id] === "“")).toBe(true); // each still points at what wrote it
+  });
+});
+
+describe("a key change in the middle of a bar", () => {
+  const pitches = (body: string) => readScore(`X:1\nM:none\nL:1/4\nK:D\n${body}\n`).voices.map((v) => v.notes.map((n) => n.pitches).flat());
+
+  // The engine went on playing the old key's accidentals under the new key.
+  it("changes the notes after it, and leaves written accidentals to the end of the bar", () => {
+    expect(pitches("C [K:C]C|")).toEqual([[61, 60]]);
+    expect(pitches("[CEF] [K:C][CEF]|")).toEqual([[61, 64, 66, 60, 64, 65]]);
+    expect(pitches("C\nK:C\nC|")).toEqual([[61, 60]]);
+    expect(pitches("^E =C [K:Eb]E C|")).toEqual([[65, 60, 65, 60]]);
+    expect(pitches("[V:1]C [K:C]C|[V:2]C C|")).toEqual([[61, 60], [61, 61]]);
+  });
+});

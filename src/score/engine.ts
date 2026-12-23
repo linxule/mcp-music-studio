@@ -9,6 +9,7 @@
  *   - `%%MIDI` lines, which the engine ignores, are handed on.
  */
 import { Abc, type AbcSymbol, type AbcVoice } from "../generated/abc2svg.js";
+import { KEY_ENDS } from "./source.js";
 import { ZERO, add, approximate, mul, ratio, toNumber, type Ratio } from "./ratio.js";
 
 /** The engine's units per whole note. */
@@ -23,7 +24,7 @@ export interface Timed {
   dur: Ratio;
 }
 
-/** A `%%MIDI` line. `voice` is null when it stands before any `V:` and speaks for the whole tune. */
+/** A `%%MIDI` line, or `%%transpose`. `voice` is null when it stands before any `V:` and speaks for the whole tune. */
 export interface Directive {
   voice: string | null;
   offset: number;
@@ -43,6 +44,8 @@ export interface Listener {
   onParsed(parsed: Parsed): void;
   /** `severe` when notation was lost, not merely odd. */
   onProblem(message: string, severe: boolean, offset?: number): void;
+  /** A line did not fit: it needs this many times the width. */
+  onNarrow?(times: number): void;
   /** Asks for the page, which comes a line of music at a time. */
   onSvg?(svg: string): void;
   /** Called with each note and rest as it is drawn. An empty box named `n` and the number returned is put over it. */
@@ -117,7 +120,12 @@ export function runEngine(source: string, listener: Listener): void {
   const engine: Abc = new Abc({
     read_file: () => "",
     imagesize: "",
-    errbld: (severity, text, _file, offset) => listener.onProblem(text, severity === "error" && !HARMLESS.test(text), offset),
+    errbld: (severity, text, _file, offset) => {
+      if (!parsed) return listener.onProblem(text, severity === "error" && !HARMLESS.test(text), offset);
+      // From here on it is about the page, not about what the author wrote.
+      const [, needs, has] = /^Line too much shrunk ([\d.]+) \S+ ([\d.]+)/.exec(text) ?? [];
+      if (needs) listener.onNarrow?.(Number(needs) / Number(has));
+    },
     get_abcmodel: (_first, voices, _names, info) => {
       if (parsed) return;
       parsed = true;
@@ -143,12 +151,19 @@ export function runEngine(source: string, listener: Listener): void {
   const directive = engine.do_pscom;
   engine.do_pscom = function (text) {
     const [name, command, ...params] = text.trim().split(/\s+/);
+    if (name === KEY_ENDS) {
+      const { acc, ckey } = this.get_curvoice() ?? {};
+      acc?.forEach((sharps, pitch) => { if (sharps === ckey?.k_map?.[pitch % 7]) delete acc[pitch]; });
+      return;
+    }
     if (name?.toUpperCase() === "MIDI" && command) {
       const offset = this.get_parse().istart;
       const voice = firstLabel >= 0 && offset > firstLabel ? this.get_curvoice()?.id ?? null : null;
       directives.push({ voice, offset, command, params });
       return;
     }
+    // The engine moves what is printed and leaves the pitch it was written at; the reader moves that.
+    if (name === "transpose" && command) directives.push({ voice: null, offset: this.get_parse().istart, command: "%%transpose", params: [command] });
     directive.call(this, text);
   };
 
