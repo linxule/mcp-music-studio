@@ -259,15 +259,20 @@ export function newSession(id: string, now: number, seed?: string): SessionData 
 const encoder = new TextEncoder();
 export const sessionBytes = (data: SessionData): number => encoder.encode(JSON.stringify(data)).length;
 
-/** Trim the oldest events, then edit bodies, until the session fits one storage value. */
+/** Drop the `count` oldest events, but never a Pass the model has yet to read. False when nothing could go. */
+function dropOldest(data: SessionData, count: number): boolean {
+  const pass = data.events.findLast((e) => e.t === "pass" && e.seq > data.readSeq);
+  const kept = data.events.filter((e) => e === pass || count-- <= 0);
+  const dropped = kept.length < data.events.length;
+  data.events = kept;
+  return dropped;
+}
+
+/** Trim the oldest events until the session fits one storage value. */
 export function enforceSessionBudget(data: SessionData, max = SESSION_MAX_BYTES): void {
-  let size = sessionBytes(data);
-  while (size > max && data.events.length) {
-    // Drop in chunks: re-measuring after every single event is quadratic.
-    const drop = Math.max(1, Math.ceil(data.events.length * Math.min(0.5, (size - max) / size + 0.05)));
-    data.events.splice(0, drop);
-    size = sessionBytes(data);
-  }
+  let size: number;
+  // Drop in chunks: re-measuring after every single event is quadratic.
+  while ((size = sessionBytes(data)) > max && dropOldest(data, Math.ceil(data.events.length * Math.min(0.5, (size - max) / size + 0.05))));
 }
 
 const finite = (v: unknown): number | null =>
@@ -391,7 +396,8 @@ export function ingestWidgetBatch(data: SessionData, raw: unknown, now: number):
     for (const old of players.slice(0, Math.max(0, players.length - REMEMBER_SEEN_PLAYERS))) delete seen[old];
     if (Object.keys(seen).length) data.remembered.seen = seen;
   }
-  const added = appendEvents(data, coerceEvents(raw), now);
+  // An answer to an update that was never sent says nothing (anyone holding the id can post one).
+  const added = appendEvents(data, coerceEvents(raw).filter((e) => !("rev" in e) || e.rev <= data.rev), now);
   if (state && !added.length) enforceSessionBudget(data);
   return added;
 }
@@ -534,9 +540,7 @@ export function appendEvents(
     data.events.push(event);
     added.push(event);
   }
-  if (data.events.length > SESSION_MAX_EVENTS) {
-    data.events.splice(0, data.events.length - SESSION_MAX_EVENTS);
-  }
+  if (data.events.length > SESSION_MAX_EVENTS) dropOldest(data, data.events.length - SESSION_MAX_EVENTS);
   // Keep the full text of the newest edits only; the rest keep their size.
   let bodies = 0;
   for (let i = data.events.length - 1; i >= 0; i--) {
