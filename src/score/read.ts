@@ -74,6 +74,8 @@ export interface Score {
   abc: string;
   title: string;
   voices: ScoreVoice[];
+  /** Bars counted before the music starts, at times below zero. */
+  countIn?: ScoreVoice;
   /** Tempo changes, in seconds per whole note. The first is at 0; `written` is false if nobody asked for it. */
   tempo: { at: Ratio; secondsPerWhole: number; written: boolean }[];
   /** `%%MIDI` lines, in source order. */
@@ -83,6 +85,9 @@ export interface Score {
   /** What the parser could not read, and where. Lines count from 1. */
   problems: { message: string; severe: boolean; offset?: number; line?: number }[];
 }
+
+/** 180 quarter notes a minute: what players of ABC have always done when a tune does not say. */
+const UNWRITTEN_TEMPO: Score["tempo"][number] = { at: ZERO, secondsPerWhole: 4 / 3, written: false };
 
 /** A length divided by zero never returns from the parser. */
 const DIVIDED_BY_ZERO = /[A-Ga-gxz\]][,']*\d*\/+0+(?![\d.])/;
@@ -194,7 +199,7 @@ const lineOf = (abc: string, offset: number) => abc.slice(0, offset).split("\n")
 function parse(abc: string, edits: Edit[], { format = "", onSvg, onDrawn }: ReadOptions): Score {
   const source = applyEdits(abc, format ? [{ at: 0, remove: 0, insert: format }, ...edits] : edits);
   const score: Score = {
-    abc, title: "", voices: [], tempo: [{ at: ZERO, secondsPerWhole: 2, written: false }], directives: [], rests: [], problems: [],
+    abc, title: "", voices: [], tempo: [UNWRITTEN_TEMPO], directives: [], rests: [], problems: [],
   };
   runEngine(source.text, {
     onProblem(message, severe, at) {
@@ -230,7 +235,7 @@ export function readScore(abc: string, options: ReadOptions = {}): Score {
   const zero = DIVIDED_BY_ZERO.exec(abc);
   if (zero)
     return {
-      abc, title: "", voices: [], tempo: [{ at: ZERO, secondsPerWhole: 2, written: false }], directives: [], rests: [],
+      abc, title: "", voices: [], tempo: [UNWRITTEN_TEMPO], directives: [], rests: [],
       problems: [{ severe: true, message: `A note cannot have a length divided by zero: ${zero[0]}`, offset: zero.index, line: lineOf(abc, zero.index) }],
     };
   const edits = tidy(abc);

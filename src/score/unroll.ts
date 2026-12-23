@@ -6,7 +6,7 @@
  * player, the cursor and the Stage all follow this one list.
  */
 import { ZERO, add, compare, equal, sub, type Ratio } from "./ratio.js";
-import type { Score, ScoreBar, ScoreNote } from "./read.js";
+import type { Score, ScoreBar, ScoreNote, ScoreVoice } from "./read.js";
 
 export interface Passage {
   /** Written time, from the start of the score. */
@@ -141,15 +141,16 @@ export function unroll(score: Score): Passage[] {
 
 /** What is heard: every repeat written out, and time counted from the first sound. */
 export interface Played {
-  voices: { id: string; name: string; notes: ScoreNote[] }[];
+  voices: { id: string; name: string; band?: ScoreVoice["band"]; notes: ScoreNote[] }[];
   tempo: Score["tempo"];
+  countIn?: ScoreVoice;
 }
 
 /** Notes keep their `id`, `span` and `bar`, so each sounding still points at its notehead. */
 export function played(score: Score): Played {
   const passages = unroll(score);
   if (passages.length < 2) return score;
-  const voices: Played["voices"] = score.voices.map(({ id, name }) => ({ id, name, notes: [] }));
+  const voices: Played["voices"] = score.voices.map(({ id, name, band }) => ({ id, name, ...(band ? { band } : {}), notes: [] }));
   const tempo: Score["tempo"] = [];
   let at = ZERO;
   passages.forEach(({ from, to }, i) => {
@@ -167,5 +168,5 @@ export function played(score: Score): Played {
     tempo.push({ ...pace, at }, ...score.tempo.filter((t) => compare(t.at, from) > 0 && within(t.at)).map((t) => ({ ...t, at: moved(t.at) })));
     at = moved(to);
   });
-  return { voices, tempo };
+  return { voices, tempo, ...(score.countIn ? { countIn: score.countIn } : {}) };
 }

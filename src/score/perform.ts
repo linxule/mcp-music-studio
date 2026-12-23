@@ -6,16 +6,19 @@
  * read it, and nothing here knows which instrument recordings exist. A marking
  * is either realised here or listed in `unplayed`; it is never dropped quietly.
  */
-import { add, toNumber, type Ratio } from "./ratio.js";
-import type { Score, ScoreNote } from "./read.js";
+import { add, compare, mul, ratio, sub, toNumber, type Ratio } from "./ratio.js";
+import type { Score, ScoreBar, ScoreNote, ScoreVoice } from "./read.js";
 import { played, type Played } from "./unroll.js";
 
 /** Decibels for each dynamic: wide enough to hear, narrow enough for a laptop. */
 const LEVEL: Record<string, number> = {
   pppp: -27, ppp: -24, pp: -20, p: -16, mp: -12, mf: -9, f: -6, ff: -3, fff: -1, ffff: 1,
 };
-const UNMARKED = -14;
+/** Music with no dynamics in it is played at mf. */
+export const UNMARKED = LEVEL.mf!;
+/** The last note of a voice is held this much longer; anywhere else everyone waits, up to this long. */
 const FERMATA_SECONDS = 2.2;
+const FERMATA_STRETCH = 1.7;
 const NIENTE = -55;
 
 export type Place = "ord" | "pont" | "tasto" | "flaut" | "legno";
@@ -27,7 +30,13 @@ export interface PlannedNote {
   start: number;
   written: number;
   pitches: number[];
+  /** General MIDI program; 128 is the drum kit. */
+  program: number;
+  /** 0 to 127: the accent the metre gives it, or what the band asked for. */
+  volume: number;
   grace: number[];
+  /** A turn, mordent, trill or roll, and its notes as semitones from this one. */
+  ornament: { kind: "before" | "trill" | "roll"; steps: number[] } | null;
   place: Place;
   plucked: boolean;
   snap: boolean;
@@ -49,6 +58,7 @@ export interface PlannedNote {
 
 export interface PlannedVoice {
   name: string;
+  band?: ScoreVoice["band"];
   notes: PlannedNote[];
   /** [seconds, decibels], ascending; straight lines between points. */
   loudness: [number, number][];
@@ -56,7 +66,11 @@ export interface PlannedVoice {
 
 export interface Performance {
   voices: PlannedVoice[];
+  /** When the first sound is: 0, or earlier if bars are counted in. */
+  begins: number;
   seconds: number;
+  /** For whoever counts in beats: where each tempo starts, in seconds and in whole notes. */
+  tempo: { seconds: number; whole: number; secondsPerWhole: number }[];
   /** Words and marks in the score that this performer does not play. */
   unplayed: string[];
 }
@@ -83,7 +97,8 @@ const STYLES: [string, Style][] = [
 ];
 const PLAYED_MARKS = new Set([
   ...Object.keys(LEVEL), "sfz", "dot", "tenuto", ">", "accent", "marcato", "^", "open", "snap", "//", "///", "trill",
-  "fermata", "~(", "~)", "crescendo(", "crescendo)", "<(", "<)", "diminuendo(", "diminuendo)", ">(", ">)",
+  "fermata", "roll", "gmark", "turn", "turnx", "invertedturn", "mordent", "lowermordent", "uppermordent", "pralltriller",
+  "emphasis", "wedge", "upbow", "downbow", "~(", "~)", "crescendo(", "crescendo)", "<(", "<)", "diminuendo(", "diminuendo)", ">(", ">)",
 ]);
 const opens = (mark: string) => /^(crescendo|diminuendo|<|>)\($/.test(mark);
 const closes = (mark: string) => /^(crescendo|diminuendo|<|>)\)$/.test(mark);
@@ -174,14 +189,104 @@ function strokes(events: { note: ScoreNote; written: number }[], i: number) {
   });
 }
 
+/** The nearest step above or below, spelled as this voice spells that letter. */
+function neighbour(note: ScoreNote, voice: readonly ScoreNote[], step: 1 | -1): number {
+  const letter = note.letters[0];
+  if (!letter) return 2 * step;
+  const next = "CDEFGAB"["CDEFGAB".indexOf(letter) + step] ?? (step > 0 ? "C" : "B");
+  const used = voice.find((n) => n.letters.includes(next));
+  const pitch = used ? used.pitches[used.letters.indexOf(next)]! : { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[next]!;
+  const distance = (((pitch - note.pitches[0]!) % 12) + 12) % 12;
+  const interval = step > 0 ? distance : distance - 12;
+  return Math.abs(interval) >= 1 && Math.abs(interval) <= 3 ? interval : 2 * step;
+}
+
+const ORNAMENTS: Record<string, (up: number, down: number) => NonNullable<PlannedNote["ornament"]>> = {
+  trill: (up) => ({ kind: "trill", steps: [up] }),
+  roll: (up, down) => ({ kind: "roll", steps: [up, down] }),
+  gmark: (up, down) => ({ kind: "roll", steps: [up, down] }),
+  uppermordent: (up) => ({ kind: "before", steps: [0, up] }),
+  pralltriller: (up) => ({ kind: "before", steps: [0, up] }),
+  mordent: (_, down) => ({ kind: "before", steps: [0, down] }),
+  lowermordent: (_, down) => ({ kind: "before", steps: [0, down] }),
+  turn: (up, down) => ({ kind: "before", steps: [up, 0, down] }),
+  turnx: (up, down) => ({ kind: "before", steps: [up, 0, down] }),
+  invertedturn: (up, down) => ({ kind: "before", steps: [down, 0, up] }),
+};
+
+function ornamentOf(marks: ReadonlySet<string>, note: ScoreNote, voice: readonly ScoreNote[]): PlannedNote["ornament"] {
+  const mark = Object.keys(ORNAMENTS).find((m) => marks.has(m));
+  return mark ? ORNAMENTS[mark]!(neighbour(note, voice, 1), neighbour(note, voice, -1)) : null;
+}
+
+/** A held note in the middle of the music holds everybody: the time it takes is stretched. */
+function waitAtFermatas(score: Played): Score["tempo"] {
+  const spans = score.voices.flatMap((v) => v.notes.slice(0, -1).filter((n) => n.marks.includes("fermata")).map((n) => ({ from: n.at, to: add(n.at, n.dur) })))
+    .sort((a, b) => compare(a.from, b.from));
+  let tempo = score.tempo;
+  let done = ratio(-1);
+  for (const { from, to } of spans) {
+    if (compare(from, done) < 0) continue; // two voices, one fermata
+    done = to;
+    const paceAt = (t: Ratio) => tempo.findLast((c) => compare(c.at, t) <= 0) ?? tempo[0]!;
+    const usual = toNumber(sub(to, from)) * paceAt(from).secondsPerWhole;
+    const stretch = Math.min(FERMATA_STRETCH, 1 + FERMATA_SECONDS / usual);
+    tempo = [
+      ...tempo.filter((c) => compare(c.at, from) < 0),
+      ...[{ ...paceAt(from), at: from }, ...tempo.filter((c) => compare(c.at, from) > 0 && compare(c.at, to) < 0)]
+        .map((c) => ({ ...c, secondsPerWhole: c.secondsPerWhole * stretch })),
+      { ...paceAt(to), at: to },
+      ...tempo.filter((c) => compare(c.at, to) > 0),
+    ];
+  }
+  return tempo;
+}
+
+/** The beat a metre is felt in: a dotted quarter in 6/8, otherwise the note under the line. */
+function beatOf(bar: ScoreBar): Ratio {
+  const [top, bottom] = bar.signature === "C" ? [4, 4] : bar.signature === "C|" ? [2, 2] : bar.signature.split("/").map(Number);
+  return bottom === 8 && top! % 3 === 0 && top! > 3 ? ratio(3, 8) : ratio(1, bottom || 4);
+}
+
+/**
+ * What the page does not show and the ear should hear: `%%MIDI transpose`, a
+ * percussion channel, and the metre's accents (`%%MIDI beat`). Done on the written
+ * score, where a note still knows its place in the bar.
+ */
+function sounding(score: Score): Score {
+  const voices = score.voices.map((voice): ScoreVoice => {
+    if (voice.band) return voice;
+    const told = (note: ScoreNote, ...commands: string[]) =>
+      score.directives.findLast((d) => (d.voice === null || d.voice === voice.id) && d.offset < note.id && commands.includes(d.command));
+    if (!score.directives.length && !voice.bars.length) return voice;
+    return { ...voice, notes: voice.notes.map((note) => {
+      const bar = voice.bars[note.bar]!;
+      const beat = beatOf(bar);
+      const early = bar.index === 0 && bar.meter && compare(bar.length, bar.meter) < 0 ? sub(bar.meter, bar.length) : ratio(0);
+      const place = mul(add(sub(note.at, bar.at), early), ratio(beat.d, beat.n));
+      const [first, strong, weak] = (told(note, "beat")?.params ?? ["105", "95", "85"]).map(Number);
+      const even = told(note, "beataccents", "nobeataccents")?.command === "nobeataccents";
+      const shift = Number(told(note, "transpose")?.params.at(-1) ?? 0) || 0;
+      return {
+        ...note,
+        pitches: shift ? note.pitches.map((p) => p + shift) : note.pitches,
+        program: Number(told(note, "channel")?.params[0]) === 10 ? 128 : note.program,
+        volume: even ? strong! : place.n === 0n ? first! : place.d === 1n ? strong! : weak!,
+      };
+    }) };
+  });
+  return { ...score, voices };
+}
+
 export function perform(written: Score): Performance {
-  const score = played(written);
-  const seconds = clock(score);
+  const score = played(sounding(written));
+  const tempo = waitAtFermatas(score);
+  const seconds = clock({ tempo });
   const unplayed = new Set(written.voices.flatMap((v) => v.bars.flatMap((bar) => bar.marks ?? [])).map((m) => `!${m}!`));
-  const voices = score.voices.map((voice): PlannedVoice => {
-    const events = voice.notes.map((note) => {
+  const voices = [...score.voices, ...(score.countIn ? [score.countIn] : [])].map((voice): PlannedVoice => {
+    const events = voice.notes.map((note, i) => {
       const start = seconds(note.at);
-      const held = note.marks.includes("fermata") ? FERMATA_SECONDS : 0;
+      const held = i === voice.notes.length - 1 && note.marks.includes("fermata") ? FERMATA_SECONDS : 0;
       return { note, start, written: seconds(add(note.at, note.dur)) - start + held };
     });
     let place: Place = "ord";
@@ -218,15 +323,19 @@ export function perform(written: Score): Performance {
         const tremolo = marks.has("//") || marks.has("///");
         marksOf.push(marks);
         notes.push({
-          id: note.id, start, written, pitches, grace: note.grace, place, plucked,
+          id: note.id, start, written, pitches, program: note.program, volume: note.volume ?? 95,
+          grace: note.grace, ornament: ornamentOf(marks, note, voice.notes), place, plucked,
           snap: marks.has("snap"), harmonic, tremolo, trill: marks.has("trill"), ...stroke,
           short: !harmonic && !tremolo && (stroke.hold < 0.16 || marks.has("dot") || (style === "mart" && stroke.hold < 0.33)),
           slideTo: null, slidInto, vibrato,
         });
       }
     }
-    return { name: voice.name || voice.id, notes, loudness: loudness(events) };
+    return { name: voice.name || voice.id, ...(voice.band ? { band: voice.band } : {}), notes, loudness: loudness(events) };
   });
   const end = Math.max(0, ...voices.flatMap((v) => v.notes.map((n) => n.start + n.written)));
-  return { voices, seconds: end, unplayed: [...unplayed].sort() };
+  return {
+    voices, begins: Math.min(0, seconds(score.countIn?.bars[0]?.at ?? ratio(0))), seconds: end, unplayed: [...unplayed].sort(),
+    tempo: tempo.map((t) => ({ seconds: seconds(t.at), whole: toNumber(t.at), secondsPerWhole: t.secondsPerWhole })),
+  };
 }

@@ -273,8 +273,43 @@ function grooveFor(style: Style | undefined, metre: string): Groove | undefined 
 // Playing
 // -----------------------------------------------------------------------------
 
-/** The score with its band. Bars, repeats and everything written are untouched. */
-export function withBand(score: Score, name?: StyleName): Score {
+/** The high and low blocks of a counted bar. */
+const [HIGH, LOW] = [76, 77];
+
+/**
+ * Bars before the music: the style's drums, or a count on each beat. A pickup
+ * belongs to the last of them, as when a band counts "one, two, three" and is off.
+ */
+function countInto(lead: ScoreVoice, count: number, groove: Groove | undefined): ScoreVoice {
+  const first = lead.bars[0]!;
+  const whole = first.meter ?? first.length;
+  const line = compare(first.length, whole) < 0 ? first.length : ZERO;
+  const [beats, unit] = metreOf(first).split("/").map(Number);
+  const pulses = unit === 8 && beats! % 3 === 0 ? beats! / 3 : beats || 1;
+  const hits = groove?.drums?.flatMap(([drum, volume, steps]) => hitsOf(steps).map((hit) => ({ ...hit, drum, volume: loudnessOf(volume, hit.what) }))) ??
+    Array.from({ length: pulses }, (_, i) => ({ from: ratio(i, pulses), length: ratio(1, pulses), drum: i ? LOW : HIGH, volume: i ? 75 : 95 }));
+  const bars: ScoreBar[] = [];
+  const notes: ScoreNote[] = [];
+  for (let i = 0; i < count; i++) {
+    const at = sub(line, mul(whole, ratio(count - i)));
+    bars.push({ ...first, index: i, at, length: whole });
+    for (const hit of hits) {
+      const when = add(at, mul(hit.from, whole));
+      if (when.n < 0n) notes.push(sounded({ voice: -1, bar: i, at: when, dur: mul(hit.length, whole), pitches: [hit.drum], program: DRUMS, volume: hit.volume }));
+    }
+  }
+  return { id: "count-in", name: "count-in", overlay: false, band: "drums", bars, notes: notes.sort((a, b) => compare(a.at, b.at)) };
+}
+
+const loudnessOf = (volume: number, step: string) => Math.round(volume * (step === "X" ? 1 : step === "x" ? 0.85 : 0.55));
+
+/** A note nobody wrote. */
+const sounded = (note: Pick<ScoreNote, "voice" | "bar" | "at" | "dur" | "pitches" | "program" | "volume">): ScoreNote => ({
+  id: -1, span: { start: -1, end: -1 }, letters: [], tied: note.pitches.map(() => false), marks: [], text: [], lyrics: [], grace: [], ...note,
+});
+
+/** The score with its band, and `count` bars before it. Bars, repeats and everything written are untouched. */
+export function withBand(score: Score, name?: StyleName, count = 0): Score {
   const lead = score.voices[0];
   const chart = score.voices.find((v) => v.notes.some((n) => n.chord && (voice(n.chord) || NO_CHORD.test(n.chord))));
   if (!lead) return score;
@@ -284,10 +319,7 @@ export function withBand(score: Score, name?: StyleName): Score {
 
   const parts = { bass: [] as ScoreNote[], chords: [] as ScoreNote[], drums: [] as ScoreNote[] };
   const strike = (part: keyof typeof parts, bar: number, at: Ratio, dur: Ratio, pitches: number[], program: number, volume: number) =>
-    void parts[part].push({
-      id: -1, span: { start: -1, end: -1 }, voice: score.voices.length + Object.keys(parts).indexOf(part), bar, at, dur, pitches, letters: [],
-      tied: pitches.map(() => false), marks: [], text: [], lyrics: [], grace: [], program, volume,
-    });
+    void parts[part].push(sounded({ voice: score.voices.length + Object.keys(parts).indexOf(part), bar, at, dur, pitches, program, volume }));
 
   let chord: Voicing | null = null;
   let drumsSince = 0;
@@ -320,7 +352,7 @@ export function withBand(score: Score, name?: StyleName): Score {
       } else for (const [drum, volume, steps] of groove?.drums ?? [])
         for (const hit of hitsOf(steps)) {
           const placed = place(hit, end);
-          if (placed) strike("drums", i, placed.at, placed.dur, [drum], DRUMS, Math.round(volume * (hit.what === "X" ? 1 : hit.what === "x" ? 0.85 : 0.55)));
+          if (placed) strike("drums", i, placed.at, placed.dur, [drum], DRUMS, loudnessOf(volume, hit.what));
         }
     }
 
@@ -376,5 +408,8 @@ export function withBand(score: Score, name?: StyleName): Score {
 
   const voices = Object.entries(parts).filter(([, notes]) => notes.length)
     .map(([id, notes]): ScoreVoice => ({ id, name: id, overlay: false, band: id as keyof typeof parts, bars: lead.bars, notes: notes.sort((a, b) => compare(a.at, b.at)) }));
-  return voices.length ? { ...score, voices: [...score.voices, ...voices] } : score;
+  return {
+    ...score, voices: [...score.voices, ...voices],
+    ...(count > 0 && lead.bars[0] ? { countIn: countInto(lead, count, grooveFor(style, metreOf(lead.bars[0]))) } : {}),
+  };
 }

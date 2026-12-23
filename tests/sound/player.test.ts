@@ -1,0 +1,201 @@
+import fc from "fast-check";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Sound } from "../../src/score/sounds.js";
+import { Player, type PlayerEvent } from "../../src/sound/player.js";
+import type { Samples } from "../../src/sound/samples.js";
+import { FakeAudio } from "./fake-audio.js";
+
+const STEP = 0.02;
+
+/** A player with a clock we move by hand. Each sound has a pitch of its own, so what is heard can be named. */
+function studio(sounds: Sound[], { late = new Set<number>(), begins = 0 } = {}) {
+  const audio = new FakeAudio();
+  const arrived = new Set<number>();
+  const waiting = new Map<number, (() => void)[]>();
+  const events: PlayerEvent[] = [];
+  const samples = {
+    get: (_: number, pitch: number) => (arrived.has(pitch) ? { buffer: { pitch }, detune: 0, offset: 0, gain: 1 } : null),
+    load: (_: number, pitch: number) => {
+      if (!late.has(pitch)) { arrived.add(pitch); return Promise.resolve(); }
+      return new Promise<void>((done) => waiting.set(pitch, [...(waiting.get(pitch) ?? []), done]));
+    },
+  } as unknown as Samples;
+  const player = new Player({ context: () => audio as unknown as AudioContext, output: () => audio.destination, samples, on: (e) => events.push(e) });
+  player.load({ sounds, begins, seconds: Math.max(...sounds.map((s) => s.at + s.hold)) });
+  return {
+    player, audio, events,
+    async run(seconds: number) {
+      for (let i = 0; i < Math.round(seconds / STEP); i++) {
+        audio.currentTime += STEP;
+        await vi.advanceTimersByTimeAsync(STEP * 1000);
+      }
+    },
+    arrive(pitch: number) { late.delete(pitch); arrived.add(pitch); for (const done of waiting.get(pitch) ?? []) done(); },
+  };
+}
+const sound = (at: number, pitch: number, hold = 0.2, voice = 0): Sound => ({ id: pitch, voice, program: 0, pitch, at, hold, release: 0.1, gain: 1, fades: 1 });
+const tune = (gaps: number[]) => { let at = 0; return gaps.map((gap, i) => { const s = sound(at, i, gap); at += gap; return s; }); };
+const gaps = fc.array(fc.integer({ min: 4, max: 50 }).map((n) => n / 50), { minLength: 1, maxLength: 20 });
+
+describe("the player", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("plays every sound once, in time, at any tempo, and then says it has finished", async () => {
+    await fc.assert(fc.asyncProperty(gaps, fc.constantFrom(0.5, 1, 1.5, 2), async (g, rate) => {
+      const { player, audio, events, run } = studio(tune(g));
+      player.setRate(rate);
+      await player.play();
+      const total = g.reduce((a, b) => a + b);
+      await run(total / rate + 0.5);
+      const zero = audio.heard[0]!.when;
+      expect(audio.heard.map((h) => h.pitch)).toEqual(g.map((_, i) => i));
+      tune(g).forEach((s, i) => expect(audio.heard[i]!.when - zero).toBeCloseTo(s.at / rate, 6));
+      expect(events).toEqual(["playing", "finished"]);
+      expect(player.playing).toBe(false);
+    }), { numRuns: 60 });
+  });
+
+  // Whatever is pressed, in whatever order: between two presses the music that passes is the music that is heard.
+  const press = fc.oneof(
+    fc.record({ do: fc.constant("run" as const), x: fc.integer({ min: 1, max: 60 }) }),
+    fc.record({ do: fc.constantFrom("seek" as const, "rate" as const, "pause" as const, "play" as const, "loop" as const, "unloop" as const, "mute" as const), x: fc.integer({ min: 0, max: 100 }) }),
+  );
+  it("never skips, repeats or misplaces a sound, whatever is pressed", async () => {
+    await fc.assert(fc.asyncProperty(gaps, fc.array(press, { minLength: 1, maxLength: 14 }), async (g, presses) => {
+      const sounds = tune(g);
+      const total = g.reduce((a, b) => a + b);
+      const { player, audio, run } = studio(sounds);
+      await player.play();
+      for (const p of [...presses, { do: "run" as const, x: 20 }]) {
+        if (p.do === "seek") player.seek((p.x / 100) * total);
+        else if (p.do === "rate") player.setRate(0.5 + p.x / 50);
+        else if (p.do === "pause") player.pause();
+        else if (p.do === "play") { if (!player.playing) await player.play(); }
+        else if (p.do === "loop") player.setLoop({ from: (p.x / 200) * total, to: (p.x / 200 + 0.4) * total });
+        else if (p.do === "unloop") player.setLoop(null);
+        else if (p.do === "mute") player.mute(0, p.x % 2 === 0);
+        else {
+          const from = player.position;
+          const time = audio.currentTime;
+          const already = new Set(audio.heard.filter((h) => h.when <= time));
+          const { loop, rate, playing } = player;
+          await run(p.x * STEP);
+          const heard = audio.heard.filter((h) => !already.has(h) && h.when <= audio.currentTime && h.offset === 0);
+          if (!playing) { expect(heard).toEqual([]); expect(player.position).toBe(from); continue; }
+          expect(player.position).toBeGreaterThanOrEqual(0);
+          if (loop || player.position >= total - 1e-6) continue; // loops and endings have tests of their own
+          expect(player.position - from).toBeGreaterThan((audio.currentTime - time) * rate - 0.05 * rate - 1e-6);
+          const passed = sounds.filter((s) => s.at > from + 0.05 * rate && s.at < player.position - 0.05 * rate).map((s) => s.pitch);
+          const names = heard.map((h) => h.pitch);
+          for (const pitch of passed) expect(names.filter((n) => n === pitch), `sound ${pitch}`).toHaveLength(1);
+          for (let i = 1; i < heard.length; i++)
+            expect(heard[i]!.when - heard[i - 1]!.when).toBeCloseTo((sounds[heard[i]!.pitch]!.at - sounds[heard[i - 1]!.pitch]!.at) / rate, 6);
+        }
+      }
+      player.dispose();
+    }), { numRuns: 300 });
+  });
+
+  it("goes round a loop without a gap, and leaves it when told", async () => {
+    const { player, audio, run } = studio(tune([0.5, 0.5, 0.5, 0.5, 0.5]));
+    player.seek(0.5);
+    player.setLoop({ from: 0.5, to: 1.5 });
+    await player.play();
+    await run(3.2);
+    expect(audio.heard.slice(0, 7).map((h) => h.pitch)).toEqual([1, 2, 1, 2, 1, 2, 1]);
+    for (let i = 1; i < 7; i++) expect(audio.heard[i]!.when - audio.heard[i - 1]!.when).toBeCloseTo(0.5, 6);
+    expect(player.position).toBeGreaterThanOrEqual(0.5);
+    player.setLoop(null);
+    await run(3);
+    expect(audio.heard.at(-1)!.pitch).toBe(4);
+    expect(player.playing).toBe(false);
+  });
+
+  it("waits for a recording that is late, and loses nothing", async () => {
+    const { player, audio, run, arrive } = studio(tune([1, 1, 1, 1]), { late: new Set([2]) });
+    await player.play();
+    await run(4);
+    expect(player.position).toBeCloseTo(2, 6);
+    arrive(2);
+    await run(2.5);
+    expect(audio.heard.map((h) => h.pitch)).toEqual([0, 1, 2, 3]);
+    expect(audio.heard[3]!.when - audio.heard[2]!.when).toBeCloseTo(1, 6);
+  });
+
+  it("starts in the middle of a note that is sounding there", async () => {
+    const { player, audio, run } = studio([sound(0, 0, 2), sound(2, 1, 1)]);
+    player.seek(1.5);
+    await player.play();
+    await run(0.3);
+    expect(audio.heard.filter((h) => h.when <= audio.currentTime).map((h) => [h.pitch, h.offset])).toEqual([[0, 1.5]]);
+  });
+
+  it("begins with the count-in, and does not count again when it loops the tune", async () => {
+    const { player, audio, run } = studio([sound(-1, 9, 0.5), sound(-0.5, 8, 0.5), sound(0, 0, 0.5), sound(0.5, 1, 0.5)], { begins: -1 });
+    player.seek(-1);
+    player.setLoop({ from: 0, to: 1 });
+    await player.play();
+    await run(2.7);
+    expect(audio.heard.slice(0, 5).map((h) => h.pitch)).toEqual([9, 8, 0, 1, 0]);
+  });
+
+  it("lets a ringing note ring when the tempo changes", async () => {
+    const { player, audio, run } = studio([sound(0, 0, 2), sound(2, 1, 1)]);
+    await player.play();
+    await run(0.5);
+    player.setRate(0.5);
+    expect(audio.heard[0]!.stopped).toBeGreaterThan(2);
+  });
+
+  it("knows where it is on both sides of a loop's turn", async () => {
+    const { player, run } = studio(tune([0.5, 0.5, 0.5, 0.5]));
+    player.setLoop({ from: 0.5, to: 1.5 });
+    await player.play();
+    let before = player.position;
+    for (let i = 0; i < 150; i++) {
+      await run(STEP);
+      const moved = player.position - before;
+      if (moved < 0) expect([before, player.position]).toEqual([expect.closeTo(1.5, 1), expect.closeTo(0.5, 1)]);
+      else expect(moved).toBeLessThan(STEP + 0.05);
+      before = player.position;
+    }
+  });
+
+  it("carries on when the arrangement changes under it, and stays still if it was still", async () => {
+    const { player, audio, run } = studio(tune([0.5, 0.5, 0.5, 0.5]));
+    const other = { sounds: tune([0.5, 0.5, 0.5, 0.5]).map((s) => ({ ...s, pitch: s.pitch + 60 })), begins: 0, seconds: 2 };
+    await player.play();
+    await run(0.8);
+    player.load(other);
+    await run(0.9);
+    expect(audio.heard.map((h) => h.pitch).filter((p) => p > 50)).toEqual([61, 62, 63]);
+    player.pause();
+    player.load(other);
+    await run(0.5);
+    expect(player.playing).toBe(false);
+  });
+
+  it("mutes a voice and opens it again, before and during playing", async () => {
+    const { player, audio, run } = studio([0, 1, 2, 3].flatMap((i) => [sound(i, i, 1, 0), sound(i, 10 + i, 1, 1)]));
+    player.mute(1, true);
+    await player.play();
+    await run(0.5);
+    const now = (voice: number) => audio.heard.filter((h) => (h.pitch >= 10 ? 1 : 0) === voice).every((h) => audio.open(h));
+    expect([now(0), now(1)]).toEqual([true, false]);
+    player.mute(1, false);
+    player.mute(0, true);
+    expect([now(0), now(1)]).toEqual([false, true]);
+  });
+
+  it("does not start after all if it was paused while loading", async () => {
+    const { player, events, run, arrive } = studio(tune([1]), { late: new Set([0]) });
+    const starting = player.play();
+    player.pause();
+    arrive(0);
+    await starting;
+    await run(0.5);
+    expect(events).toEqual([]);
+    expect(player.playing).toBe(false);
+  });
+});

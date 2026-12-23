@@ -1,0 +1,102 @@
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { arrange, type Wishes } from "../../src/score/arrange.js";
+import { STYLES, type StyleName } from "../../src/score/band.js";
+import { perform } from "../../src/score/perform.js";
+import { readScore } from "../../src/score/read.js";
+import { soundsOf, strokesOf } from "../../src/score/sounds.js";
+
+const tune = (body: string, head = "M:4/4\nL:1/4\nQ:1/4=60") => `X:1\n${head}\nK:C\n${body}\n`;
+const play = (body: string, wishes?: Wishes, head?: string) => arrange(readScore(tune(body, head)), wishes);
+const sounds = (body: string, wishes?: Wishes, head?: string) => soundsOf(play(body, wishes, head));
+const pitches = (body: string) => sounds(body).map((s) => s.pitch);
+
+describe("a note, written out as strokes", () => {
+  const MARKS = ["", "!trill!", "~", "!roll!", "!turn!", "!mordent!", "!uppermordent!", "!invertedturn!", "!//!", ".", "!tenuto!", "!>!", "{d}", "{gab}", "!fermata!", "!slide!"];
+
+  it("fills its own time and no more, in order, with nothing overlapping", () => {
+    fc.assert(fc.property(fc.array(fc.tuple(fc.constantFrom(...MARKS), fc.constantFrom("E", "E/", "E//", "E2", "[EGc]", "E/8")), { minLength: 1, maxLength: 6 }), fc.integer({ min: 30, max: 240 }), (notes, bpm) => {
+      const performance = perform(readScore(tune(`${notes.map(([mark, note]) => mark + note).join(" ")}|`, `M:none\nL:1/4\nQ:1/4=${bpm}`)));
+      for (const note of performance.voices[0]!.notes) {
+        const strokes = strokesOf(note);
+        expect(strokes.length).toBeGreaterThan(0);
+        expect(strokes[0]!.at).toBe(0);
+        strokes.forEach((s, i) => {
+          expect(s.hold).toBeGreaterThan(0);
+          if (i) expect(s.at).toBeCloseTo(strokes[i - 1]!.at + strokes[i - 1]!.hold, 9);
+        });
+        const last = strokes.at(-1)!;
+        expect(last.at).toBeLessThan(note.written);
+        expect(last.at + last.hold).toBeLessThanOrEqual(Math.max(note.written, last.at + 0.03) + 1e-9);
+        expect(last.step).toBe(0); // whatever decorates it, it ends on the note
+      }
+    }), { numRuns: 1000 });
+  });
+
+  it("turns, trills and rolls around the note, in the key", () => {
+    expect(pitches("E2 F2|")).toEqual([64, 65]);
+    expect(pitches("!turn!E2|")).toEqual([65, 64, 62, 64]);
+    expect(pitches("!uppermordent!E2|")).toEqual([64, 65, 64]);
+    expect(pitches("!mordent!E2|")).toEqual([64, 62, 64]);
+    expect(pitches("~E2|")).toEqual([64, 65, 64, 62, 64]);
+    expect(new Set(pitches("!trill!E2|"))).toEqual(new Set([64, 65]));
+    expect(pitches("!trill!E2|").length).toBeGreaterThan(20);
+    expect(pitches("{ga}E2|")).toEqual([79, 81, 64]);
+    expect(pitches("^F2 !turn!E2|")).toEqual([66, 66, 64, 62, 64]); // as this voice spells F
+  });
+
+  it("holds the last note under a fermata, and holds everybody in the middle", () => {
+    const plain = play("C D|E F|]");
+    const last = play("C D|E !fermata!F|]");
+    expect(last.seconds).toBeCloseTo(plain.seconds + 2.2, 6);
+    const both = play("V:1\nC !fermata!D|E F|]\nV:2\nC !fermata!D|C/D/ F|]");
+    const starts = (v: number) => both.voices[v]!.notes.map((n) => Number(n.start.toFixed(3)));
+    expect(starts(0)).toEqual([0, 1, 2.7, 3.7]);
+    expect(starts(1)).toEqual([0, 1, 2.7, 3.2, 3.7]);
+  });
+
+  it("gets louder inside a note", () => {
+    const [first] = sounds("!p!!<(!C4|!<)!!f!C4|");
+    expect(first!.fades).toBeGreaterThan(first!.gain * 1.5);
+    expect(sounds("C4|")[0]).toMatchObject({ gain: 105 / 96, fades: 105 / 96 }); // no dynamics: the accent of the bar, nothing else
+  });
+});
+
+describe("what the listener asked for", () => {
+  const programs = (abc: string, wishes: Wishes) => arrange(readScore(abc), wishes).voices.filter((v) => !v.band).map((v) => v.notes.map((n) => n.program));
+  const two = "X:1\nM:4/4\nL:1/4\nK:C\nV:1\nCD\n%%MIDI program 40\nEF|\nV:2\nCDEF|\n";
+
+  it("gives the instrument to parts that name none, and overrides the first part only when told to", () => {
+    expect(programs(two, { instrument: 73 })).toEqual([[73, 73, 40, 40], [73, 73, 73, 73]]);
+    expect(programs("X:1\nL:1/4\n%%MIDI program 10\nK:C\nCD|\n", { instrument: 73 })).toEqual([[10, 10]]);
+    expect(programs("X:1\nL:1/4\n%%MIDI program 10\nK:C\nCD|\n", { instrument: 73, override: true })).toEqual([[73, 73]]);
+  });
+
+  it("counts in with whole bars, the pickup inside the last", () => {
+    const clicks = (abc: string, wishes: Wishes) => soundsOf(arrange(readScore(abc), wishes)).filter((s) => s.at < 0).map((s) => [Number(s.at.toFixed(3)), s.pitch]);
+    expect(clicks(tune("CDEF|"), { countIn: 1 })).toEqual([[-4, 76], [-3, 77], [-2, 77], [-1, 77]]);
+    expect(clicks(tune("C|DEFG|"), { countIn: 1 })).toEqual([[-3, 76], [-2, 77], [-1, 77]]);
+    expect(clicks(tune("c3|", "M:6/8\nL:1/8\nQ:3/8=60"), { countIn: 1 })).toHaveLength(1);
+    expect(clicks(tune("CDEF|"), { countIn: 1, style: "rock" }).some(([, pitch]) => pitch === 42)).toBe(true);
+    expect(play("CDEF|", { countIn: 2 }).begins).toBe(-8);
+  });
+
+  it("swings the count-in with the band", () => {
+    fc.assert(fc.property(fc.constantFrom(...(Object.keys(STYLES) as StyleName[]), undefined), fc.integer({ min: 1, max: 4 }), fc.constantFrom("4/4", "3/4", "6/8", "2/4"), (style, countIn, metre) => {
+      const p = arrange(readScore(tune('"C"C4|', `M:${metre}\nL:1/8\nQ:1/4=60`)), { ...(style ? { style } : {}), countIn, swing: 75 });
+      const counted = soundsOf(p).filter((s) => s.at < 0);
+      expect(counted.length).toBeGreaterThanOrEqual(countIn);
+      expect(counted.every((s) => s.at >= p.begins)).toBe(true);
+    }));
+    const hats = soundsOf(play("CDEF|", { style: "rock", countIn: 1, swing: 75 })).filter((s) => s.at < 0 && s.pitch === 42).map((s) => s.at);
+    expect(hats).toEqual([-4, -3.25, -3, -2.25, -2, -1.25, -1, -0.25]);
+  });
+
+  it("changes neither what is written nor when, whatever band, count or swing at 50 is asked for", () => {
+    fc.assert(fc.property(fc.constantFrom(...(Object.keys(STYLES) as StyleName[])), fc.integer({ min: 0, max: 3 }), (style, countIn) => {
+      const body = 'c|:"C"CDEF|"G7"G~A !trill!B2:|';
+      const tuneOnly = (w?: Wishes) => sounds(body, w).filter((s) => s.id >= 0);
+      expect(tuneOnly({ style, countIn, swing: 50 })).toEqual(tuneOnly());
+    }));
+  });
+});

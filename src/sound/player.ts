@@ -1,0 +1,311 @@
+/**
+ * @file The transport: plays a list of sounds, and always knows where it is.
+ *
+ * Nothing is rendered ahead. Sounds are handed to the audio clock a moment before
+ * they are due, so a muted voice, a new tempo or another instrument is heard at
+ * once, and playing starts as soon as the first notes have arrived. The music
+ * waits for a recording that is late rather than leave a hole.
+ *
+ * Positions are seconds of music at the written tempo.
+ */
+import type { Sound } from "../score/sounds.js";
+import type { Samples } from "./samples.js";
+import { strike, type Struck } from "./strike.js";
+
+export interface Piece {
+  sounds: Sound[];
+  begins: number;
+  seconds: number;
+}
+
+export interface Loop {
+  from: number;
+  to: number;
+}
+
+export type PlayerEvent = "playing" | "paused" | "finished" | "failed";
+
+/** How far ahead sounds are handed over. A page in the background is woken once a second. */
+const AHEAD = 0.25;
+const AHEAD_HIDDEN = 2.5;
+const TICK_MS = 60;
+/** This much music must be here before the first note. */
+const READY = 1.5;
+const SOON = 0.04;
+const HUSH = 0.03;
+
+export interface PlayerHost {
+  context(): AudioContext;
+  output(ctx: AudioContext): AudioNode;
+  samples: Samples;
+  on(event: PlayerEvent, error?: unknown): void;
+  hidden?(): boolean;
+}
+
+export class Player {
+  private piece: Piece = { sounds: [], begins: 0, seconds: 0 };
+  private rest = 0;
+  private going = false;
+  /** From `when` on the audio clock, the music is at `at`. The latest two matter around a loop's turn. */
+  private runs: { when: number; at: number }[] = [];
+  private next = 0;
+  private struck: Struck[] = [];
+  private timer: ReturnType<typeof setInterval> | undefined;
+  private pace = 1;
+  private turn: Loop | null = null;
+  private readonly muted = new Set<number>();
+  private readonly buses = new Map<number, GainNode>();
+  /** Bumped by whatever makes an earlier "play once it is loaded" out of date. */
+  private wish = 0;
+
+  constructor(private readonly host: PlayerHost) {}
+
+  get playing(): boolean { return this.going; }
+  get rate(): number { return this.pace; }
+  get loop(): Loop | null { return this.turn; }
+
+  /** Where the listener is. While a recording is late, the music stands at the note it waits for. */
+  get position(): number {
+    if (!this.going) return this.rest;
+    const now = this.host.context().currentTime;
+    const run = this.runs.findLast((r) => r.when <= now) ?? this.runs[0];
+    if (!run) return this.rest;
+    const at = Math.max(run.at, run.at + (now - run.when) * this.pace);
+    const waiting = run === this.runs.at(-1) ? this.piece.sounds[this.next]?.at ?? Infinity : Infinity;
+    return Math.min(at, Math.max(run.at, waiting), Math.max(run.at, this.end));
+  }
+
+  /** Another piece, or the same one arranged differently. Music that is playing carries on from where it was. */
+  load(piece: Piece, position = this.position): void {
+    const was = this.going;
+    this.silence();
+    this.piece = piece;
+    this.turn = null;
+    this.rest = Math.min(Math.max(position, piece.begins), piece.seconds);
+    if (was) void this.play();
+  }
+
+  /** Fetch what the piece needs, in the order it is needed, so that a later press plays at once. */
+  async preload(until = Infinity): Promise<void> {
+    const { sounds } = this.piece;
+    await Promise.all(this.recordings(sounds.filter((s) => s.at < until)));
+  }
+
+  private recordings(sounds: Sound[]): Promise<void>[] {
+    const needed = new Map(sounds.map((s) => [`${s.program} ${Math.floor(s.pitch)}`, s]));
+    return [...needed.values()].map((s) => this.host.samples.load(s.program, s.pitch));
+  }
+
+  async play(): Promise<void> {
+    const wish = ++this.wish;
+    const { sounds, begins, seconds } = this.piece;
+    if (!sounds.length) return;
+    if (this.rest >= seconds - 1e-3) this.rest = this.turn?.from ?? begins;
+    const first = this.rest;
+    try {
+      const soon = this.recordings(sounds.filter((s) => s.at + s.hold > first && s.at < first + READY));
+      // The rest is on its way too; whoever needs one of them will wait for it.
+      for (const later of this.recordings(sounds.filter((s) => s.at >= first + READY))) later.catch(() => {});
+      await Promise.all(soon);
+    } catch (error) {
+      if (wish === this.wish) this.fail(error);
+      return;
+    }
+    if (wish !== this.wish) return;
+    this.going = true;
+    this.start(this.rest);
+    this.timer = setInterval(() => this.tick(), TICK_MS);
+    this.host.on("playing");
+  }
+
+  pause(): void {
+    this.wish++;
+    if (!this.going) return;
+    this.rest = this.position;
+    this.silence();
+    this.host.on("paused");
+  }
+
+  seek(to: number): void {
+    const at = Math.min(Math.max(to, this.piece.begins), this.piece.seconds);
+    if (!this.going) return void (this.rest = at);
+    this.hush();
+    this.start(at);
+  }
+
+  setRate(rate: number): void {
+    const at = this.position;
+    this.pace = rate;
+    if (!this.going) return;
+    // What is ringing rings on; what was about to sound is asked for again.
+    this.recall();
+    this.begin(at);
+  }
+
+  setLoop(loop: Loop | null): void {
+    const at = this.position;
+    this.turn = loop;
+    if (!this.going) return;
+    this.recall();
+    this.begin(at);
+  }
+
+  mute(voice: number, off: boolean): void {
+    if (off) this.muted.add(voice);
+    else this.muted.delete(voice);
+    const bus = this.buses.get(voice);
+    bus?.gain.setTargetAtTime(off ? 0 : 1, this.host.context().currentTime, 0.015);
+  }
+
+  /** Sound one written note, once, without moving the music. */
+  async hear(id: number): Promise<void> {
+    const first = this.piece.sounds.find((s) => s.id === id);
+    if (!first) return;
+    // The first time round only, if it is repeated.
+    const again = this.piece.sounds.find((s) => s.id === id && s.at > first.at + first.hold + 2);
+    const mine = this.piece.sounds.filter((s) => s.id === id && s.voice === first.voice && (!again || s.at < again.at));
+    await Promise.all(this.recordings(mine));
+    const ctx = this.host.context();
+    const zero = ctx.currentTime + 0.005 - first.at;
+    this.hush();
+    for (const sound of mine) this.sound(ctx, this.host.output(ctx), sound, zero + sound.at);
+  }
+
+  /** Stop everything and let go of the audio graph. */
+  dispose(): void {
+    this.wish++;
+    this.silence();
+    for (const bus of this.buses.values()) bus.disconnect();
+    this.buses.clear();
+  }
+
+  // ---------------------------------------------------------------------------
+
+  private bus(ctx: AudioContext, voice: number): GainNode {
+    let bus = this.buses.get(voice);
+    if (!bus) {
+      bus = ctx.createGain();
+      bus.gain.value = this.muted.has(voice) ? 0 : 1;
+      bus.connect(this.host.output(ctx));
+      this.buses.set(voice, bus);
+    }
+    return bus;
+  }
+
+  private sound(ctx: AudioContext, out: AudioNode, sound: Sound, when: number, options?: Parameters<typeof strike>[5]): void {
+    const sample = this.host.samples.get(sound.program, sound.pitch);
+    if (!sample) return;
+    const struck = strike(ctx, out, sample, sound, when, options);
+    struck.source.onended = () => {
+      struck.gain.disconnect();
+      this.struck = this.struck.filter((s) => s !== struck);
+    };
+    this.struck.push(struck);
+  }
+
+  /** The end of what is being played: the loop's, or the piece's. */
+  private get end(): number { return this.turn ? this.turn.to : this.piece.seconds; }
+
+  /** Pick the music up at `at`, with the notes that are already sounding there. */
+  private start(at: number): void {
+    const ctx = this.host.context();
+    const when = ctx.currentTime + SOON;
+    for (const sound of this.piece.sounds) {
+      if (sound.at >= at) break;
+      if (sound.at + sound.hold > at + 0.03 && sound.program !== 128)
+        this.sound(ctx, this.bus(ctx, sound.voice), sound, when, { rate: this.pace, elapsed: at - sound.at });
+    }
+    this.begin(at, when);
+  }
+
+  private begin(at: number, when = this.host.context().currentTime + SOON): void {
+    this.runs = [{ when, at }];
+    this.next = this.firstFrom(at);
+    this.tick();
+  }
+
+  private firstFrom(at: number): number {
+    const i = this.piece.sounds.findIndex((s) => s.at >= at - 1e-6);
+    return i < 0 ? this.piece.sounds.length : i;
+  }
+
+  private tick(): void {
+    if (!this.going) return;
+    const ctx = this.host.context();
+    const horizon = ctx.currentTime + (this.host.hidden?.() ? AHEAD_HIDDEN : AHEAD);
+    const { sounds } = this.piece;
+    for (;;) {
+      const run = this.runs.at(-1)!;
+      const sound = sounds[this.next];
+      const timeOf = (at: number) => run.when + (at - run.at) / this.pace;
+      if (!sound || sound.at >= this.end - 1e-6) {
+        const over = timeOf(this.end);
+        if (over > horizon) return;
+        if (this.turn && this.turn.to - this.turn.from > 0.05) {
+          this.runs = [run, { when: Math.max(over, ctx.currentTime), at: this.turn.from }];
+          this.next = this.firstFrom(this.turn.from);
+          continue;
+        }
+        if (ctx.currentTime < over) return;
+        this.going = false;
+        clearInterval(this.timer);
+        this.rest = this.piece.seconds; // what still rings is left to ring
+        this.host.on("finished");
+        return;
+      }
+      const when = timeOf(sound.at);
+      if (when > horizon) return;
+      if (!this.host.samples.get(sound.program, sound.pitch)) {
+        // Late. Ask again (it may have failed), and hold the music here until it comes.
+        this.host.samples.load(sound.program, sound.pitch).catch((error) => {
+          if (this.going && this.piece.sounds[this.next] === sound) this.fail(error);
+        });
+        return;
+      }
+      if (when < ctx.currentTime - 0.01) {
+        this.runs = [{ when: ctx.currentTime + SOON, at: sound.at }];
+        continue;
+      }
+      this.sound(ctx, this.bus(ctx, sound.voice), sound, Math.max(when, ctx.currentTime), {
+        rate: this.pace, ...(this.turn && sound.at < this.turn.to ? { until: this.turn.to - sound.at } : {}),
+      });
+      this.next += 1;
+    }
+  }
+
+  private fail(error: unknown): void {
+    if (this.going) this.rest = this.position;
+    this.silence();
+    this.host.on("failed", error);
+  }
+
+  private silence(): void {
+    this.going = false;
+    clearInterval(this.timer);
+    this.hush();
+  }
+
+  /** Take back what has not started yet. */
+  private recall(): void {
+    const now = this.host.context().currentTime;
+    for (const { source, gain, when } of this.struck) {
+      if (when <= now) continue;
+      gain.disconnect();
+      source.stop();
+    }
+    this.struck = this.struck.filter((s) => s.when <= now);
+  }
+
+  private hush(): void {
+    this.recall();
+    if (!this.struck.length) return;
+    const now = this.host.context().currentTime;
+    for (const { source, gain } of this.struck) {
+      const level = gain.gain.value;
+      gain.gain.cancelScheduledValues(now);
+      gain.gain.setValueAtTime(level, now);
+      gain.gain.linearRampToValueAtTime(0, now + HUSH);
+      source.stop(now + HUSH);
+    }
+  }
+}
