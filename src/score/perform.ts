@@ -94,7 +94,13 @@ export function clock(score: Pick<Played, "tempo">): (at: Ratio) => number {
   }
   return (at) => {
     const x = toNumber(at);
-    const change = changes.findLast((c) => c.at <= x) ?? changes[0]!;
+    let [low, high] = [0, changes.length];
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (changes[middle]!.at <= x) low = middle + 1;
+      else high = middle;
+    }
+    const change = changes[Math.max(0, low - 1)]!;
     return change.seconds + (x - change.at) * change.pace;
   };
 }
@@ -199,13 +205,19 @@ function strokes(events: { note: ScoreNote; written: number }[], i: number) {
   });
 }
 
+/** How a voice first spells each letter: C in a tune in D is C sharp. */
+function spellingIn(notes: readonly ScoreNote[]): Map<string, number> {
+  const spelt = new Map<string, number>();
+  for (const note of notes) note.letters.forEach((letter, i) => { if (!spelt.has(letter)) spelt.set(letter, note.pitches[i]!); });
+  return spelt;
+}
+
 /** The nearest step above or below, spelled as this voice spells that letter. */
-function neighbour(note: ScoreNote, voice: readonly ScoreNote[], step: 1 | -1): number {
+function neighbour(note: ScoreNote, spelt: ReadonlyMap<string, number>, step: 1 | -1): number {
   const letter = note.letters[0];
   if (!letter) return 2 * step;
   const next = "CDEFGAB"["CDEFGAB".indexOf(letter) + step] ?? (step > 0 ? "C" : "B");
-  const used = voice.find((n) => n.letters.includes(next));
-  const pitch = used ? used.pitches[used.letters.indexOf(next)]! : { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[next]!;
+  const pitch = spelt.get(next) ?? { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[next]!;
   const distance = (((pitch - note.pitches[0]!) % 12) + 12) % 12;
   const interval = step > 0 ? distance : distance - 12;
   return Math.abs(interval) >= 1 && Math.abs(interval) <= 3 ? interval : 2 * step;
@@ -224,9 +236,9 @@ const ORNAMENTS: Record<string, (up: number, down: number) => NonNullable<Planne
   invertedturn: (up, down) => ({ kind: "before", steps: [down, 0, up] }),
 };
 
-function ornamentOf(marks: ReadonlySet<string>, note: ScoreNote, voice: readonly ScoreNote[]): PlannedNote["ornament"] {
+function ornamentOf(marks: ReadonlySet<string>, note: ScoreNote, spelt: ReadonlyMap<string, number>): PlannedNote["ornament"] {
   const mark = Object.keys(ORNAMENTS).find((m) => marks.has(m));
-  return mark ? ORNAMENTS[mark]!(neighbour(note, voice, 1), neighbour(note, voice, -1)) : null;
+  return mark ? ORNAMENTS[mark]!(neighbour(note, spelt, 1), neighbour(note, spelt, -1)) : null;
 }
 
 /** A held note in the middle of the music holds everybody: the time it takes is stretched. */
@@ -260,22 +272,33 @@ function waitAtFermatas(score: Played): Score["tempo"] {
 function sounding(score: Score): Score {
   const voices = score.voices.map((voice): ScoreVoice => {
     if (voice.band) return voice;
-    const told = (note: ScoreNote, ...commands: string[]) =>
-      score.directives.findLast((d) => (d.voice === null || d.voice === voice.id) && d.offset < note.id && commands.includes(d.command));
+    /** The latest of these commands before a note, in the order they are written. */
+    const listen = (...commands: string[]) => {
+      const mine = score.directives.filter((d) => (d.voice === null || d.voice === voice.id) && commands.includes(d.command));
+      return (note: ScoreNote) => {
+        let [low, high] = [0, mine.length];
+        while (low < high) {
+          const middle = (low + high) >> 1;
+          if (mine[middle]!.offset < note.id) low = middle + 1;
+          else high = middle;
+        }
+        return mine[low - 1];
+      };
+    };
+    const [accents, even, moved, channel] = [listen("beat"), listen("beataccents", "nobeataccents"), listen("transpose"), listen("channel")];
     if (!score.directives.length && !voice.bars.length) return voice;
     return { ...voice, notes: voice.notes.map((note) => {
       const bar = voice.bars[note.bar]!;
       const beat = beatOf(bar.signature);
       const early = bar.index === 0 && bar.meter && compare(bar.length, bar.meter) < 0 ? sub(bar.meter, bar.length) : ratio(0);
       const place = mul(add(sub(note.at, bar.at), early), ratio(beat.d, beat.n));
-      const [first, strong, weak] = (told(note, "beat")?.params ?? ["105", "95", "85"]).map(Number);
-      const even = told(note, "beataccents", "nobeataccents")?.command === "nobeataccents";
-      const shift = Number(told(note, "transpose")?.params.at(-1) ?? 0) || 0;
+      const [first, strong, weak] = (accents(note)?.params ?? ["105", "95", "85"]).map(Number);
+      const shift = Number(moved(note)?.params.at(-1) ?? 0) || 0;
       return {
         ...note,
         pitches: shift ? note.pitches.map((p) => p + shift) : note.pitches,
-        program: Number(told(note, "channel")?.params[0]) === 10 ? 128 : note.program,
-        volume: even ? strong! : place.n === 0n ? first! : place.d === 1n ? strong! : weak!,
+        program: Number(channel(note)?.params[0]) === 10 ? 128 : note.program,
+        volume: even(note)?.command === "nobeataccents" ? strong! : place.n === 0n ? first! : place.d === 1n ? strong! : weak!,
       };
     }) };
   });
@@ -298,6 +321,7 @@ export function perform(written: Score): Performance {
       return { note, start, written: seconds(add(note.at, note.dur)) - start + held };
     });
     for (const { note, start, written } of events) if (note.id >= 0 && note.pitches.length) heads.push({ id: note.id, from: start, to: start + written });
+    const spelt = spellingIn(voice.notes);
     let place: Place = "ord";
     let style: Style = "plain";
     let vibrato: PlannedNote["vibrato"] = null;
@@ -333,7 +357,7 @@ export function perform(written: Score): Performance {
         marksOf.push(marks);
         notes.push({
           id: note.id, start, written, pitches, program: note.program, volume: note.volume ?? 95,
-          grace: note.grace, ornament: ornamentOf(marks, note, voice.notes), place, plucked,
+          grace: note.grace, ornament: ornamentOf(marks, note, spelt), place, plucked,
           snap: marks.has("snap"), harmonic, tremolo, trill: marks.has("trill"), ...stroke,
           short: !harmonic && !tremolo && (stroke.hold < 0.16 || marks.has("dot") || (style === "mart" && stroke.hold < 0.33)),
           slideTo: null, slidInto, vibrato,
@@ -342,7 +366,7 @@ export function perform(written: Score): Performance {
     }
     return { name: voice.name || voice.id, ...(voice.band ? { band: voice.band } : {}), notes, loudness: loudness(events) };
   });
-  const end = Math.max(0, ...voices.flatMap((v) => v.notes.map((n) => n.start + n.written)));
+  const end = voices.reduce((last, v) => v.notes.reduce((t, n) => Math.max(t, n.start + n.written), last), 0);
   return {
     voices, heads: heads.sort((a, b) => a.from - b.from), begins: Math.min(0, seconds(score.countIn?.bars[0]?.at ?? ratio(0))), seconds: end, unplayed: [...unplayed].sort(),
     tempo: tempo.map((t) => ({ seconds: seconds(t.at), whole: toNumber(t.at), secondsPerWhole: t.secondsPerWhole })),

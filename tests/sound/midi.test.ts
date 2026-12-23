@@ -49,7 +49,7 @@ function readBack(bytes: Uint8Array) {
 describe("the MIDI file", () => {
   it("has every sound that is heard, when it is heard, with its instrument and loudness", () => {
     const wishes = fc.record({ style: fc.constantFrom("jazz", "rock", "folk", "waltz"), swing: fc.constantFrom(50, 66), countIn: fc.integer({ min: 0, max: 2 }), instrument: fc.integer({ min: 0, max: 127 }) });
-    fc.assert(fc.property(wishes, fc.array(fc.constantFrom('"C"CDEF', "G,2 [ceg]2", "(3cde f2 z", "~G2 !trill!A2", "{ga}c4", "[Q:1/4=80]c4", "C-C C-C"), { minLength: 1, maxLength: 5 }), (asked, bars) => {
+    fc.assert(fc.property(wishes, fc.array(fc.constantFrom('"C"CDEF', "G,2 [ceg]2", "(3cde f2 z", "~G2 !trill!A2", "{ga}c4", "[Q:1/4=80]c4", "C-C C-C", "C/////C/////C/////C///// c3", "[CE] C [CG]2"), { minLength: 1, maxLength: 5 }), (asked, bars) => {
       const performance = arrange(readScore(`X:1\nM:4/4\nL:1/4\nQ:1/4=100\nK:G\n|:${bars.join("|")}:|\n`), asked as Wishes);
       const key = (n: { track?: number; voice?: number; program: number; pitch: number }) => `${n.track ?? n.voice} ${n.program} ${n.pitch}`;
       const theirs = readBack(toMidi(performance, "t")).sort((a, b) => key(a).localeCompare(key(b)) || a.at - b.at);

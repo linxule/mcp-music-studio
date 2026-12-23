@@ -5,7 +5,7 @@
  * passages, each a stretch of written time, in the order they sound. The
  * player, the cursor and the Stage all follow this one list.
  */
-import { ZERO, add, compare, equal, sub, type Ratio } from "./ratio.js";
+import { ZERO, add, compare, equal, format, sub, type Ratio } from "./ratio.js";
 import type { Score, ScoreBar, ScoreNote, ScoreVoice } from "./read.js";
 
 export interface Passage {
@@ -129,18 +129,19 @@ export const signIn = (words: string): string | null => {
 
 /** Where to jump, whichever voice says so. `after` is the bar a sign ends, `before` the bar it begins. */
 function signsIn(score: Score, bars: ScoreBar[]) {
-  const signs: { sign: string; before: number; after: number }[] = [];
-  for (const voice of score.voices)
-    for (const bar of voice.bars) {
-      const i = bars.findIndex((b) => equal(b.at, bar.at));
-      if (i < 0) continue;
-      const find = (words: string[], before: number) => {
-        for (const sign of words.map(signIn)) if (sign && !signs.some((s) => s.sign === sign && s.after === i)) signs.push({ sign, before, after: i });
-      };
-      for (const note of voice.notes) if (note.bar === bar.index) find([...note.marks, ...note.text], i);
-      find(bar.marks ?? [], i + 1); // on the bar line that closes it
-    }
-  return signs.sort((a, b) => a.after - b.after || a.before - b.before);
+  const signs = new Map<string, { sign: string; before: number; after: number }>();
+  const starts = new Map(bars.map((bar, i) => [format(bar.at), i]));
+  for (const voice of score.voices) {
+    const find = (bar: ScoreBar | undefined, words: string[] | undefined, later: number) => {
+      if (!bar || !words?.length) return;
+      const after = starts.get(format(bar.at));
+      if (after === undefined) return;
+      for (const sign of words.map(signIn)) if (sign && !signs.has(`${sign} ${after}`)) signs.set(`${sign} ${after}`, { sign, before: after + later, after });
+    };
+    for (const note of voice.notes) find(voice.bars[note.bar], [...note.marks, ...note.text], 0);
+    for (const bar of voice.bars) find(bar, bar.marks, 1); // on the bar line that closes it
+  }
+  return [...signs.values()].sort((a, b) => a.after - b.after || a.before - b.before);
 }
 
 /**
@@ -186,14 +187,26 @@ function endOf(score: Score): Ratio {
 export function unroll(score: Score): Passage[] {
   const bars = leadingBars(score);
   const passages: Passage[] = [];
+  const end = endOf(score);
   for (const i of journey(score, bars).order) {
     const from = bars[i]!.at;
-    const to = bars[i + 1]?.at ?? endOf(score);
+    const to = bars[i + 1]?.at ?? end;
     const before = passages.at(-1);
     if (before && equal(before.to, from)) before.to = to;
     else passages.push({ from, to });
   }
   return passages;
+}
+
+/** The first note at or after `t`. A voice's notes are in the order they sound. */
+export function firstFrom(notes: readonly ScoreNote[], t: Ratio): number {
+  let [low, high] = [0, notes.length];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (compare(notes[middle]!.at, t) < 0) low = middle + 1;
+    else high = middle;
+  }
+  return low;
 }
 
 /** What is heard: every repeat written out, and time counted from the first sound. */
@@ -217,14 +230,18 @@ export function played(score: Score): Played {
     const within = (t: Ratio) => compare(t, from) >= 0 && (!jumps || compare(t, to) < 0);
     const moved = (t: Ratio) => add(at, sub(t, from));
     score.voices.forEach((voice, v) => {
-      for (const note of voice.notes) {
-        if (!within(note.at)) continue;
+      const { notes } = voice;
+      for (let k = firstFrom(notes, from); k < notes.length; k++) {
+        const note = notes[k]!;
+        if (!within(note.at)) break;
         const room = sub(to, note.at); // a voice that overruns its bar stops when the others jump
         voices[v]!.notes.push({ ...note, at: moved(note.at), dur: jumps && compare(note.dur, room) > 0 ? room : note.dur });
       }
     });
     const pace = score.tempo.findLast((t) => compare(t.at, from) <= 0) ?? score.tempo[0]!;
-    tempo.push({ ...pace, at }, ...score.tempo.filter((t) => compare(t.at, from) > 0 && within(t.at)).map((t) => ({ ...t, at: moved(t.at) })));
+    // Going back is a change of tempo only if it is one.
+    for (const t of [{ ...pace, at }, ...score.tempo.filter((t) => compare(t.at, from) > 0 && within(t.at)).map((t) => ({ ...t, at: moved(t.at) }))])
+      if (tempo.at(-1)?.secondsPerWhole !== t.secondsPerWhole) tempo.push(t);
     at = moved(to);
   });
   return { voices, tempo, ...(score.countIn ? { countIn: score.countIn } : {}) };

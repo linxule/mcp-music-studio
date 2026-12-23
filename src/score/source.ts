@@ -83,6 +83,13 @@ function frame(abc: string): Edit[] {
   return edits;
 }
 
+/**
+ * Directives that pick tunes or voices by a pattern, which the engine hands to `RegExp`.
+ * A pattern with repeats in it can be made to run for hours, and ABC arrives in links;
+ * one that merely names something is left alone.
+ */
+const PICKS_BY_PATTERN = /^\s*(?:%%|I:)\s*(?:select|tune|voice)\b.*[(*+?{\\[]/;
+
 export function tidy(author: string): Edit[] {
   const abc = plain(author);
   const edits = frame(abc);
@@ -91,7 +98,8 @@ export function tidy(author: string): Edit[] {
   for (const line of abc.split("\n")) {
     const indent = /^\s+(?=%%|[A-Za-z]:)/.exec(line);
     if (/^\s*K:/.test(line) && keyed++) edits.push({ at, remove: 0, insert: `I:${KEY_ENDS}\n` });
-    if (indent) edits.push({ at, remove: indent[0].length, insert: "" });
+    if (PICKS_BY_PATTERN.test(line)) edits.push({ at, remove: 0, insert: "% " });
+    else if (indent) edits.push({ at, remove: indent[0].length, insert: "" });
     // `K:perc` and an empty `K:` name no key. The engine cannot transpose from nowhere.
     const nowhere = keyed === 1 ? /^\s*K:\s*(?![A-G]|H[Pp]|none)/.exec(line) : null;
     if (nowhere) edits.push({ at: at + nowhere[0].length, remove: 0, insert: "C " });

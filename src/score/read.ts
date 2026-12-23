@@ -98,7 +98,12 @@ const letterOf = (step: number) => LETTERS[(((step - 16) % 7) + 7) % 7]!;
 const metreOf = (written: { top: string; bot?: string }[] | undefined) =>
   written?.map((m) => (m.bot ? `${m.top}/${m.bot}` : m.top)).join("") || "none";
 
-function readVoice(voice: Parsed["voices"][number], index: number, { times, directives }: Parsed, source: Source) {
+/** More than anybody writes. `Z99999999` is nine characters, and each of its bars would be made. */
+const MOST_BARS = 10_000;
+/** Nobody reads more than this about one score. */
+const MOST_PROBLEMS = 100;
+
+function readVoice(voice: Parsed["voices"][number], index: number, { times, directives }: Parsed, source: Source, tooLong: () => void) {
   const out: ScoreVoice = { id: voice.id, name: voice.nm ?? "", overlay: /\do\d*$/.test(voice.id), bars: [], notes: [] };
   const tempo: Score["tempo"] = [];
   const programs = directives.filter((d) => d.command === "program" && (d.voice === null || d.voice === voice.id))
@@ -160,6 +165,10 @@ function readVoice(voice: Parsed["voices"][number], index: number, { times, dire
       const span = { start: source.origin(s.istart), end: source.origin(s.iend) };
       // `Z4` is one symbol and four bars.
       const bars = s.type === TYPE.MREST ? Math.max(1, s.nmeas ?? 1) : 1;
+      if (out.bars.length + bars > MOST_BARS) {
+        tooLong();
+        break;
+      }
       const each = { n: dur.n, d: dur.d * BigInt(bars) };
       for (let k = 0; k < bars; k++) {
         const start = k ? add(at, ratio(each.n * BigInt(k), each.d)) : at;
@@ -200,10 +209,12 @@ function parse(abc: string, edits: Edit[], format = "", page?: string[], drawn?:
   runEngine(source.text, {
     onProblem(message, severe, at) {
       const offset = at === undefined ? undefined : source.origin(at);
-      score.problems.push({ message, severe, ...(offset === undefined ? {} : { offset, line: lineOf(abc, offset) }) });
+      if (score.problems.length < MOST_PROBLEMS) score.problems.push({ message, severe, ...(offset === undefined ? {} : { offset, line: lineOf(abc, offset) }) });
     },
     onParsed(parsed) {
-      const read = parsed.voices.map((v, i) => readVoice(v, i, parsed, source));
+      let within = true;
+      const read = parsed.voices.map((v, i) => readVoice(v, i, parsed, source, () => { within = false; }));
+      if (!within) score.problems.push({ message: `This is longer than ${MOST_BARS.toLocaleString("en")} bars, which is as much as can be read.`, severe: true });
       const tempo = read.flatMap((r) => r.tempo).sort((a, b) => compare(a.at, b.at));
       score.title = parsed.info.T?.split("\n")[0] ?? "";
       score.voices = read.map((r) => r.voice);

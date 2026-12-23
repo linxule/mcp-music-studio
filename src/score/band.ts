@@ -246,7 +246,13 @@ function instructions(score: Score) {
     const speaker = score.voices.find((v) => v.id === d.voice) ?? score.voices[0]!;
     return { ...d, at: speaker.notes.find((n) => n.id > d.offset)?.at };
   });
-  return (at: Ratio, ...commands: string[]) => timed.findLast((d) => d.at && compare(d.at, at) <= 0 && commands.includes(d.command));
+  // Asked several times a bar, about a few commands.
+  const lists = new Map<string, typeof timed>();
+  return (at: Ratio, ...commands: string[]) => {
+    const key = commands.join();
+    if (!lists.has(key)) lists.set(key, timed.filter((d) => d.at && commands.includes(d.command)));
+    return lists.get(key)!.findLast((d) => compare(d.at!, at) <= 0);
+  };
 }
 
 function grooveFor(style: Style | undefined, metre: string): Groove | undefined {
@@ -320,6 +326,8 @@ export function withBand(score: Score, name?: StyleName, count = 0): Score {
   const strike = (part: keyof typeof parts, bar: number, at: Ratio, dur: Ratio, pitches: number[], program: number, volume: number) =>
     void parts[part].push(sounded({ voice: score.voices.length + Object.keys(parts).indexOf(part), bar, at, dur, pitches, program, volume }));
 
+  const symbols = chart?.notes.filter((note) => note.chord) ?? [];
+  let nextSymbol = 0;
   let chord: Voicing | null = null;
   let drumsSince = 0;
   lead.bars.forEach((bar, i) => {
@@ -357,10 +365,11 @@ export function withBand(score: Score, name?: StyleName, count = 0): Score {
 
     // Chords change where a symbol is written; until the next one, the last still holds.
     const changes: { at: Ratio; chord: Voicing | null }[] = [{ at: bar.at, chord }];
-    for (const note of chart?.notes ?? []) {
-      if (!note.chord || compare(note.at, bar.at) < 0 || compare(note.at, end) >= 0) continue;
-      const next = voice(note.chord);
-      if (!next && !NO_CHORD.test(note.chord)) continue; // words, not a chord
+    for (; nextSymbol < symbols.length && compare(symbols[nextSymbol]!.at, end) < 0; nextSymbol++) {
+      const note = symbols[nextSymbol]!;
+      if (compare(note.at, bar.at) < 0) continue;
+      const next = voice(note.chord!);
+      if (!next && !NO_CHORD.test(note.chord!)) continue; // words, not a chord
       const last = changes.at(-1)!;
       if (next && last.chord && next.root === last.chord.root && next.notes.join() === last.chord.notes.join()) continue; // written again, not changed
       if (equal(note.at, last.at)) changes.pop();

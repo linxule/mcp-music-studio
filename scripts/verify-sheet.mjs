@@ -277,6 +277,13 @@ const seconds = (wav.length - 44) / (wav.readUInt16LE(22) * 2 * wav.readUInt32LE
 let peak = 0;
 for (let i = 44; i + 1 < wav.length; i += 2) peak = Math.max(peak, Math.abs(wav.readInt16LE(i)));
 check(wav.toString("latin1", 0, 4) === "RIFF" && seconds > 7.2 && seconds < 11 && peak > 1000, `the WAV is the piece (${seconds.toFixed(1)} s for 7.2 s of music, peak ${(peak / 32768).toFixed(2)})`);
+const partChips = f().locator("#parts .part");
+for (let i = 0; i < (await partChips.count()); i++) await partChips.nth(i).click();
+const hushed = await file("save-wav");
+let left = 0;
+for (let i = 44; i + 1 < hushed.length; i += 2) left = Math.max(left, Math.abs(hushed.readInt16LE(i)));
+check(left < 10, "…and leaves out the parts that are muted", String(left));
+for (let i = 0; i < (await partChips.count()); i++) await partChips.nth(i).click();
 const midi = await file("save-midi");
 check(midi.toString("latin1", 0, 4) === "MThd" && midi.includes("MTrk"), "the MIDI is a MIDI file");
 
@@ -317,6 +324,12 @@ await page.click("#send");
 await page.click("#cancel");
 await sleep(2500);
 check(!(await isPlaying()), "a call cancelled at once never plays");
+// Some hosts send the result late; the player waits for it before it plays by itself.
+await page.evaluate((args) => window.__harness.bridge.sendToolInput({ arguments: args }), { abcNotation: ABC.replace("Practice", "Late") });
+await until(() => f().evaluate(() => /Late Check/.test(document.getElementById("sheet-music").textContent)), 4000);
+await page.click("#cancel");
+await sleep(5000);
+check(!(await isPlaying()), "…nor does one cancelled after it is drawn and before the host has answered");
 
 // ── A score that names its own instrument, and words at the edge of the page ─
 ({ frame } = await load({ autoplay: false, abcNotation: `X:1\nM:4/4\nL:1/4\nK:C\n%%MIDI program 60\n${"CDEF|GABc|".repeat(6)}cBAG|FED"^a long remark that runs well past the end of the line"C|]` }));

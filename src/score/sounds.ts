@@ -34,6 +34,8 @@ const GRACE = 0.08;
 const TURN = 0.09;
 const TRILL = 0.075;
 const CUT = 0.05;
+/** Seconds of trilling or bowing after which anyone would stop. */
+const TIRED = 60;
 
 interface Stroke {
   at: number;
@@ -57,12 +59,16 @@ export function strokesOf(note: PlannedNote): Stroke[] {
   const left = note.written - at;
   const { kind, steps } = note.ornament ?? { kind: "plain", steps: [] as number[] };
   if (note.tremolo && left > 2 * TRILL) {
-    const times = Math.floor(left / TRILL);
-    for (let i = 0; i < times; i++) quick(left / times, 0);
+    const busy = Math.min(left, TIRED);
+    const times = Math.floor(busy / TRILL);
+    for (let i = 0; i < times; i++) quick(busy / times, 0);
+    if (busy < left) strokes.push({ at, hold: left - busy, step: 0 });
   } else if (kind === "trill" && left > 3 * TRILL) {
     // It ends on the note itself.
-    const times = Math.floor((left / TRILL - 1) / 2) * 2 + 1;
-    for (let i = 0; i < times; i++) quick(left / times, i % 2 ? steps[0]! : 0);
+    const busy = Math.min(left, TIRED);
+    const times = Math.floor((busy / TRILL - 1) / 2) * 2 + 1;
+    for (let i = 0; i < times; i++) quick(busy / times, i % 2 ? steps[0]! : 0);
+    if (busy < left) strokes.push({ at, hold: left - busy, step: 0 });
   } else if (kind === "roll" && left > 6 * CUT) {
     // The note three times, cut from above and struck from below.
     const third = left / 3;
