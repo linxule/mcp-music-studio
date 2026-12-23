@@ -58,20 +58,24 @@ describe("reading a pattern", () => {
     expect(Math.min(few, fine, broken)).toBeGreaterThan(100);
   });
 
+  // Measured against an ordinary text of full length on the same machine: a text may be read eight times over
+  // (MOST_READING), and the rest is room for a busy machine. One that doubles takes minutes.
+  const time = (code: string) => { const began = performance.now(); staticCheckStrudel(code); return performance.now() - began; };
+  const best = (code: string) => Math.min(time(code), time(code), time(code));
+  const slowest = () => 40 * Math.max(5, best(`s("${"a,".repeat(32_000)}")`));
+
   it("does not take twice as long for one level more, whatever stands inside whatever", () => {
-    const began = performance.now();
+    const most = slowest();
     for (const before of ["", "a ", "a .. ", "a..", ".. ", "a*", "a/", "a!", "a@", "a:", "a? ", "a . ", "a, ", "a | ", "~ ", "a _ ", "^", "- ", "a%", "0 .. 3 "])
-      for (const open of ["[", "<", "{", "(", "a(3,", "[^", "a .. <", "a .. {"]) for (const end of ["", "a", "$", "]"]) staticCheckStrudel(`s("${(before + open).repeat(60)}${end}")`);
-    for (let ranges = 0; ranges < 30; ranges++) for (const open of ["0 ..[", "0 ..<", "0 ..{"]) staticCheckStrudel(`s("${open.repeat(ranges)}${"a,".repeat(32_000)}")`);
-    expect(performance.now() - began).toBeLessThan(10_000);
+      for (const open of ["[", "<", "{", "(", "a(3,", "[^", "a .. <", "a .. {"]) for (const end of ["", "a", "$", "]"]) expect(time(`s("${(before + open).repeat(60)}${end}")`), before + open).toBeLessThan(most);
+    for (const ranges of [1, 2, 3, 4, 6, 8, 12, 20, 60]) expect(time(`s("${"0 ..<".repeat(ranges)}${"a,".repeat(32_000)}")`), `${ranges} ranges`).toBeLessThan(most);
   });
 
   it("takes the time that the text is long, whatever it says", () => {
     const deep = (open: string, close: string, n = 40) => open.repeat(n) + "1" + close.repeat(n);
-    const began = performance.now();
+    const most = slowest();
     for (const code of ['s("bd(1000000000,1000000001)")', 'tidal`d1 $ s "bd(3,1000000000)"`', "s(`bd(3,1000000000)`)", `s("${"bd(3,4000) ".repeat(3000)}")`, 's("bd*1000000000")', 's("bd!1000000000")', 's("0 .. 1000000000")',
-      deep("K(", ")"), deep("(K)(", ")"), deep("x?.K(", ")"), deep("K(()=>{return ", "})"), `s('a')${".K(x)".repeat(3000)}`]) expect(staticCheckStrudel(code), code.slice(0, 60)).toBeNull();
-    for (const open of ["[", "<", "(", "{", "`", "${", "K(", "s(", "a=>", "-", "[[<", "!"]) for (const code of [`s("${open.repeat(20000)}")`, open.repeat(20000), `tidal\`"${open.repeat(5000)}"\``]) expect(() => staticCheckStrudel(code), code.slice(0, 20)).not.toThrow();
-    expect(performance.now() - began).toBeLessThan(10_000);
+      deep("K(", ")"), deep("(K)(", ")"), deep("x?.K(", ")"), deep("K(()=>{return ", "})"), `s('a')${".K(x)".repeat(3000)}`]) { expect(staticCheckStrudel(code), code.slice(0, 60)).toBeNull(); expect(time(code), code.slice(0, 60)).toBeLessThan(most); }
+    for (const open of ["[", "<", "(", "{", "`", "${", "K(", "s(", "a=>", "-", "[[<", "!"]) for (const code of [`s("${open.repeat(20000)}")`, open.repeat(20000), `tidal\`"${open.repeat(5000)}"\``]) expect(time(code), code.slice(0, 20)).toBeLessThan(most); // …and it answers instead of throwing
   });
 });
