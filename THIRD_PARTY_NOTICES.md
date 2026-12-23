@@ -38,10 +38,11 @@ The local adapter, validation, playback, and visual-preset integration are in `s
 
 - [abc2svg 1.23.8](https://chiselapp.com/user/moinejf/repository/abc2svg), copyright 2014-2026 Jean-François Moine: LGPL-3.0-or-later.
   Its unmodified source and licence texts are in [vendor/abc2svg](vendor/abc2svg/README.md); the music font it embeds is under
-  the SIL Open Font License 1.1 ([text](vendor/abc2svg/OFL.txt)). Our adaptations are in `src/score/engine.ts`.
+  the SIL Open Font License 1.1 ([text](vendor/abc2svg/OFL.txt)), and so are the outlines taken from it (`src/page/glyphs.ts`). Our adaptations are in `src/score/engine.ts`.
 - [abcjs](https://github.com/paulrosen/abcjs), copyright 2009-2026 Paul Rosen and Gregory Dyke: MIT ([text](LICENSES/abcjs.txt)).
-  It is no longer part of the application. Two tables come from it: how late each instrument of the lightweight sound bank
-  speaks (`src/sound/samples.ts`), and the plain chord backing for each metre (`src/score/band.ts`).
+  It is no longer part of the application. Three tables come from it: how late each instrument of the lightweight sound bank
+  speaks (`src/sound/samples.ts`), the plain chord backing for each metre (`src/score/band.ts`), and the pace of tempo words such as
+  "Allegro" (`src/score/metre.ts`).
 - [MCP SDK and Apps](https://github.com/modelcontextprotocol/ext-apps): MIT; original notices are collected with installed dependencies.
 - [Hydra synth 1.4.0 source](https://github.com/ojack/hydra-synth/tree/c3ba80bd82f096e0ef7a9b7022e72c04162c25c4): AGPL-3.0; loaded on request for visual presets. This is the package's recorded source revision; its upstream source and license apply.
 - [Tonal](https://github.com/tonaljs/tonal): MIT; installed version recorded in the lockfile.
