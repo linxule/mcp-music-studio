@@ -2,6 +2,27 @@
 
 Notable changes per release, newest first. Every release, including those not listed here, also has notes on [GitHub Releases](https://github.com/linxule/mcp-music-studio/releases).
 
+## 0.15.0 — unreleased
+
+**Sheet music has a new engine and a new player.** ABC used to be read by abcjs to draw it, again to play it, and by our own code to transpose it, swing it, convert it and check it. Now it is read once. The page, the sound, the checks, the Stage, the converter and both downloads all follow that one reading.
+
+What you will notice:
+
+- **It answers at once.** A style, an instrument, a tempo or a mute changes the music while it plays, instead of rendering the whole tune again. Edits too: the page follows as you type and the music goes on.
+- **More of the score is played**: hairpins, trills, turns, mordents, rolls, fermatas, slides and accents. Swing is in the MIDI file.
+- **Better bands.** The eight styles have full patterns for 4/4 and, where they belong, 3/4 and 6/8. Chord names abcjs guessed wrong are read properly. A count-in works without a style.
+- **The AI hears about mistakes.** `play-sheet-music` now reports how much music it read, bars that do not add up, voices that drift apart, hairpins that never close, and marks that are printed but not played.
+- **A new page and new controls**, made for phones too: one row to play, one row to shape the sound, the rest under More. Notes are drawn as shapes, so they look the same everywhere.
+- **Tunes people really write are read**: without `X:` or `K:`, with curly quotes, indented fields, or a slur that never ends. A score that would hang the parser is stopped after a few seconds and says so.
+- `--render-mode browser` saves the same player as a file, and `html` returns a small page that loads it.
+
+What changed underneath:
+
+- abcjs is no longer a dependency. abc2svg 1.23.8 is vendored, unmodified, with its source.
+- Transposing writes one line, `%%transpose N`, into the tune instead of rewriting every note.
+- `/score?classic=1` opens the full player; the separate score page is gone. Patterns keep theirs.
+- MCP SDK 2.6, ext-apps 2.2, Vite 8.4, TypeScript 7.
+
 ## 0.14.1 — December 8, 2026
 
 - **`sing()` speech analysis is ~100× faster at 48 kHz.** On 24 words over 12 seconds at 48 kHz, `analyseWords()` dropped from `1,084 ms` (multi-harmonic) / `252 ms` (pure sine) to `~11 ms` via radix-4/2 real-pair FFT YIN (16 kHz–decimated 512-point block FFT cross-correlation in `pitchWindows` at 48/16 kHz, 1024-point at 24 kHz, or per-window FFT when hop doesn't divide window at 44.1 kHz), `O(1)` prefix-sum 10 ms RMS energy and early-exit ripple checks, top-12 seam pruning, and a seam-crossing loop pitch check (`5.1e-13 Hz` max deviation verified against `yinDirect`).

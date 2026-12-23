@@ -238,12 +238,31 @@ await f().fill("#abc-editor", "X:1\nM:4/4\nL:1/4\nK:C\nC E G ^|]");
 check(await until(() => f().evaluate(() => /Line 5/.test(document.getElementById("editor-message").textContent)), 4000), "a mistake is explained under the editor, with its line", await f().textContent("#editor-message"));
 check((await notes()) === drawn && (await isPlaying()), "…while the last good page stays, and plays on");
 const reports = async () => (await log()).filter((l) => /update-model-context/.test(l) && /edited the ABC/.test(l)).length;
+await sleep(800);
 const told = await reports();
 await f().fill("#abc-editor", 'X:1\nM:4/4\nL:1/4\nQ:1/4=100\nK:C\n"C"C E G c|"G"d B G D|"C"C4|]');
 check(await until(async () => (await notes()) === 9, 4000), "a corrected edit is on the page", String(await notes()));
 check(await f().evaluate(() => document.getElementById("editor-message").hidden), "…and the message is gone");
 check(await isPlaying(), "…and it still plays");
 check(await until(async () => (await reports()) === told + 1, 6000), "…and the chat is told once", `${told} → ${await reports()}`);
+check(await f().evaluate(async () => {
+  // The start of a corrected note, then the rest of it: the half is not called a mistake.
+  const e = document.getElementById("abc-editor"), message = document.getElementById("editor-message");
+  const type = (text) => { e.value = text; e.dispatchEvent(new Event("input", { bubbles: true })); };
+  type("X:1\nM:4/4\nL:1/4\nK:C\nC E G c|]");
+  await new Promise((r) => setTimeout(r, 900));
+  let said = false;
+  const watch = new MutationObserver(() => { said ||= !message.hidden; });
+  watch.observe(message, { attributes: true, childList: true });
+  type("X:1\nM:4/4\nL:1/4\nK:C\nC E G ^|]");
+  await new Promise((r) => setTimeout(r, 250));
+  type("X:1\nM:4/4\nL:1/4\nK:C\nC E G ^c|]");
+  await new Promise((r) => setTimeout(r, 900));
+  watch.disconnect();
+  return !said && message.hidden;
+}), "half a note, on the way to a whole one, is not called a mistake");
+await f().fill("#abc-editor", 'X:1\nM:4/4\nL:1/4\nQ:1/4=100\nK:C\n"C"C E G c|"G"d B G D|"C"C4|]');
+await until(async () => (await notes()) === 9, 4000);
 
 // ── Downloads ───────────────────────────────────────────────────────────────
 await press("more-toggle");

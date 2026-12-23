@@ -117,7 +117,7 @@ Clients that support ext-apps render the interactive UI inline automatically (`a
 | Mode | Behavior |
 |------|----------|
 | `auto` (default) | Inline UI for Claude Desktop, VS Code |
-| `browser` | Saves HTML and opens in system browser |
+| `browser` | Saves the player as an HTML file and opens it in the system browser |
 | `html` | Returns HTML as embedded resource |
 
 ```json

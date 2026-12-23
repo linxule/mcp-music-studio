@@ -1,17 +1,9 @@
-// =============================================================================
-// Browser launchers — the Node-only half of the browser fallback
-// =============================================================================
-//
-// `generateStrudelPlayerHtml` is a pure string builder, but writing the page to disk and shelling out to `open` needs node:fs,
-// node:os, node:path and node:child_process. Those four imports used to live in
-// the same modules as the generators, which meant the Cloudflare Worker could
-// not reach a generator without dragging the whole Node polyfill set into its
-// bundle (+1.1 MB raw / +213 KiB gzip of code that can never run there).
-//
-// Keeping the launchers here leaves src/strudel-browser-fallback.ts genuinely
-// runtime-agnostic, so the Worker's /play and /p/<id> routes can render the very same pages the local
-// `--render-mode browser` path opens.
-
+/**
+ * @file Saves a page to disk and opens it: the Node-only half of the browser render mode.
+ *
+ * Kept apart from the pages themselves (src/strudel-browser-fallback.ts,
+ * src/shared/standalone.ts), which the Worker uses too and must stay free of Node.
+ */
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";

@@ -69,6 +69,6 @@ Claude Desktop、Codex、Gemini CLI、VS Code、Cursor、Windsurf などの設�
 
 ## クレジットとライセンス
 
-Anthropic の [MCP ext-apps](https://github.com/modelcontextprotocol/ext-apps) にある [Sheet Music Server](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/sheet-music-server) の例（MIT）からフォークしています。ライブコーディングは [Strudel](https://codeberg.org/uzu/strudel)、記譜は [abcjs](https://github.com/paulrosen/abcjs)、シェーダー映像は [hydra-synth](https://hydra.ojack.xyz) を使っています。
+Anthropic の [MCP ext-apps](https://github.com/modelcontextprotocol/ext-apps) にある [Sheet Music Server](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/sheet-music-server) の例（MIT）からフォークしています。ライブコーディングは [Strudel](https://codeberg.org/uzu/strudel)、記譜は [abc2svg](https://chiselapp.com/user/moinejf/repository/abc2svg)、シェーダー映像は [hydra-synth](https://hydra.ojack.xyz) を使っています。
 
 ライセンスは AGPL-3.0-or-later です。元の MIT 告知は [LICENSES/MIT.txt](https://github.com/linxule/mcp-music-studio/blob/main/LICENSES/MIT.txt) にあります。対応するソースは [SOURCE.md](https://github.com/linxule/mcp-music-studio/blob/main/SOURCE.md)、依存関係と音声のライセンスは [THIRD_PARTY_NOTICES.md](https://github.com/linxule/mcp-music-studio/blob/main/THIRD_PARTY_NOTICES.md) を見てください。あなたが作った音楽に、ソフトウェアのライセンスが自動でかかることはありません。

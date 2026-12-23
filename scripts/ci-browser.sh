@@ -24,9 +24,9 @@ mkdir -p "$LOGS"
 CHECKS=("$@")
 if [ ${#CHECKS[@]} -eq 0 ]; then
   if [ "${BROWSER:-chromium}" = "webkit" ]; then
-    CHECKS=(page plain session controls remember swap studio share-player share-score sheet score-stage record)
+    CHECKS=(page standalone plain session controls remember swap studio share-player share-score sheet score-stage record)
   else
-    CHECKS=(page plain session controls sensors remember swap studio share-player share-score share-webmcp sheet score-stage record)
+    CHECKS=(page standalone plain session controls sensors remember swap studio share-player share-score share-webmcp sheet score-stage record)
   fi
 fi
 

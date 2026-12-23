@@ -69,6 +69,6 @@ Configuration pour Claude Desktop, Codex, Gemini CLI, VS Code, Cursor, Windsurf 
 
 ## Crédits et licence
 
-Issu d'un fork de l'exemple [Sheet Music Server](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/sheet-music-server) de [MCP ext-apps](https://github.com/modelcontextprotocol/ext-apps) par Anthropic (MIT). Le live coding repose sur [Strudel](https://codeberg.org/uzu/strudel), la notation sur [abcjs](https://github.com/paulrosen/abcjs) et les visuels de shaders sur [hydra-synth](https://hydra.ojack.xyz).
+Issu d'un fork de l'exemple [Sheet Music Server](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/sheet-music-server) de [MCP ext-apps](https://github.com/modelcontextprotocol/ext-apps) par Anthropic (MIT). Le live coding repose sur [Strudel](https://codeberg.org/uzu/strudel), la notation sur [abc2svg](https://chiselapp.com/user/moinejf/repository/abc2svg) et les visuels de shaders sur [hydra-synth](https://hydra.ojack.xyz).
 
 Sous licence AGPL-3.0-or-later. Les mentions MIT d'origine se trouvent dans [LICENSES/MIT.txt](https://github.com/linxule/mcp-music-studio/blob/main/LICENSES/MIT.txt). Consultez [SOURCE.md](https://github.com/linxule/mcp-music-studio/blob/main/SOURCE.md) pour le code source correspondant et [THIRD_PARTY_NOTICES.md](https://github.com/linxule/mcp-music-studio/blob/main/THIRD_PARTY_NOTICES.md) pour les licences des dépendances et des éléments audio. La musique que vous créez n'est pas automatiquement soumise à la licence du logiciel.

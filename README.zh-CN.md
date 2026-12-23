@@ -69,6 +69,6 @@ Claude Desktop、Codex、Gemini CLI、VS Code、Cursor、Windsurf 等客户端�
 
 ## 致谢与许可证
 
-本项目 fork 自 Anthropic 的 [MCP ext-apps](https://github.com/modelcontextprotocol/ext-apps) 中的 [Sheet Music Server](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/sheet-music-server) 示例（MIT）。现场编程使用 [Strudel](https://codeberg.org/uzu/strudel)，乐谱使用 [abcjs](https://github.com/paulrosen/abcjs)，着色器视觉使用 [hydra-synth](https://hydra.ojack.xyz)。
+本项目 fork 自 Anthropic 的 [MCP ext-apps](https://github.com/modelcontextprotocol/ext-apps) 中的 [Sheet Music Server](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/sheet-music-server) 示例（MIT）。现场编程使用 [Strudel](https://codeberg.org/uzu/strudel)，乐谱使用 [abc2svg](https://chiselapp.com/user/moinejf/repository/abc2svg)，着色器视觉使用 [hydra-synth](https://hydra.ojack.xyz)。
 
 以 AGPL-3.0-or-later 授权。原始 MIT 声明见 [LICENSES/MIT.txt](https://github.com/linxule/mcp-music-studio/blob/main/LICENSES/MIT.txt)。对应源代码见 [SOURCE.md](https://github.com/linxule/mcp-music-studio/blob/main/SOURCE.md)，依赖与音频授权见 [THIRD_PARTY_NOTICES.md](https://github.com/linxule/mcp-music-studio/blob/main/THIRD_PARTY_NOTICES.md)。你创作的音乐不会自动套用本软件的许可证。

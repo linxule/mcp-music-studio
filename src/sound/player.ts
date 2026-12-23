@@ -31,7 +31,8 @@ const AHEAD_HIDDEN = 2.5;
 const TICK_MS = 60;
 /** This much music must be here before the first note. */
 const READY = 1.5;
-const SOON = 0.04;
+/** Time enough to hand over the first notes; more would be heard as a slow button. */
+const SOON = 0.01;
 const HUSH = 0.03;
 
 export interface PlayerHost {

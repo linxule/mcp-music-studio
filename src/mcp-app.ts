@@ -50,7 +50,8 @@ import {
 } from "./widget-host";
 
 const STAGE_PREF_KEY = "music-studio-stage";
-const EDIT_DEBOUNCE_MS = 200;
+/** After a keystroke, the page follows; after a pause, what is wrong is said. Half a note is not a mistake. */
+const [FOLLOW_MS, SAY_MS] = [50, 500];
 const PARTIAL_DEBOUNCE_MS = 120;
 /** One press of Slower or Faster, and the range of the two. */
 const PACE_STEP = 0.05;
@@ -473,51 +474,56 @@ let editTimer: ReturnType<typeof setTimeout> | undefined;
 /** Last edit the model was told about. */
 let reported = "";
 
-/** Put the editor's text on the page. The last good page stays until the text can be read. */
-async function applyEdit(play = false): Promise<boolean> {
+/** Put the editor's text on the page. The last good page stays until the text can be read; `typing` says nothing about it yet. */
+async function applyEdit({ play = false, typing = false } = {}): Promise<boolean> {
   clearTimeout(editTimer);
   const abc = editor.value;
-  if (!abc.trim()) {
-    setEditorMessage("Nothing to show: the editor is empty.");
+  const wrong = (message: string, status: string) => {
+    if (typing) return false;
+    setEditorMessage(message);
+    setStatus(status, true);
     return false;
-  }
+  };
+  if (!abc.trim()) return wrong("Nothing to show: the editor is empty.", "The last version is still on the page");
   if (abc !== piece?.abc) {
     const mine = ++intent;
     let drawing: Drawing | null;
     try {
       drawing = await read(abc, mine);
     } catch (error) {
-      if (mine !== intent || disposed) return false;
-      setEditorMessage(errorMessage(error));
-      setStatus("The last good version is still on the page", true);
-      return false;
+      return mine === intent && !disposed && wrong(errorMessage(error), "The last good version is still on the page");
     }
     if (!drawing) return false;
     const severe = problemsIn(drawing, true);
-    if (severe.length || !drawing.score.voices.some((v) => v.notes.length)) {
-      setEditorMessage(severe.join("\n") || "There are no notes in this.");
-      setStatus("ABC has errors — the last good version is still on the page", true);
-      return false;
-    }
+    if (severe.length || !drawing.score.voices.some((v) => v.notes.length))
+      return wrong(severe.join("\n") || "There are no notes in this.", "ABC has errors — the last good version is still on the page");
     adopt(abc, drawing);
     setStatus(audible() ? "Playing..." : "Edit applied — click ▶ to play");
-    if (abc !== reported) {
-      reported = abc;
-      modelContext.send(editReport(drawing.score));
-    }
   } else if (failedStatus()) setStatus(audible() ? "Playing..." : "Click ▶ to play");
+  if (typing) {
+    if (!editorMessage.classList.contains("warn")) setEditorMessage(null); // it is mended
+    return true;
+  }
+  if (abc !== reported) {
+    reported = abc;
+    modelContext.send(editReport(piece!.drawing.score));
+  }
   setEditorMessage(problemsIn(piece!.drawing, false).join("\n") || null, false);
   if (play) start();
   return true;
 }
 editor.addEventListener("input", () => {
   clearTimeout(editTimer);
-  editTimer = setTimeout(() => void applyEdit(), EDIT_DEBOUNCE_MS);
+  editTimer = setTimeout(async () => {
+    const abc = editor.value;
+    await applyEdit({ typing: true });
+    if (editor.value === abc && !disposed) editTimer = setTimeout(() => void applyEdit(), SAY_MS - FOLLOW_MS);
+  }, FOLLOW_MS);
 });
 editor.addEventListener("keydown", (event) => {
   if (!(event.metaKey || event.ctrlKey) || event.key !== "Enter") return;
   event.preventDefault();
-  void applyEdit(true);
+  void applyEdit({ play: true });
 });
 
 /** A new width is a new page: the lines break where they fit. */

@@ -23,13 +23,29 @@ bun run test:package # check source and license contents of the npm package
 The browser audio gate starts that harness automatically and tests the built widgets
 using Chromium and the real MCP Apps bridge. It measures rendered audio samples,
 checks silence after stopping, and inspects exported WAV/MIDI bytes. It needs
-network access to the pinned Strudel runtime and ABC soundfont provider. CI and
+network access to the pinned Strudel runtime and the sound banks. CI and
 tag publishing both run it; failed runs retain traces and screenshots. The harness
 does not enforce a client's CSP or reproduce every client's sandbox and audio policy.
 
 ---
 
 [← Back to the README](https://github.com/linxule/mcp-music-studio/blob/main/README.md)
+
+## How a score becomes a page and a sound
+
+ABC is read once, by abc2svg (vendored in `vendor/abc2svg`; `src/score/engine.ts` is the only file that touches it). The reading is a `Score`: notes, bars, voices and marks, with exact times. Everything else follows from it.
+
+| Step | Where |
+|------|-------|
+| Read and draw, in a worker with a time limit | `src/score/read.ts`, `src/page/reader.ts`, `src/read-in-thread.ts` (local server) |
+| Tell the author what does not add up | `src/score/check.ts`, `src/server-logic.ts` |
+| Add the band, the swing and the count-in | `src/score/arrange.ts`, `band.ts`, `swing.ts` |
+| Repeats, ornaments, dynamics, fermatas: a list of sounds | `src/score/perform.ts`, `sounds.ts` |
+| Play it, write it as WAV or MIDI | `src/sound/` |
+| The page: the engine's drawing, rebuilt from an allow-list | `src/page/page.ts` |
+| The player in the chat | `src/mcp-app.ts`, `src/sheet/` |
+
+Each drawing comes with a receipt: every note on the page is a note in the `Score`, in the same order. `scripts/verify-page.mjs` and `scripts/verify-sheet.mjs` check the page and the player in a real browser.
 
 ## What the players load from other servers
 
@@ -42,8 +58,8 @@ The widgets are single HTML files, but the music engines and sounds come from pu
 | Strudel's sample banks and soundfonts | raw.githubusercontent.com, felixroos.github.io, tidalcycles.github.io | Drum machines and GM instruments are silent; synths still play. The widget reports missing sounds | Strudel's own defaults; CSP in `STRUDEL_CSP` (`src/shared/tool-defs.ts`) |
 | VCSL samples | cdn.jsdelivr.net (rewritten from GitHub raw, see `src/shared/sample-url-fix.ts`) | Orchestral and percussion samples are silent | `src/shared/sample-url-fix.ts` |
 | Strudel transpiler for the studio editor | cdn.jsdelivr.net | Only the local studio's editor companion; players are unaffected | `src/studio-strudel-companion.ts` |
-| abcjs for the sheet-music browser fallback page | cdn.jsdelivr.net | Only `--render-mode browser` / HTML pages; the chat widget bundles abcjs | `src/abcjs-version.ts` |
-| abcjs soundfonts | paulrosen.github.io | Sheet music draws but plays silent | `src/music-logic.ts`, `SHEET_CSP` |
+| The sheet player, for `--render-mode html` only | cdn.jsdelivr.net (our own npm package) | That page says it could not load. Everywhere else the player is one file with everything in it | `src/shared/standalone.ts` |
+| Recorded instruments for sheet music (Paul Rosen's copies) | paulrosen.github.io | Sheet music draws but plays silent | `src/music-logic.ts`, `SHEET_CSP` |
 | `samples('shabda:…')` | shabda.ndre.gr → cdn.freesound.org | That one layer is silent | `STRUDEL_CSP` |
 | Spoken lines (`say()`) | our Worker's `/tts` (Workers AI) | Voiced pieces play without their lines and report it | `worker/src/index.ts` |
 
