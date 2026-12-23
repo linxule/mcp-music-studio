@@ -321,11 +321,44 @@ await press("play");
 check(await playing(), "…and Play tries again");
 check((await heard(1000)).peak > 0.01, "…and is heard");
 
+// ── Every label can be read, pressed or not ─────────────────────────────────
+/** Controls whose words stand out too little from what is behind them (WCAG contrast under 4). */
+const unreadable = (where) => where.evaluate(() => {
+  const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const rgb = (layers) => { canvas.clearRect(0, 0, 1, 1); for (const c of layers) { canvas.fillStyle = c; canvas.fillRect(0, 0, 1, 1); } return [...canvas.getImageData(0, 0, 1, 1).data]; };
+  const light = ([r, g, b]) => [r, g, b].map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  return [...document.querySelectorAll(".chip")].filter((e) => e.checkVisibility()).filter((e) => {
+    const behind = [];
+    for (let x = e; x; x = x.parentElement) behind.unshift(getComputedStyle(x).backgroundColor);
+    const [a, b] = [light(rgb(behind)), light(rgb([...behind, getComputedStyle(e).color]))].sort((x, y) => y - x);
+    return (a + 0.05) / (b + 0.05) < 4;
+  }).map((e) => e.textContent);
+});
+for (const id of ["loop", "stage-toggle", "edit", "more-toggle"]) if ((await f().getAttribute(`#${id}`, "aria-pressed")) === "false") await press(id);
+for (const theme of ["light", "dark"]) {
+  await page.evaluate((theme) => window.__harness.bridge.setHostContext({ theme }), theme);
+  await sleep(200);
+  const bad = await unreadable(f());
+  check(bad.length === 0, `every control can be read in the ${theme} theme`, bad.join(", "));
+}
+
 // ── A phone ─────────────────────────────────────────────────────────────────
 await page.selectOption("#frame-width", { index: 3 });
 await sleep(700);
 const phone = await f().evaluate(() => ({ width: innerWidth, wide: document.documentElement.scrollWidth, page: Math.max(...[...document.querySelectorAll("#sheet-music svg")].map((s) => s.getBoundingClientRect().right)) }));
 check(phone.width < 420 && phone.wide <= phone.width && phone.page <= phone.width, "on a phone the page is drawn again to fit", JSON.stringify(phone));
+
+// ── The local studio, which dresses the player its own way ──────────────────
+const { page: studio } = await openPage(browser, { viewport: { width: 1300, height: 900 } });
+await studio.goto(new URL("studio.html", HARNESS).href);
+await studio.locator("button", { hasText: "Written score" }).click();
+const inStudio = await until(async () => { const w = studio.frames().find((x) => x.url().includes("mcp-app")); return w && (await w.locator("rect[data-note]").count()) ? w : null; });
+check(Boolean(inStudio), "the studio shows its score");
+if (inStudio) {
+  await inStudio.click("#more-toggle");
+  const bad = await unreadable(inStudio);
+  check(bad.length === 0, "…and every control in it can be read", bad.join(", "));
+}
 
 const real = errors.filter((e) => !/ResizeObserver loop/.test(e));
 check(real.length === 0, "no page errors", real.join("\n"));

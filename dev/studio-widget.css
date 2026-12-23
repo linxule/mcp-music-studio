@@ -47,9 +47,9 @@
 [data-studio] .feedback-content .editor-message { margin: 8px 0 0; font: 12px/1.6 var(--font-mono); }
 [data-studio] .editor-hint { font-size: 12px; line-height: 1.7; }
 [data-studio] .sheet-section { background: #faf8f3; padding: 28px 24px; border-radius: 0; border: 0; }
-[data-studio] .chip { min-height: 40px; border-radius: 2px; background: transparent; font: 400 12px/1 var(--font-mono); }
-[data-studio] .chip:hover { color: #8b7089; border-color: #8b7089; }
-[data-studio] .chip[aria-pressed="true"]:not(.part) { color: var(--bg); }
+[data-studio] .chip { min-height: 40px; border-radius: 2px; font: 400 12px/1 var(--font-mono); }
+[data-studio] .chip:not([aria-pressed="true"]) { background: transparent; }
+[data-studio] .chip:not([aria-pressed="true"]):hover { color: #8b7089; border-color: #8b7089; }
 [data-studio] .part { min-height: 34px; }
 [data-studio] .play { border-radius: 50% !important; }
 [data-studio] .play:hover { background: #8b7089; }
