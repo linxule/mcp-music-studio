@@ -43,9 +43,10 @@ export interface Listener {
   onParsed(parsed: Parsed): void;
   /** `severe` when notation was lost, not merely odd. */
   onProblem(message: string, severe: boolean, offset?: number): void;
+  /** Asks for the page, which comes a line of music at a time. */
   onSvg?(svg: string): void;
-  /** Called with each drawn symbol. */
-  onDrawn?(type: string, start: number, stop: number, x: number, y: number, w: number, h: number): void;
+  /** Called with each note and rest as it is drawn. An empty box named `n` and the number returned is put over it. */
+  onDrawn?(type: "note" | "rest", start: number, x: number): number;
 }
 
 /** Engine units → whole notes. */
@@ -113,7 +114,7 @@ export function runEngine(source: string, listener: Listener): void {
   const directives: Directive[] = [];
   let times = new Map<AbcSymbol, Timed>();
   let parsed = false;
-  const engine = new Abc({
+  const engine: Abc = new Abc({
     read_file: () => "",
     imagesize: "",
     errbld: (severity, text, _file, offset) => listener.onProblem(text, severity === "error" && !HARMLESS.test(text), offset),
@@ -123,7 +124,12 @@ export function runEngine(source: string, listener: Listener): void {
       listener.onParsed({ voices, times, info, directives });
     },
     ...(listener.onSvg ? { img_out: listener.onSvg } : {}),
-    ...(listener.onDrawn ? { anno_stop: listener.onDrawn } : {}),
+    ...(listener.onDrawn ? { anno_stop: (type, start, _stop, x, y, width, height, symbol) => {
+      if (type !== "note" && type !== "rest") return;
+      engine.out_svg(`<rect class="n${listener.onDrawn!(type, start, symbol?.x ?? x)}" x="`);
+      engine.out_sxsy(x, '" y="', y);
+      engine.out_svg(`" width="${width.toFixed(1)}" height="${engine.ah(height).toFixed(1)}"/>\n`);
+    } } : {}),
   });
 
   // The parser hands every `begin` block to this method however the directive was
@@ -154,5 +160,10 @@ export function runEngine(source: string, listener: Listener): void {
     shareClefs(this, this.get_voice_tb());
   };
 
-  engine.tosvg("score", source);
+  try {
+    engine.tosvg("score", source);
+  } catch (error) {
+    // The engine has bugs of its own. If it fails in layout, what was read before then stands.
+    listener.onProblem(`The ${parsed ? "page could not be finished" : "notation could not be read"}: ${(error as Error).message}`, !parsed);
+  }
 }

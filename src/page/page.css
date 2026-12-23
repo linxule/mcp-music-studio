@@ -1,0 +1,20 @@
+/* The printed music. The engine's line widths, and how a note looks when it is played or chosen. */
+.page { color: var(--ink, currentColor); }
+.page svg { display: block; width: 100%; height: auto; overflow: visible; }
+.page text { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; white-space: pre; }
+.page text.sans, .page tspan.sans { font-family: system-ui, sans-serif; }
+.page :is(.stroke, .bW, .bthW, .slW, .slthW, .sltnW, .sldW, .sW, .dW) { stroke: currentColor; fill: none; }
+.page .bW { stroke-width: 1; }
+.page .bthW { stroke-width: 3; }
+.page :is(.slW, .sldW, .sW, .dW) { stroke-width: 0.7; }
+.page .slW { opacity: 0.55; }
+.page .slthW { stroke-width: 1.5; }
+.page .sltnW { stroke-width: 0.25; }
+.page .sldW { stroke-dasharray: 5, 10; }
+
+.page [data-note] { fill: transparent; rx: 5px; cursor: pointer; }
+.page [data-note]:hover { fill: color-mix(in srgb, currentColor 7%, transparent); }
+.page .chosen { fill: var(--color-selection, #c2410c); }
+.page .chosen[data-note] { fill: color-mix(in srgb, var(--color-selection, #c2410c) 12%, transparent); }
+.page .sounding { fill: var(--color-playback, var(--color-primary, #2563eb)); }
+.page .sounding[data-note] { fill: color-mix(in srgb, var(--color-playback, var(--color-primary, #2563eb)) 18%, transparent); }

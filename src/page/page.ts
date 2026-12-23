@@ -1,0 +1,244 @@
+/**
+ * @file The engine's markup → a page we made ourselves.
+ *
+ * ABC arrives in links from strangers, and the engine pastes parts of it into its
+ * markup. So its SVG is parsed where nothing runs, and a new page is built from the
+ * few elements and attributes real music uses. Nothing else is carried over, and
+ * the result is never a string again. Music symbols become shapes, so the page needs
+ * no font, and its style is in page.css.
+ */
+import { GLYPHS } from "./glyphs.js";
+
+const SVG = "http://www.w3.org/2000/svg";
+const MUSIC_SIZE = 24;
+
+const NUMBERS = /^[-+\d.,\s]+$/;
+const PAINT = /^(#[\da-f]{3,8}|[a-z]+|rgba?\([\d.,%\s]+\))$/i;
+const ALLOWED: Record<string, RegExp> = {
+  x: NUMBERS, y: NUMBERS, dy: NUMBERS, viewBox: NUMBERS, textLength: NUMBERS, "stroke-width": NUMBERS, "stroke-dasharray": NUMBERS,
+  width: /^[\d.]+(px|%)?$/, height: /^[\d.]+(px|%)?$/, d: /^[-+\d.,\seMmLlHhVvCcSsQqTtAaZz]+$/,
+  transform: /^((translate|scale|rotate|skewX)\([-+\d.,\s]+\)\s*)+$/,
+  fill: PAINT, stroke: PAINT, color: PAINT, "text-anchor": /^(start|middle|end)$/, lengthAdjust: /^\w+$/,
+};
+/** The HTML parser keeps SVG's capitals; these are the elements music is made of. */
+const ELEMENTS = new Set(["svg", "g", "path", "text", "tspan", "rect"]);
+/** Line widths and the like, all defined in page.css. Everything else in a class is dropped. */
+const LINES = /^(stroke|box|b(th)?W|sl(th|tn)?W|sldW|sW|d[A-Z]?W)$/;
+
+interface Font {
+  size: number;
+  music: boolean;
+  sans: boolean;
+  bold: boolean;
+  italic: boolean;
+}
+
+/** `.f3{font:italic 12.0px text,serif}`, the only part of its style sheets we read. */
+function fontsIn(styles: string, fonts: Map<string, Font>): void {
+  for (const [, name, words, size, family] of styles.matchAll(/\.(f\d+)\w*\{font:([a-z ]*?)([\d.]+)px ([^}]*)\}/g))
+    fonts.set(name!, { size: Number(size), music: /^music/.test(family!), sans: /sans/.test(family!), bold: /bold/.test(words!), italic: /italic|oblique/.test(words!) });
+}
+
+/** A music symbol, its origin at (x, y). */
+function glyph(code: string, x: number, y: number, size: number): SVGElement | null {
+  const outline = GLYPHS[code.codePointAt(0)!.toString(16)]?.[1];
+  if (!outline) return null;
+  const shape = document.createElementNS(SVG, "path");
+  shape.setAttribute("d", outline);
+  shape.setAttribute("transform", `translate(${x.toFixed(1)},${y.toFixed(1)}) scale(${size / 1000})`);
+  return shape;
+}
+const advance = (code: string, size: number) => ((GLYPHS[code.codePointAt(0)!.toString(16)]?.[0] ?? 0) * size) / 1000;
+
+/** As in page.css. */
+const SERIF = '"Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif';
+const SANS = "system-ui, sans-serif";
+
+let ruler: CanvasRenderingContext2D | null | undefined;
+function widthOf(text: string, font: Font): number {
+  ruler ??= document.createElement("canvas").getContext("2d");
+  if (!ruler) return text.length * font.size * 0.5;
+  ruler.font = `${font.italic ? "italic " : ""}${font.bold ? "bold " : ""}${font.size}px ${font.sans ? SANS : SERIF}`;
+  return ruler.measureText(text).width;
+}
+
+export interface Page {
+  /** One per line of music, and one for each block of text. */
+  lines: SVGSVGElement[];
+  /** By the note's `id`: the box over it and its noteheads. */
+  notes: Map<number, SVGElement[]>;
+}
+
+export function buildPage(markup: string[]): Page {
+  const fonts = new Map<string, Font>();
+  const notes: Page["notes"] = new Map();
+  /** Shapes the engine draws once and refers to by name, a staff for instance, sometimes from another line. */
+  const named = new Map<string, Element>();
+  const plain: Font = { size: 16, music: false, sans: false, bold: false, italic: false };
+
+  const fontOf = (from: Element, inherited: Font): Font => {
+    const own = [...from.classList].map((c) => fonts.get(c)).find(Boolean) ?? inherited;
+    const size = /font-size:([\d.]+)px/.exec(from.getAttribute("style") ?? "")?.[1];
+    const bold = /font-weight:bold/.test(from.getAttribute("style") ?? "");
+    return size || bold ? { ...own, ...(size ? { size: Number(size) } : {}), ...(bold ? { bold } : {}) } : own;
+  };
+
+  const copyAttributes = (from: Element, to: SVGElement) => {
+    for (const { name, value } of from.attributes) if (ALLOWED[name]?.test(value)) to.setAttribute(name, value);
+    const lines = [...from.classList].filter((c) => LINES.test(c));
+    if (lines.length) to.setAttribute("class", lines.join(" "));
+  };
+  const dress = (text: SVGElement, font: Font) => {
+    text.setAttribute("font-size", String(font.size));
+    if (font.sans) text.setAttribute("class", "sans");
+    if (font.bold) text.setAttribute("font-weight", "bold");
+    if (font.italic) text.setAttribute("font-style", "italic");
+  };
+
+  /** Symbols at the places listed: `<text x="1,2,3" y="4,5,6">abc</text>`. */
+  const symbols = (from: Element, to: Element, font: Font) => {
+    const [xs, ys] = ["x", "y"].map((name) => (from.getAttribute(name) ?? "0").split(",").map(Number)) as [number[], number[]];
+    const codes = [...(from.textContent ?? "")].filter((c) => c !== "\n");
+    const anchor = from.getAttribute("text-anchor");
+    const width = codes.reduce((sum, c) => sum + advance(c, font.size), 0);
+    let [x, y] = [0, 0];
+    codes.forEach((code, i) => {
+      x = xs[i] ?? x;
+      y = ys[i] ?? y;
+      if (i === 0) x -= anchor === "middle" ? width / 2 : anchor === "end" ? width : 0;
+      const shape = Number.isFinite(x + y) ? glyph(code, x, y, font.size) : null;
+      if (shape) {
+        if (from.hasAttribute("transform") && ALLOWED.transform!.test(from.getAttribute("transform")!)) {
+          const turned = document.createElementNS(SVG, "g");
+          turned.setAttribute("transform", from.getAttribute("transform")!);
+          turned.append(shape);
+          to.append(turned);
+        } else to.append(shape);
+      }
+      x += advance(code, font.size);
+    });
+  };
+
+  /** Words with a symbol among them, as in "♩ = 100": measured and set piece by piece. */
+  const mixture = (from: Element, to: Element, font: Font) => {
+    const pieces: { text: string; font: Font }[] = [];
+    const gather = (node: Node, inherited: Font) => {
+      for (const child of node.childNodes) {
+        if (child.nodeType === Node.TEXT_NODE) pieces.push({ text: child.textContent!.replace(/\s+/g, " ").replace(/^ \. ?/, ". "), font: inherited });
+        else if (child instanceof Element) gather(child, fontOf(child, inherited));
+      }
+    };
+    gather(from, font);
+    const wide = pieces.map((p) => (p.font.music ? [...p.text].reduce((sum, c) => sum + advance(c, p.font.size), 0) : widthOf(p.text, p.font)));
+    const total = wide.reduce((a, b) => a + b, 0);
+    const anchor = from.getAttribute("text-anchor");
+    let x = parseFloat(from.getAttribute("x") ?? "0") - (anchor === "middle" ? total / 2 : anchor === "end" ? total : 0);
+    const y = parseFloat(from.getAttribute("y") ?? "0");
+    if (!Number.isFinite(x + y)) return;
+    pieces.forEach((piece, i) => {
+      if (piece.font.music) {
+        let at = x;
+        for (const code of piece.text) {
+          const shape = glyph(code, at, y - 1, piece.font.size);
+          if (shape) to.append(shape);
+          at += advance(code, piece.font.size);
+        }
+      } else if (piece.text.trim()) {
+        const text = document.createElementNS(SVG, "text");
+        text.setAttribute("x", x.toFixed(1));
+        text.setAttribute("y", String(y));
+        dress(text, piece.font);
+        text.textContent = piece.text;
+        to.append(text);
+      }
+      x += wide[i]!;
+    });
+  };
+
+  const copy = (from: Element, to: Element, inherited: Font) => {
+    for (const node of from.children) {
+      const tag = node.localName;
+      if (tag === "style") { fontsIn(node.textContent ?? "", fonts); continue; }
+      if (node.namespaceURI !== SVG) continue;
+      const font = fontOf(node, inherited);
+      if (tag === "defs") {
+        for (const shape of node.children) if (shape.id) named.set(shape.id, shape);
+        continue;
+      }
+      if (tag === "use") {
+        const shape = named.get((node.getAttribute("xlink:href") ?? node.getAttribute("href") ?? "").slice(1));
+        // A name inside a named shape is not followed, so nothing can refer to itself.
+        if (!shape || shape.localName === "use" || shape.querySelector("use")) continue;
+        const placed = document.createElementNS(SVG, "g");
+        const [x, y] = ["x", "y"].map((name) => Number(node.getAttribute(name) ?? 0));
+        if (Number.isFinite(x! + y!) && (x || y)) placed.setAttribute("transform", `translate(${x},${y})`);
+        const only = document.createElementNS(SVG, "g");
+        only.append(shape.cloneNode(true));
+        copy(only, placed, font);
+        to.append(placed);
+        continue;
+      }
+      if (!ELEMENTS.has(tag)) continue;
+      if (tag === "text") {
+        if (font.music && !node.children.length) { symbols(node, to, font); continue; }
+        if ([...node.querySelectorAll("tspan")].some((t) => fontOf(t, font).music)) { mixture(node, to, font); continue; }
+        const text = document.createElementNS(SVG, "text");
+        copyAttributes(node, text);
+        dress(text, font);
+        words(node, text, font);
+        to.append(text);
+        continue;
+      }
+      if (node.id) named.set(node.id, node);
+      const made = document.createElementNS(SVG, tag);
+      copyAttributes(node, made);
+      const id = tag === "rect" && /^n(\d+)$/.exec(node.getAttribute("class") ?? "")?.[1];
+      if (id) {
+        made.dataset.note = id;
+        notes.set(Number(id), [...(notes.get(Number(id)) ?? []), made]);
+      }
+      copy(node, made, font);
+      to.append(made);
+    }
+  };
+  const words = (from: Element, to: SVGElement, font: Font) => {
+    for (const node of from.childNodes) {
+      if (node.nodeType === Node.TEXT_NODE) to.append(node.textContent!);
+      else if (node instanceof Element && node.localName === "tspan") {
+        const span = document.createElementNS(SVG, "tspan");
+        copyAttributes(node, span);
+        dress(span, fontOf(node, font));
+        words(node, span, fontOf(node, font));
+        to.append(span);
+      }
+    }
+  };
+
+  const lines = markup.flatMap((text) => {
+    const page = new DOMParser().parseFromString(text, "text/html");
+    return [...page.querySelectorAll("svg")].filter((svg) => !svg.parentElement?.closest("svg")).map((from) => {
+      for (const style of from.querySelectorAll("style")) fontsIn(style.textContent ?? "", fonts);
+      const svg = document.createElementNS(SVG, "svg");
+      copyAttributes(from, svg);
+      svg.setAttribute("fill", "currentColor");
+      copy(from, svg, fontOf(from, { ...plain, music: true, size: MUSIC_SIZE }));
+      for (const box of svg.querySelectorAll<SVGElement>(":scope > rect[data-note]")) claimHeads(svg, box, notes);
+      return svg;
+    });
+  });
+  return { lines, notes };
+}
+
+/** The symbols under a note's box are its heads, dots and accidentals; they light up with it. */
+function claimHeads(svg: SVGSVGElement, box: SVGElement, notes: Page["notes"]): void {
+  const [x, y, w, h] = ["x", "y", "width", "height"].map((name) => Number(box.getAttribute(name))) as [number, number, number, number];
+  const mine = notes.get(Number(box.dataset.note));
+  const shapes = [...svg.querySelectorAll<SVGElement>(":scope > path[transform]")];
+  const under = (room: number) => shapes.filter((shape) => {
+    const [, sx, sy] = /^translate\(([-\d.]+),([-\d.]+)\)/.exec(shape.getAttribute("transform")!) ?? [];
+    return Number(sx) >= x - room && Number(sx) <= x + w && Number(sy) >= y - 1 && Number(sy) <= y + h + 1;
+  });
+  const found = under(1);
+  // A head moved aside for another voice stands just left of its box.
+  mine?.push(...(found.length ? found : under(7)));
+}

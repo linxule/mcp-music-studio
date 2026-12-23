@@ -9,6 +9,8 @@ export interface AbcSymbol {
   dur_orig?: number;
   istart: number;
   iend: number;
+  /** Where it was put on its line. */
+  x?: number;
   notes?: { pit: number; midi: number; tie_ty?: number; a_dd?: { name: string }[] }[];
   a_dd?: { name: string }[];
   a_gch?: { type: string; text: string }[];
@@ -55,5 +57,9 @@ export class Abc {
   get_curvoice(): AbcVoice | undefined;
   get_cur_sy(): { voices: ({ st: number; second?: boolean } | undefined)[] };
   get_parse(): { istart: number };
+  /** While a line is being drawn: add markup to it, a point in its units, a height in its units. */
+  out_svg(markup: string): void;
+  out_sxsy(x: number, between: string, y: number): void;
+  ah(height: number): number;
 }
 export const abc2svg: { version: string };

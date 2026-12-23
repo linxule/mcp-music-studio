@@ -187,17 +187,24 @@ function readVoice(voice: Parsed["voices"][number], index: number, { times, dire
 }
 
 export interface ReadOptions {
-  onSvg?(svg: string): void;
-  /** Called with each drawn symbol; `start` and `stop` are offsets in the ABC. */
-  onDrawn?(type: string, start: number, stop: number, x: number, y: number, w: number, h: number): void;
-  /** `%%` directives placed ahead of the tune, for the page only. */
+  /** Semitones to move the music by, on the page and in the sound. */
+  transpose?: number;
+}
+
+interface PageOptions extends ReadOptions {
+  /** `%%` lines placed ahead of the tune, for the page only. */
   format?: string;
 }
 
+/** Where a note was drawn: on which line of the page, and how far along it. */
+interface Drawn { id: number; line: number; x: number }
+
 const lineOf = (abc: string, offset: number) => abc.slice(0, offset).split("\n").length;
 
-function parse(abc: string, edits: Edit[], { format = "", onSvg, onDrawn }: ReadOptions): Score {
-  const source = applyEdits(abc, format ? [{ at: 0, remove: 0, insert: format }, ...edits] : edits);
+/** One pass of the engine. `page` and `drawn` are filled in if they are given. */
+function parse(abc: string, edits: Edit[], { format = "", transpose = 0 }: PageOptions, page?: string[], drawn?: Drawn[]): Score {
+  const ahead = `${transpose ? `%%transpose ${transpose}\n` : ""}${format}`;
+  const source = applyEdits(abc, ahead ? [{ at: 0, remove: 0, insert: ahead }, ...edits] : edits);
   const score: Score = {
     abc, title: "", voices: [], tempo: [UNWRITTEN_TEMPO], directives: [], rests: [], problems: [],
   };
@@ -214,9 +221,20 @@ function parse(abc: string, edits: Edit[], { format = "", onSvg, onDrawn }: Read
       score.tempo = tempo[0]?.at.n === 0n ? tempo : [...score.tempo, ...tempo];
       score.directives = parsed.directives.map((d) => ({ ...d, offset: source.origin(d.offset) }));
     },
-    ...(onSvg ? { onSvg } : {}),
-    ...(onDrawn ? { onDrawn: (type, a, b, ...box) => onDrawn(type, source.origin(a), source.origin(b), ...box) } : {}),
+    ...(page ? { onSvg: (svg) => void page.push(svg) } : {}),
+    ...(drawn ? { onDrawn: (type, start, x) => {
+      const id = source.origin(start);
+      if (type === "note") drawn.push({ id, line: page?.length ?? 0, x });
+      return id;
+    } } : {}),
   });
+  // The engine moves what is printed and leaves the pitch it was written at.
+  if (transpose)
+    for (const voice of score.voices)
+      for (const note of voice.notes) {
+        note.pitches = note.pitches.map((p) => p + transpose);
+        note.grace = note.grace.map((p) => p + transpose);
+      }
   return score;
 }
 
@@ -230,35 +248,59 @@ const together = (score: Score) => {
   return ends.every((end) => equal(end, ends[0]!));
 };
 
-/** Parse (and, with `onSvg`, draw) the first tune in `abc`. */
-export function readScore(abc: string, options: ReadOptions = {}): Score {
+/**
+ * The receipt: the notes on the page are the notes in the Score, each of them once,
+ * and on every line they run left to right in time.
+ */
+function receipt(score: Score, drawn: Drawn[]): string | null {
+  const times = new Map(score.voices.flatMap((v) => v.notes.filter((n) => n.pitches.length).map((n) => [n.id, n.at])));
+  const ids = new Set(drawn.map((d) => d.id));
+  const missing = [...times.keys()].filter((id) => !ids.has(id));
+  if (missing.length) return `${missing.length} of ${times.size} notes are not on the page, the first on line ${lineOf(score.abc, missing[0]!)}.`;
+  const extra = drawn.find((d) => !times.has(d.id));
+  if (extra || drawn.length > times.size) return "The page shows a note that is not played.";
+  const along = drawn.toSorted((a, b) => a.line - b.line || a.x - b.x);
+  const back = along.findIndex((d, i) => i > 0 && along[i - 1]!.line === d.line && d.x > along[i - 1]!.x + 0.5 && compare(times.get(d.id)!, times.get(along[i - 1]!.id)!) < 0);
+  return back < 0 ? null : `Notes on line ${lineOf(score.abc, along[back]!.id)} are drawn out of order.`;
+}
+
+function read(abc: string, options: PageOptions, drawing: boolean): { score: Score; page: string[] } {
   const zero = DIVIDED_BY_ZERO.exec(abc);
   if (zero)
-    return {
+    return { page: [], score: {
       abc, title: "", voices: [], tempo: [UNWRITTEN_TEMPO], directives: [], rests: [],
       problems: [{ severe: true, message: `A note cannot have a length divided by zero: ${zero[0]}`, offset: zero.index, line: lineOf(abc, zero.index) }],
-    };
-  const edits = tidy(abc);
-  // The page is held back until the reading stands: if the voices come apart, a voice
-  // may have been left out of part of the page, and the score is read again with its rests.
-  const drawing: (() => void)[] = [];
-  const held: ReadOptions = {
-    ...(options.format ? { format: options.format } : {}),
-    ...(options.onSvg ? { onSvg: (svg) => void drawing.push(() => options.onSvg!(svg)) } : {}),
-    ...(options.onDrawn ? { onDrawn: (...drawn) => void drawing.push(() => options.onDrawn!(...drawn)) } : {}),
+    } };
+  const pass = (edits: Edit[]) => {
+    const page: string[] = [];
+    const drawn: Drawn[] = [];
+    return { page, drawn, score: drawing ? parse(abc, edits, options, page, drawn) : parse(abc, edits, options) };
   };
-  let score = parse(abc, edits, held);
-  if (!together(score)) {
+  const edits = tidy(abc);
+  let result = pass(edits);
+  if (!together(result.score)) {
+    // A voice may have been left out of part of the page. Read again with its rests.
     const barsIn = (id: string, from: number, to: number) =>
-      score.voices.find((v) => v.id === id)?.bars.filter((b) => b.span.start >= from && b.span.start < to).length ?? 0;
+      result.score.voices.find((v) => v.id === id)?.bars.filter((b) => b.span.start >= from && b.span.start < to).length ?? 0;
     const left = restWhereLeftOut(abc, barsIn);
-    if (left) {
-      const before = drawing.splice(0);
-      const filled = parse(abc, [...edits, ...left.edits], held);
-      if (together(filled)) score = { ...filled, rests: left.rests };
-      else drawing.splice(0, Infinity, ...before);
-    }
+    const filled = left && pass([...edits, ...left.edits]);
+    if (filled && together(filled.score)) result = { ...filled, score: { ...filled.score, rests: left.rests } };
   }
-  for (const draw of drawing) draw();
-  return score;
+  const { score, page, drawn } = result;
+  const disagreement = drawing && score.voices.length ? receipt(score, drawn) : null;
+  if (disagreement) score.problems.push({ message: disagreement, severe: false });
+  return { score, page };
+}
+
+/** Read the first tune in `abc`. */
+export const readScore = (abc: string, options: ReadOptions = {}): Score => read(abc, options, false).score;
+
+/**
+ * Read it and draw it: SVG, a line of music to each, `width` pixels wide. Every note
+ * and rest lies under a box named after its `id`. The markup is the engine's own and
+ * must go through src/page/page.ts before it is shown.
+ */
+export function drawScore(abc: string, { width, transpose }: ReadOptions & { width: number }): { score: Score; page: string[] } {
+  const format = `%%pagewidth ${Math.max(200, Math.round(width))}px\n%%leftmargin 0\n%%rightmargin 0\n%%topmargin 0\n%%botmargin 0\n%%titlespace 0\n%%musicspace 6\n`;
+  return read(abc, { format, ...(transpose ? { transpose } : {}) }, true);
 }
