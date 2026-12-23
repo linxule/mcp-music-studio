@@ -161,14 +161,6 @@ export function strudelInit<T = { code: string; autoplay?: boolean; [k: string]:
   return JSON.parse(match[1]!);
 }
 
-export function scoreInit<T = { abc: string; style: string; [k: string]: unknown }>(
-  html: string,
-): T {
-  const match = html.match(/var INIT = (\{[\s\S]*?\});\n/);
-  if (!match) throw new Error("no INIT literal in the page");
-  return JSON.parse(match[1]!);
-}
-
 export async function connectWorkerMcp(env: Record<string, unknown> = {}) {
   const server = createMusicServer(env as never);
   const client = new Client({ name: "test", version: "1.0.0" });

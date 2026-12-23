@@ -2,31 +2,19 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { safeJsonForScript } from "../src/shared/safe-json";
-import { generatePlayerHtml } from "../src/browser-fallback";
+import { smallPage, wholePage } from "../src/shared/standalone";
 import { generateStrudelPlayerHtml } from "../src/strudel-browser-fallback";
 
-// =============================================================================
-// safeJsonForScript is shared, not copied (F10)
-// =============================================================================
-//
-// src/browser-fallback.ts carried a byte-identical private copy of the helper
-// that src/shared/safe-json.ts exports — two implementations of a security
-// escape, which is exactly how the two drift apart under a later fix.
+// safeJsonForScript is shared, not copied: two implementations of one escape drift apart.
 
 const SRC = join(import.meta.dirname, "..", "src");
 const read = (name: string) => readFileSync(join(SRC, name), "utf8");
 
-describe("both browser fallbacks import the shared helper", () => {
-  it.each(["browser-fallback.ts", "strudel-browser-fallback.ts"])(
-    "%s imports it rather than redefining it",
-    (file) => {
-      const source = read(file);
-      expect(source).toMatch(
-        /import \{ safeJsonForScript \} from "\.\/shared\/safe-json\.js"/,
-      );
-      expect(source).not.toMatch(/function safeJsonForScript/);
-    },
-  );
+describe("every page with a payload in it", () => {
+  it.each(["strudel-browser-fallback.ts", "shared/standalone.ts"])("%s uses the shared helper", (file) => {
+    expect(read(file)).toMatch(/import \{ safeJsonForScript \} from "\.\/(shared\/)?safe-json\.js"/);
+    expect(read(file)).not.toMatch(/function safeJsonForScript/);
+  });
 });
 
 describe("the escaping the pages actually rely on", () => {
@@ -59,12 +47,13 @@ describe("the escaping the pages actually rely on", () => {
     expect(JSON.parse(match![1]!).code).toBe(BREAKOUT);
   });
 
-  it("keeps a breakout payload inert in the ABC page", () => {
-    const benign = generatePlayerHtml({ abcNotation: "X:1\nT:Fine\nK:C\nCDEF|" });
-    const hostile = generatePlayerHtml({
-      abcNotation: `X:1\nT:${BREAKOUT}\nK:C\nCDEF|`,
-    });
+  it.each([["whole", (args: object) => wholePage("<html><head></head><body></body></html>", args)], ["small", smallPage]])("keeps a breakout payload inert in the %s sheet page", (_which, page) => {
+    const hostile = page({ abcNotation: `X:1\nT:${BREAKOUT}\nK:C\nCDEF|` });
+    expect(scriptTags(hostile)).toBe(scriptTags(page({ abcNotation: "X:1\nT:Fine\nK:C\nCDEF|" })));
+    expect(JSON.parse(hostile.match(/<script id="piece" type="application\/json">([\s\S]*?)<\/script>/)![1]!).abcNotation).toContain(BREAKOUT);
+  });
 
-    expect(scriptTags(hostile)).toBe(scriptTags(benign));
+  it("puts a piece into the page as it is, dollar signs and all", () => {
+    expect(wholePage("<head></head>", { title: "$& $1 $$" })).toContain('"$\\u0026 $1 $$"');
   });
 });

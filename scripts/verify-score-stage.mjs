@@ -40,11 +40,11 @@ const { widget: f } = await loadHarness(page, HARNESS, {
   frameMatch: "/widgets/mcp-app",
 });
 f.on?.("pageerror", (e) => errors.push(String(e)));
-await f.waitForSelector("#sheet-music .abcjs-note", { timeout: 30000 });
+await f.waitForSelector("#sheet-music rect[data-note]", { timeout: 30000 });
 
 // The Stage is off until asked for.
 check(await f.evaluate(() => document.querySelector(".stage")?.hidden === true), "the Stage starts hidden");
-await f.click(".stage-toggle");
+await f.click("#stage-toggle");
 await f.waitForSelector(".stage-svg g[data-obj]", { timeout: 10000 });
 const band = await f.evaluate(() => [...document.querySelectorAll(".stage-svg g[data-obj]")].map((g) => g.dataset.obj));
 check(band.length === 5, "five instruments for five voices", band.join(", "));
@@ -53,7 +53,7 @@ for (const id of ["flute", "clarinet", "violin", "cello", "acoustic_grand_piano"
 // Play: something lights within a few seconds. The tool call autoplays, so ▶
 // is pressed only if it is not already playing (a press would pause it).
 const lit = () => f.evaluate(() => [...document.querySelectorAll(".stage-svg .on[data-k]")].map((e) => `${e.closest("[data-obj]").dataset.obj}:${e.dataset.k}`));
-const playing = () => f.evaluate(() => document.querySelector(".abcjs-midi-start")?.classList.contains("abcjs-pushed") ?? false);
+const playing = () => f.evaluate(() => document.getElementById("play")?.dataset.playing === "true");
 // Autoplay waits for the samples, which takes seconds on a loaded runner; a
 // press while they load would pause it, so give autoplay the same 15 s the
 // score-click check does before pressing.
@@ -65,7 +65,7 @@ const waitPlaying = async (ms = 15000) => {
   return false;
 };
 if (!(await waitPlaying())) {
-  await f.click(".abcjs-midi-start");
+  await f.click("#play");
   await waitPlaying(5000);
 }
 check(await playing(), "the score is playing");
@@ -76,7 +76,7 @@ for (let i = 0; i < 40; i++) {
 }
 check(seen.size >= 4, "playing lights at least four instruments", [...seen].join(", "));
 if (SHOT) await f.locator(".stage").screenshot({ path: SHOT });
-if (await playing()) await f.click(".abcjs-midi-start"); // pause
+if (await playing()) await f.click("#play"); // pause
 await sleep(600);
 
 // Press a piano key: it goes down and sounds.
@@ -159,7 +159,7 @@ check(panned[0] < zin[0] && Math.abs(panned[2] - zin[2]) < 0.01, "a drag pans", 
 check(await f.evaluate(() => document.querySelector(".stage")?.classList.contains("close")), "a drag does not leave the close-up");
 // Join the cello: its voice goes quiet in the playback and shows as your part;
 // the computer keyboard plays it, held notes and chords sounding together.
-const celloOn = () => f.evaluate(() => [...document.querySelectorAll(".practice-voice-btn")].find((b) => /cello/i.test(b.textContent))?.getAttribute("aria-pressed"));
+const celloOn = () => f.evaluate(() => [...document.querySelectorAll("#parts .part")].find((b) => /cello/i.test(b.textContent))?.getAttribute("aria-pressed"));
 check((await celloOn()) === "true", "the cello voice plays before joining");
 await f.click('.stage-btn[data-act="join"]');
 await sleep(400);
@@ -202,14 +202,14 @@ await f.click('.stage-btn[data-act="join"]');
 await sleep(400);
 check((await celloOn()) === "true", "leaving gives the voice back");
 // A voice muted before joining is the listener's: leaving keeps it muted.
-await f.evaluate(() => [...document.querySelectorAll(".practice-voice-btn")].find((b) => /cello/i.test(b.textContent)).click());
+await f.evaluate(() => [...document.querySelectorAll("#parts .part")].find((b) => /cello/i.test(b.textContent)).click());
 await sleep(400);
 await f.click('.stage-btn[data-act="join"]');
 await sleep(300);
 await f.click('.stage-btn[data-act="join"]');
 await sleep(300);
 check((await celloOn()) === "false", "a voice muted before joining stays muted after leaving");
-await f.evaluate(() => [...document.querySelectorAll(".practice-voice-btn")].find((b) => /cello/i.test(b.textContent)).click());
+await f.evaluate(() => [...document.querySelectorAll("#parts .part")].find((b) => /cello/i.test(b.textContent)).click());
 await sleep(300);
 await f.click('.stage-btn[data-act="back"]');
 await sleep(500);

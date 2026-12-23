@@ -58,7 +58,7 @@ async function runPhase(steps) {
   }
 }
 
-await runPhase([["build-engine", "node", ["scripts/build-engine.mjs"]]]);
+await runPhase([["build-reader", "node", ["scripts/build-reader.mjs"]]]);
 
 await runPhase([
   ["sync-version", "bun", ["scripts/sync-version.mjs"]],

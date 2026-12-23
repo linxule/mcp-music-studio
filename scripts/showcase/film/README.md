@@ -24,7 +24,7 @@ reading Strudel's scheduler clock → Stop rings out → end card.
 `lab.mjs [scene…]` previews scenes in fullscreen stage with a contact sheet.
 
 **v4 (pure image and sound, ~44 s)** drops the phone and chat. Two stages:
-`dev/stage-score.html` renders *Rest* with abcjs itself (the widget's synth
+`dev/stage-score.html` (at tag v0.14.1, before abcjs left the project) renders *Rest* with abcjs itself (the widget's synth
 options and Room) on black, a camera cutting glyph to glyph, the ink driven by
 an AnalyserNode on the real output (`?mode=old` = 0.5.8's 200 ms release and no
 Room; `?mode=new` = 0.5.13's). `dev/stage-strudel.html` hosts the real Strudel

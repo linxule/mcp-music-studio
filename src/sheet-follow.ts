@@ -12,8 +12,7 @@
  *    playback was pulled back within a beat or two.
  *  * `scrollIntoView` scrolls every scrollable ancestor, not just the score.
  *
- * Now the unit is the SYSTEM (all staves of one line: abcjs's timing events
- * carry its `top`/`height`), the view moves only when the playing system is out
+ * Now the unit is the SYSTEM (all staves of one line), the view moves only when the playing system is out
  * of view or a new one starts below the reading band, and it moves the score
  * scroller alone. The caller also stands down for a few seconds after the user
  * scrolls by hand.

@@ -1,5 +1,5 @@
 /** @file The controls above the page. They show what they are told and report what is pressed; they decide nothing. */
-import { INSTRUMENTS, SOUNDFONTS, STYLE_PRESETS } from "../music-logic.js";
+import { INSTRUMENTS, SOUNDFONTS, STYLE_NAMES } from "../music-logic.js";
 import { el } from "../widget-host.js";
 
 const PLAY = "M8 5.5v13a1 1 0 0 0 1.52.86l10.5-6.5a1 1 0 0 0 0-1.72l-10.5-6.5A1 1 0 0 0 8 5.5z";
@@ -34,7 +34,7 @@ export function buildControls(places: { transport: HTMLElement; toolbar: HTMLEle
   const length = el("span", { id: "length", className: "clock", text: "0:00" });
   const seek = el("input", { id: "seek", className: "seek", attrs: { type: "range", min: "0", max: "1", step: "0.01", value: "0", "aria-label": "Position" } });
 
-  const style = menu("style-select", "Style", [["", "None"], ...Object.keys(STYLE_PRESETS).map((name): [string, string] => [name, name[0]!.toUpperCase() + name.slice(1)])]);
+  const style = menu("style-select", "Style", [["", "None"], ...STYLE_NAMES.map((name): [string, string] => [name, name[0]!.toUpperCase() + name.slice(1)])]);
   style.chip.title = "Drums, bass and chords from the chord symbols. With None, chord symbols still play plainly.";
   const instrument = menu("instrument-select", "Instrument", Object.keys(INSTRUMENTS).map((name) => [name, name]), false);
   const fromScore = el("option", { attrs: { value: FROM_SCORE, disabled: true, hidden: true } });

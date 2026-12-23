@@ -1,200 +1,56 @@
-import ABCJS from "abcjs";
+/** @file What the model is told about the ABC it sent, from the same reading the player will make. */
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import { PLAY_SHEET_NEUTRAL_TEXT } from "./shared/tool-defs.js";
 import { INSTRUMENTS, resolveInvocationSettings } from "./music-logic.js";
-import { findLeadingProgram, instrumentForProgram } from "./abc-program.js";
+import { checkScore } from "./score/check.js";
+import { perform } from "./score/perform.js";
+import type { Score } from "./score/read.js";
+import { PLAY_SHEET_NEUTRAL_TEXT } from "./shared/tool-defs.js";
 
-/**
- * The slice of abcjs' parse-only output this module reads.
- *
- * `lines` is optional because tests (and any future caller) inject a stub
- * parser: a stub that models only `warnings` must not be read as "this tune is
- * empty". Real abcjs always returns a `lines` array, even for empty input.
- */
-export type ParseOnlyResult = {
-  warnings?: string[];
-  lines?: ParsedLine[];
-};
+/** The local server's tip. The Worker has no such flag. */
+export const LOCAL_RENDER_MODE_HINT = " Re-run with --render-mode browser to open a playable version in your browser.";
 
-type ParsedLine = {
-  staff?: { voices?: { el_type?: string }[][] }[];
-};
+const SYNTAX_TIP = '\n\nTip: Use get-music-guide("abc-syntax") for notation reference.';
+/** A score that is wrong everywhere is described well enough by its first faults. */
+const MOST_FINDINGS = 8;
 
-export type ParseOnlyFn = (abcNotation: string) => ParseOnlyResult[];
+const line = (p: Score["problems"][number]) => (p.line === undefined ? p.message : `Line ${p.line}: ${p.message}`);
+const plural = (n: number, thing: string) => `${n} ${thing}${n === 1 ? "" : "s"}`;
+const fail = (text: string): CallToolResult => ({ isError: true, content: [{ type: "text", text }] });
 
-/** The subset of the play-sheet-music arguments this result text depends on. */
-export interface PlaySheetMusicArgs {
-  abcNotation: string;
-  instrument?: string;
-}
-
-export interface PlaySheetResultOptions {
-  /**
-   * Trailing hint appended to the success text. The local server adds its
-   * `--render-mode` tip here; the Worker, where that flag doesn't exist, passes
-   * an empty string.
-   */
-  hint?: string;
-}
-
-/** The local server's fallback tip — kept as the default for existing callers. */
-export const LOCAL_RENDER_MODE_HINT =
-  " Re-run with --render-mode browser to open a playable version in your browser.";
-
-/**
- * How the requested instrument actually resolved, as one line of agent-facing
- * text — or "" when there is nothing to report.
- *
- * The widget resolves instrument names fuzzily (`findInstrument`), and an
- * unmatched name used to fall back to a grand piano with no signal at all: the
- * agent asked for a banjo, heard a piano, and was told the piece had played.
- */
-function instrumentNote(instrument: string | undefined): string {
+/** How the instrument that was asked for came out, if not simply as asked. */
+function instrumentNote(score: Score, instrument: string | undefined): string {
   if (!instrument?.trim()) return "";
   const settings = resolveInvocationSettings({ instrument });
-  if (!settings.warning) return "";
-  return `\n\nInstrument: ${settings.instrument} (requested "${settings.requestedInstrument}"). ${settings.warning}`;
+  const fuzzy = settings.warning ? `\n\nInstrument: ${settings.instrument} (requested "${settings.requestedInstrument}"). ${settings.warning}` : "";
+  // The score's own choice for the first voice outranks the parameter.
+  const own = score.directives.find((d) => d.command === "program" && (d.voice === null || d.voice === score.voices[0]?.id));
+  const program = Number(own?.params.at(-1));
+  if (!own || INSTRUMENTS[settings.instrument] === program) return fuzzy;
+  const name = Object.keys(INSTRUMENTS).find((k) => INSTRUMENTS[k] === program);
+  return `${fuzzy}\n\nInstrument: the ABC's own "%%MIDI program ${own.params.join(" ")}" (${name ? `${name}, ` : ""}GM program ${program}) sets the first voice ` +
+    `and takes precedence over instrument "${instrument.trim()}". Remove that line or change its number to hear ${settings.instrument}.`;
 }
 
-/**
- * "The score's own %%MIDI program wins", or "" when there is no conflict.
- *
- * `instrument` reaches abcjs as the STARTING program only, so a
- * `%%MIDI program` that sets the first voice outranks it (#25). The widget shows
- * the score's instrument in its menu, but the agent would otherwise believe
- * the parameter took effect.
- */
-function scoreProgramNote(args: PlaySheetMusicArgs): string {
-  const requested = args.instrument?.trim();
-  if (!requested) return "";
-  const leading = findLeadingProgram(args.abcNotation);
-  if (!leading) return "";
-  const resolved = resolveInvocationSettings({ instrument: requested }).instrument;
-  if (INSTRUMENTS[resolved] === leading.program) return "";
-  const name = instrumentForProgram(leading.program);
-  const label = name ? `${name}, GM program ${leading.program}` : `GM program ${leading.program}`;
-  return (
-    `\n\nInstrument: the ABC's own "${leading.directive}" (${label}) sets the first voice ` +
-    `and takes precedence over instrument "${requested}". ` +
-    `Remove that line or change its number to hear ${resolved}.`
-  );
-}
+export function playSheetMusicResult(args: { abcNotation: string; instrument?: string }, score: Score, { hint = LOCAL_RENDER_MODE_HINT } = {}): CallToolResult {
+  const severe = [...new Set(score.problems.filter((p) => p.severe).map(line))];
+  if (severe.length) return fail(`ABC notation has errors:\n${severe.join("\n")}${SYNTAX_TIP}`);
+  if (!score.voices.some((v) => v.notes.length))
+    return fail(`ABC parsed, but the score has no notes or rests — nothing would play or render. Check that there is a tune body after the K: line.${SYNTAX_TIP}`);
 
-/**
- * Does this parsed tune contain anything you could actually hear?
- *
- * `null` means "the parser didn't tell us" (a stub with no `lines`), which is
- * treated as inconclusive rather than empty.
- *
- * abcjs reports both notes and rests as `el_type: "note"` (a rest is a note
- * carrying `rest`), so one such element in any voice of any staff is enough.
- * Bar lines, clefs and key signatures alone are not: `X:1\nK:C\n||||` parses
- * without a single warning and used to be reported as a score that was "ready".
- */
-function hasPlayableContent(tune: ParseOnlyResult | undefined): boolean | null {
-  if (!tune || !Array.isArray(tune.lines)) return null;
-  for (const line of tune.lines) {
-    for (const staff of line?.staff ?? []) {
-      for (const voice of staff?.voices ?? []) {
-        for (const element of voice ?? []) {
-          if (element?.el_type === "note") return true;
-        }
-      }
-    }
-  }
-  return false;
-}
-
-/**
- * "N tunes found; the first is rendered." — or "" for the ordinary single tune.
- *
- * Only the first tune of a multi-tune ABC file reaches the widget, and nothing
- * used to say so: the extra tunes vanished silently.
- */
-function multiTuneNote(tuneCount: number): string {
-  if (tuneCount <= 1) return "";
-  return `\n\n${tuneCount} tunes found in this ABC; only the first is rendered. Send the others as separate calls.`;
-}
-
-export function createPlaySheetMusicResult(
-  input: string | PlaySheetMusicArgs,
-  parseOnly: ParseOnlyFn = ABCJS.parseOnly as ParseOnlyFn,
-  options: PlaySheetResultOptions = {},
-): CallToolResult {
-  const args: PlaySheetMusicArgs =
-    typeof input === "string" ? { abcNotation: input } : input;
-  const hint = options.hint ?? LOCAL_RENDER_MODE_HINT;
-  const tunes = parseOnly(args.abcNotation) ?? [];
-  const [first] = tunes;
-  const { warnings } = first ?? {};
-
-  if (warnings && warnings.length > 0) {
-    const messages = warnings.map((warning) =>
-      String(warning).replace(/<[^>]*>/g, ""),
-    );
-    const hasErrors = messages.some(
-      (message) =>
-        message.includes("Expected") ||
-        message.includes("Unknown") ||
-        message.includes("Error"),
-    );
-
-    if (hasErrors) {
-      return {
-        isError: true,
-        content: [
-          {
-            type: "text",
-            text: `ABC notation has errors:\n${messages.join("\n")}\n\nTip: Use get-music-guide("abc-syntax") for notation reference.`,
-          },
-        ],
-      };
-    }
-
-    return {
-      content: [
-        {
-          type: "text",
-          // Not "will still play": whether anything plays depends on the host,
-          // and on a terminal client nothing does.
-          text:
-            `Parsed with warnings (the score still renders in MCP-app hosts):\n${messages.join("\n")}` +
-            multiTuneNote(tunes.length) +
-            instrumentNote(args.instrument) +
-            scoreProgramNote(args),
-        },
-      ],
-    };
-  }
-
-  // A clean parse is not the same as a score. Reject material with no notes or
-  // rests rather than confirming an empty stave as ready.
-  if (hasPlayableContent(first) === false) {
-    return {
-      isError: true,
-      content: [
-        {
-          type: "text",
-          text:
-            "ABC parsed, but the score has no notes or rests — nothing would play or render. " +
-            "Check that there is a tune body after the K: line.\n\n" +
-            'Tip: Use get-music-guide("abc-syntax") for notation reference.',
-        },
-      ],
-    };
-  }
-
-  // Compose from the shared constant (single source of truth) + the caller's hint.
-  return {
-    content: [
-      {
-        type: "text",
-        text:
-          `${PLAY_SHEET_NEUTRAL_TEXT}${hint}` +
-          multiTuneNote(tunes.length) +
-          instrumentNote(args.instrument) +
-          scoreProgramNote(args),
-      },
-    ],
-  };
+  const performance = perform(score);
+  const seconds = Math.round(performance.seconds);
+  const voices = score.voices.filter((v) => !v.overlay);
+  const size = `${voices.length > 1 ? `${voices.length} voices, ` : ""}${plural(Math.max(...voices.map((v) => v.bars.length)), "bar")}, ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  const silent = performance.unplayed.filter((mark) => mark.startsWith("!"));
+  const findings = [
+    ...checkScore(score).map((f) => f.message), ...score.problems.filter((p) => !p.severe).map(line),
+    ...(silent.length ? [`printed but not played: ${silent.join(" ")}`] : []),
+  ];
+  const tunes = args.abcNotation.match(/^\s*X:/gm)?.length ?? 1;
+  return { content: [{ type: "text", text: [
+    `${PLAY_SHEET_NEUTRAL_TEXT}${hint}\n\nRead as ${size}.`,
+    findings.length ? `\n\nCheck these, which you cannot hear but a listener will:\n${findings.slice(0, MOST_FINDINGS).map((f) => `- ${f}`).join("\n")}${findings.length > MOST_FINDINGS ? `\n- and ${findings.length - MOST_FINDINGS} more` : ""}` : "",
+    tunes > 1 ? `\n\n${tunes} tunes found in this ABC; only the first is rendered. Send the others as separate calls.` : "",
+    instrumentNote(score, args.instrument),
+  ].join("") }] };
 }

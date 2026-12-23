@@ -1,7 +1,6 @@
 // What the Stage shows, as data (src/stage/stage-model.ts) and the figures'
 // note → part maps (src/stage/figures.ts): who plays, on which figure, what
 // lights at a moment, where a finger goes.
-import ABCJS from "abcjs";
 import { describe, expect, it } from "vitest";
 import {
   assignStops,
@@ -23,14 +22,16 @@ import {
   MIN_LIT_SECONDS,
   figureFor,
   momentAt,
-  noteMapFromSequence,
   playersFrom,
-  programOf,
   shortName,
-  type MapNote,
 } from "../src/stage/stage-model";
 import { buildStage } from "../src/stage/room";
+import { arrange } from "../src/score/arrange";
+import { readScore } from "../src/score/read";
+import { soundsOf, type Sound } from "../src/score/sounds";
 import { renderScene } from "../src/stage/iso";
+
+const sound = (pitch: number, program: number, at = 0, hold = 1, voice = 0): Sound => ({ id: 1, voice, program, pitch, at, hold, release: 0.5, gain: 1, fades: 1 });
 
 describe("who plays on which figure", () => {
   it("draws each GM family on its figure, and anything else on a keyboard", () => {
@@ -51,13 +52,6 @@ describe("who plays on which figure", () => {
     expect(figureFor(DRUMS)).toBe("drums");
   });
 
-  it("reads abcjs's instrument names back to GM programs", () => {
-    expect(programOf("acoustic_grand_piano")).toBe(0);
-    expect(programOf("flute")).toBe(73);
-    expect(programOf("percussion")).toBe(DRUMS);
-    expect(programOf(42)).toBe(42);
-  });
-
   it("puts one word on a name tag", () => {
     expect(shortName("Acoustic Grand Piano")).toBe("Piano");
     expect(shortName("Electric Bass (finger)")).toBe("Bass");
@@ -67,50 +61,27 @@ describe("who plays on which figure", () => {
   });
 });
 
-describe("players from abcjs's audio", () => {
-  it("flattens a sequence like create-note-map.js: program events, per-note instruments, the gap", () => {
-    const tracks = noteMapFromSequence([
-      [
-        { cmd: "program", instrument: 40 },
-        { cmd: "note", pitch: 67, start: 0, duration: 0.25, volume: 90, gap: 0.03 },
-        { cmd: "note", pitch: 69, start: 0.25, duration: 0.25, volume: 90, instrument: 73 },
-        { cmd: "text" },
-      ],
-    ]);
-    expect(tracks[0]).toEqual([
-      { pitch: 67, instrument: 40, start: 0, end: 0.22, volume: 90 },
-      { pitch: 69, instrument: 73, start: 0.25, end: 0.5, volume: 90 },
-    ]);
-  });
-
-  it("groups by instrument in order of first appearance, in seconds, with ranges", () => {
-    const n = (pitch: number, instrument: number | string, start: number, end: number, volume = 90): MapNote => ({ pitch, instrument, start, end, volume });
-    const players = playersFrom([[n(72, "flute", 0.5, 0.75), n(74, "flute", 0, 0.25)], [n(36, "percussion", 0, 0.125)]], 2);
+describe("the players of a piece", () => {
+  it("are one to an instrument, in order of first appearance, with their ranges", () => {
+    const players = playersFrom([sound(36, 128, 0, 0.1, 1), sound(74, 73, 0), sound(72, 73, 1)]);
     expect(players.map((p) => [p.id, p.figure, p.low, p.high])).toEqual([["flute", "flute", 72, 74], ["percussion", "drums", 36, 36]]);
-    expect(players[0].notes.map((x) => x.start)).toEqual([0, 1]); // sorted, seconds
+    expect(players[0]!.notes.map((n) => n.start)).toEqual([0, 1]);
   });
 
-  it("remembers which tracks each player's notes come from (Join mutes those voices)", () => {
-    const n = (pitch: number, instrument: number | string): MapNote => ({ pitch, instrument, start: 0, end: 0.25, volume: 90 });
-    const players = playersFrom([[n(72, "flute")], [n(48, "cello")], [n(76, "flute")]], 2);
+  it("remember which parts their notes come from (Join mutes those)", () => {
+    const players = playersFrom([sound(72, 73), sound(48, 42, 0, 1, 1), sound(76, 73, 0, 1, 2)]);
     expect(players.map((p) => [p.id, p.tracks])).toEqual([["flute", [0, 2]], ["cello", [1]]]);
   });
 
-  it("reads a real tune: the voices and a style's chords, bass and drums", () => {
-    const [tune] = ABCJS.parseOnly("X:1\nM:4/4\nL:1/4\nK:C\n%%MIDI program 73\n%%MIDI gchord fzcz\n%%MIDI chordprog 24\n%%MIDI bassprog 33\n%%MIDI drumon\n%%MIDI drum dddd 36 42 38 42 90 70 100 70\n\"C\"c d e f|\"G\"g a b c'|]");
-    const flat = tune.setUpAudio({}) as unknown as { tracks: Record<string, unknown>[][] };
-    const players = playersFrom(noteMapFromSequence(flat.tracks), 2);
-    expect(players.map((p) => p.figure).sort()).toEqual(["drums", "ebass", "flute", "guitar"]);
+  it("are the tune's voices and its band", () => {
+    const score = readScore('X:1\nM:4/4\nL:1/4\nK:C\n%%MIDI program 73\n"C"c d e f|"G"g a b c\'|]\n');
+    const players = playersFrom(soundsOf(arrange(score, { style: "bossa" })));
+    expect(players.map((p) => p.figure)).toEqual(["flute", "bowed", "guitar", "drums"]);
   });
 });
 
 describe("a moment", () => {
-  const player = playersFrom([[
-    { pitch: 60, instrument: 0, start: 0, end: 1, volume: 90 },
-    { pitch: 64, instrument: 0, start: 0.5, end: 0.55, volume: 90 },
-    { pitch: 67, instrument: 0, start: 1, end: 2, volume: 0 },
-    { pitch: 72, instrument: 0, start: 1.6, end: 2, volume: 90 },
-  ]], 1)[0];
+  const player = playersFrom([sound(60, 0, 0, 1), sound(64, 0, 0.5, 0.05), sound(67, 0, 1, 1, 1), sound(72, 0, 1.6, 0.4)], (voice) => voice === 1)[0]!;
 
   it("lights what sounds, keeps a staccato note lit long enough to see", () => {
     expect(momentAt(player, 0.2).on).toEqual([60]);
@@ -223,8 +194,7 @@ describe("figures map notes to parts", () => {
 
 describe("the room", () => {
   it("lays a band out with no two figures overlapping on the floor", () => {
-    const n = (pitch: number, instrument: number): MapNote => ({ pitch, instrument, start: 0, end: 1, volume: 90 });
-    const players = playersFrom([[n(72, 73)], [n(60, 71)], [n(76, 40)], [n(48, 42)], [n(60, 0)], [n(36, 128)]], 1);
+    const players = playersFrom([sound(72, 73, 0, 1, 0), sound(60, 71, 0, 1, 1), sound(76, 40, 0, 1, 2), sound(48, 42, 0, 1, 3), sound(60, 0, 0, 1, 4), sound(36, 128, 0, 1, 5)]);
     const { placed } = buildStage(players, "Test");
     for (const a of placed) for (const b of placed) {
       if (a === b) continue;
@@ -236,8 +206,7 @@ describe("the room", () => {
   });
 
   it("draws the shipped band (perspective on) with every pressable part and no NaN", () => {
-    const n = (pitch: number, instrument: number): MapNote => ({ pitch, instrument, start: 0, end: 1, volume: 90 });
-    const players = playersFrom([[n(72, 73)], [n(60, 71)], [n(76, 40)], [n(48, 42)], [n(60, 0), n(84, 0)], [n(36, 128)]], 1);
+    const players = playersFrom([sound(72, 73, 0, 1, 0), sound(60, 71, 0, 1, 1), sound(76, 40, 0, 1, 2), sound(48, 42, 0, 1, 3), sound(60, 0, 0, 1, 4), sound(84, 0, 0, 1, 4), sound(36, 128, 0, 1, 5)]);
     const { scene, placed } = buildStage(players, "Test");
     expect(scene.eye).toBeGreaterThan(0);
     const { svg } = renderScene(scene, 0);

@@ -5,18 +5,17 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import {
-  createPlaySheetMusicResult,
-  type ParseOnlyFn,
-} from "./src/server-logic.js";
-import { generatePlayerHtml } from "./src/browser-fallback.js";
+import { injectTempoHeader } from "./src/music-logic.js";
+import { readInThread } from "./src/read-in-thread.js";
+import { playSheetMusicResult } from "./src/server-logic.js";
+import { smallPage, wholePage } from "./src/shared/standalone.js";
 import { type StrudelGuideTopic } from "./src/strudel-guide.js";
 import { ABC_GUIDE_TOPICS, ABC_GUIDES } from "./src/abc-guide.js";
 import { generateStrudelPlayerHtml } from "./src/strudel-browser-fallback.js";
 // The disk-writing/browser-launching half now lives in its own module so the
 // two generators above stay node-free (the Worker imports them for /play, /score).
 import {
-  openPlayerInBrowser,
+  openPageInBrowser,
   openStrudelInBrowser,
 } from "./src/open-in-browser.js";
 import { VERSION } from "./src/version.js";
@@ -60,13 +59,12 @@ const DIST_DIR = import.meta.filename.endsWith(".ts")
 // Exported handlers (also used by the test suite)
 // =============================================================================
 
-export async function handlePlaySheetMusic(
-  args: { abcNotation: string; instrument?: string },
-  parseOnly?: ParseOnlyFn,
-): Promise<CallToolResult> {
-  // `instrument` rides along so the result text can say which GM program the
-  // requested name actually resolved to (or that it didn't).
-  return createPlaySheetMusicResult(args, parseOnly);
+export async function handlePlaySheetMusic(args: { abcNotation: string; instrument?: string; tempo?: number }): Promise<CallToolResult> {
+  try {
+    return playSheetMusicResult(args, await readInThread(injectTempoHeader(args.abcNotation, args)));
+  } catch (error) {
+    return { isError: true, content: [{ type: "text", text: (error as Error).message }] };
+  }
 }
 
 export async function handleGetMusicGuide({
@@ -108,7 +106,7 @@ export async function handleAnalyzeHarmony(
 export async function handleConvertAbcToStrudel(
   args: z.infer<typeof convertAbcInputSchema>,
 ): Promise<CallToolResult> {
-  return buildConvertAbcResult(args);
+  return buildConvertAbcResult(args, readInThread);
 }
 
 export async function handleGetStrudelGuide(
@@ -149,6 +147,7 @@ export function createServer(options?: ServerOptions): McpServer {
   registerSharedCapabilities(server, {
     createShare: uploadShare,
     context7ApiKey: process.env.CONTEXT7_API_KEY,
+    readAbc: readInThread,
     readSheetHtml: () => fs.readFile(path.join(DIST_DIR, "mcp-app.html"), "utf-8"),
     readStrudelHtml: () => fs.readFile(path.join(DIST_DIR, "strudel-app.html"), "utf-8"),
   });
@@ -234,20 +233,9 @@ export function createServer(options?: ServerOptions): McpServer {
       );
     }
 
-    const playerOpts = {
-      abcNotation: args.abcNotation,
-      title: args.title,
-      style: args.style,
-      instrument: args.instrument,
-      tempo: args.tempo,
-      swing: args.swing,
-      drumIntro: args.drumIntro,
-      transpose: args.transpose,
-    };
-
     if (defaultRenderMode === "html") {
       try {
-        const html = generatePlayerHtml(playerOpts);
+        const html = smallPage(args);
         const text =
           result.content[0]?.type === "text" ? result.content[0].text : "";
         result.content = [
@@ -269,7 +257,8 @@ export function createServer(options?: ServerOptions): McpServer {
       }
     } else if (defaultRenderMode === "browser") {
       try {
-        const filepath = await openPlayerInBrowser(playerOpts, outputDir);
+        const widget = await fs.readFile(path.join(DIST_DIR, "mcp-app.html"), "utf-8");
+        const filepath = await openPageInBrowser(wholePage(widget, args), outputDir);
         const fileUrl = `file://${filepath}`;
         const text =
           result.content[0]?.type === "text" ? result.content[0].text : "";

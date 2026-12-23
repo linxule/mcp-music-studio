@@ -296,14 +296,12 @@ loads `/widgets/old/*.html` (the recorder routes those to a published version),
   spec-following host shouldn't delegate it — the dev harness (`index.html`)
   does, which is worth remembering when a harness repro and a host disagree.
 
-## Stages for the film (`stage-score.html`, `stage-strudel.html`)
+## Stage for the film (`stage-strudel.html`)
 
-The final release film drops the phone for two bare stages, both 1080×1920:
+The release film drops the phone for two bare stages, both 1080×1920:
 
-- `stage-score.html?mode=old|new` — "Rest" drawn by abcjs itself on black,
-  with the widget's synth options and Room; the camera cuts to each glyph as it
-  plays and its ink follows an AnalyserNode on the real output. `old` is 0.5.8's
-  sound (200 ms release, no Room), `new` the current one.
+- The score's half was drawn and played by abcjs, which the project no longer has.
+  It is at tag v0.14.1: `git show v0.14.1:dev/stage-score.ts`.
 - `stage-strudel.html` — the shipped Strudel widget, fullscreen from the start;
   `__screen.clean()` hides its toolbar, `__screen.solo(id)` shows one visual
   layer. The widget itself is untouched.

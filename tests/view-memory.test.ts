@@ -192,42 +192,23 @@ describe("withViewId", () => {
   });
 });
 
-describe("widget wiring", () => {
-  const read = (file: string) =>
-    readFileSync(fileURLToPath(new URL(`../src/${file}`, import.meta.url)), "utf8");
+// The sheet player's side of this is checked in a browser: scripts/verify-sheet.mjs.
+describe("the Strudel widget's wiring", () => {
+  const src = readFileSync(fileURLToPath(new URL("../src/strudel-app.ts", import.meta.url)), "utf8");
 
-  for (const file of ["mcp-app.ts", "strudel-app.ts"]) {
-    it(`${file} feeds results to the channel and claims every tool input`, () => {
-      const src = read(file);
-      expect(src).toMatch(/app\.ontoolresult = \(result\) => \{\s*viewIds\.put\(viewIdOf\(result\)\);/);
-      const input = src.slice(src.indexOf("app.ontoolinput = "));
-      expect(input.slice(0, 900)).toMatch(
-        /const permit = claimAutoplay\(\s*autoplayMemory,\s*toolCallKey\(app\.getHostContext\(\)\?\.toolInfo\?\.id, args\),\s*viewIds\.take\(\),\s*\);/,
-      );
-    });
-  }
-
-  for (const file of ["mcp-app.ts", "strudel-app.ts"]) {
-    it(`${file}: a cancel abandons waiting inputs, and a Play press during the wait wins`, () => {
-      const src = read(file);
-      const cancel = src.slice(src.indexOf("app.ontoolcancelled = "));
-      expect(cancel.slice(0, 200)).toContain("viewIds.abandon();");
-      expect(src).toContain("if (playPresses !== pressesAtRender) return;");
-    });
-  }
-
-  it("the sheet widget's tool-call render waits on the permit before play()", () => {
-    const src = read("mcp-app.ts");
-    expect(src).toContain("applyScoreInput(args, { autoplay: args.autoplay !== false, permit })");
-    expect(src).toContain("renderAbc(abc, preparedInput.synthOptions, transport)");
-    const render = src.slice(src.indexOf("async function renderAbc("));
-    const permit = render.indexOf("await transport.permit");
-    expect(permit).toBeGreaterThan(0);
-    expect(render.indexOf("synthControl.play()")).toBeGreaterThan(permit);
+  it("feeds results to the channel and claims every tool input", () => {
+    expect(src).toMatch(/app\.ontoolresult = \(result\) => \{\s*viewIds\.put\(viewIdOf\(result\)\);/);
+    expect(src.slice(src.indexOf("app.ontoolinput = ")).slice(0, 900)).toMatch(
+      /const permit = claimAutoplay\(\s*autoplayMemory,\s*toolCallKey\(app\.getHostContext\(\)\?\.toolInfo\?\.id, args\),\s*viewIds\.take\(\),\s*\);/,
+    );
   });
 
-  it("the Strudel widget evaluates only when permitted", () => {
-    const src = read("strudel-app.ts");
+  it("a cancel abandons waiting inputs, and a Play press during the wait wins", () => {
+    expect(src.slice(src.indexOf("app.ontoolcancelled = ")).slice(0, 200)).toContain("viewIds.abandon();");
+    expect(src).toContain("if (playPresses !== pressesAtRender) return;");
+  });
+
+  it("evaluates only when permitted", () => {
     expect(src).toMatch(
       /const mayAutoplay = autoplay !== false && \(permit \? await permit : true\);\s*if \(superseded\(\)\) return;[\s\S]{0,200}?if \(mayAutoplay\) \{/,
     );

@@ -115,6 +115,7 @@ body {
 .clock { flex: none; min-width: 2.4em; font-size: 0.8125rem; font-variant-numeric: tabular-nums; color: var(--color-text-muted); }
 #length { text-align: right; }
 .fullscreen { flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--color-text-muted); font-size: 1.125rem; line-height: 1; cursor: pointer; }
+.fullscreen[hidden] { display: none; }
 .fullscreen:hover { color: var(--color-text); }
 .seek { flex: 1; min-width: 0; height: 28px; margin: 0; appearance: none; background: none; cursor: pointer; }
 .seek::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--color-primary) var(--done, 0%), var(--color-border) 0); }
@@ -203,7 +204,7 @@ body {
   color: var(--color-danger);
 }
 
-/* Non-fatal abcjs warnings — the score still rendered, so don't shout. */
+/* The page is up all the same, so don't shout. */
 .editor-message.warn {
   color: var(--color-text-muted);
 }

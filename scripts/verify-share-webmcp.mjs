@@ -179,8 +179,8 @@ if (scoreHints) check(Object.values(scoreHints).every((a) => a?.untrustedContent
 const scoreState = await run("get-studio-state");
 check(scoreState?.mode === "score" && String(scoreState?.args?.abcNotation ?? "").includes("WebMCP score") && scoreState?.playback === "stopped", "get-studio-state reads the shared score, stopped", `score state: ${JSON.stringify(scoreState).slice(0, 200)}`);
 const sheet = page.frames().find((f) => f.url().includes("/widget/sheet"));
-await sheet.waitForSelector(".abcjs-midi-start", { timeout: 30000 });
-await sheet.click(".abcjs-midi-start");
+await sheet.waitForSelector("#play", { timeout: 30000 });
+await sheet.click("#play");
 let scoreOpened = [];
 for (let i = 0; i < 60; i++) {
   scoreOpened = (await tools()).map((t) => t.name);

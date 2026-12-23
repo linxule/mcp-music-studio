@@ -2,10 +2,10 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
-import { buildEngine } from "./scripts/build-engine.mjs";
+import { buildReader } from "./scripts/build-reader.mjs";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
-buildEngine();
+await buildReader();
 
 // The Worker imports the built widgets as text (`wrangler.config.ts` -> rules: Text).
 // Vite has its own opinions about .html, so teach the test runner the same rule.
@@ -36,13 +36,10 @@ const htmlAsText = {
 
 const ISOLATED_TESTS = [
   "tests/audio-unlock.test.ts",
-  "tests/note-audition.test.ts",
   "tests/recording.test.ts",
-  "tests/soundfont-cache.test.ts",
   "tests/strudel-app-modules.test.ts",
   "tests/strudel-validate-isolation.test.ts",
   "tests/studio-review.test.ts",
-  "tests/synth-transport.test.ts",
   "tests/view-memory.test.ts",
 ];
 

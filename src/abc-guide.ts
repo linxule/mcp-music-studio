@@ -79,7 +79,7 @@ Pattern characters: d=drum hit, z=rest
 Notes: MIDI percussion numbers (see below)
 Velocities: 0-127 (volume for each hit)
 Supply one note and one velocity per d hit, in separate lists. A z rest takes
-NO note or velocity placeholder; extra values silently disable drums in abcjs.
+NO note or velocity placeholder. If the counts do not match, no drums play.
 
 Also set: %%MIDI drumon (enable) and optionally %%MIDI drumoff (disable)
 
@@ -125,11 +125,10 @@ Also set: %%MIDI drumon (enable) and optionally %%MIDI drumoff (disable)
 
 ## Tips
 - Use %%MIDI drumoff to stop drums at a specific point
-- %%MIDI drumbars 1 means the pattern repeats every bar
-- There is NO %%MIDI drumintro directive — abcjs does not parse one. To get
-  count-in bars before the melody, use the tool's drumIntro parameter instead
-  (abcjs takes it as a synth option, not as notation).
-- Pattern can be any length — ABCJS automatically scales it to fit the bar
+- A pattern of any length is stretched to fill one bar, or %%MIDI drumbars N bars
+- For bars of count-in before the melody, use the tool's drumIntro parameter:
+  the style's drums play them, or a click if there is no style
+- A drum pattern in the tune replaces the style's drums
 - Longer patterns allow more rhythmic detail (e.g., 8 chars for 4/4 = eighth-note resolution)`,
 
   "abc-syntax": `# ABC Notation Quick Reference
@@ -180,8 +179,10 @@ C-C    tie (same pitch)
 
 ## Dynamics and Articulations
 !p! !pp! !f! !ff! !mf! !mp! !sfz!    dynamics
-!trill! !fermata! !accent! !tenuto!   ornaments
-.C = staccato
+!<(! !<)!  !>(! !>)!                  hairpins, opening and closing
+.C = staccato   !accent!  !tenuto!  !marcato!  !fermata!
+!trill! !mordent! !uppermordent! !turn! !roll! (~C)   ornaments
+All of these are played, not only printed.
 
 ## Lyrics
 w: Twin-kle twin-kle lit-tle star
@@ -197,14 +198,14 @@ C,2 G,2 | C,2 G,2 |
 ## Repeats and Navigation
 |: ... :|       simple repeat
 |1 ... :|2 ...  first/second endings
-!D.C.!          da capo (repeat from start)
-!D.S.!          dal segno (repeat from segno)
-!coda!          coda mark
-!fine!          end mark
 
-D.C., D.S., coda and fine are printed symbols only in abcjs playback; they
-do not jump or stop the audio. Write out the intended sequence explicitly,
-or use supported bar repeats and numbered endings for playback.`,
+!D.C.!, !D.S.!, !segno!, !coda! and !fine! are printed but not played: they do
+not jump or stop the music. Write the passage out again, or use repeats and
+endings.
+
+## Transposing
+%%transpose 2 in the header, before K:, moves the whole tune up 2 semitones:
+notes, key signature, chord symbols and sound together.`,
 
   arrangements: `# Arrangement Patterns
 
@@ -223,7 +224,7 @@ C,2 G,2 | A,2 G,2 |
 
 ## Melody + Chord Symbols (auto-accompaniment)
 When you include "chord" symbols like "C", "Am", "G7" above notes,
-ABCJS can auto-generate bass and chord accompaniment.
+the player adds bass and chords under them.
 
 Use these MIDI directives to control accompaniment:
 %%MIDI gchord fzcz     % chord pattern (f=bass, z=rest, c=chord)
@@ -268,9 +269,8 @@ V:3
 %%MIDI channel 3
 
 ## Panning (stereo positioning)
-abcjs pans through synth options, not ABC notation, and play-sheet-music does
-NOT set any panning — every voice comes out centred. Separate voices by
-register, instrument, and volume rather than by stereo position.`,
+There is none: every voice comes out centred. Separate voices by register,
+instrument and volume.`,
 
   genres: `# Genre Templates
 
@@ -374,70 +374,29 @@ K:F
 
   styles: `# Style Presets
 
-Set the style parameter to automatically add drums, bass, and chord accompaniment.
-Your ABC notation needs guitar chord symbols ("C", "Am7", etc.) above the melody for
-accompaniment to work. The style's MIDI directives are inserted immediately
-AFTER the K: line, so ordering works like this: a %%MIDI directive you write
-BEFORE K: is overridden by the style, and only the ones you write AFTER K:
-override the style defaults. Put your overrides after K:.
+Set the style parameter to add drums, bass and chords. The bass and chords
+follow the chord symbols ("C", "Am7") above the melody; a tune without any gets
+the drums alone. A chord lasts until the next symbol; "N.C." silences the band's
+chords.
 
-## Available Styles
+Each style has a pattern for the metres listed. In another metre the bass and
+chords play a plain pattern, without drums.
 
-### rock
-- Drums: kick-snare-hihat 4/4 pattern
-- Bass: Electric Bass (33), volume 85
-- Chords: Electric Guitar Clean (27), volume 70
-- Chord pattern: bass-chord-bass-chord
-- Best for: driving rhythms, power chords, energetic pieces
+| Style     | Metres             | Drums                               | Bass             | Chords               |
+|-----------|--------------------|-------------------------------------|------------------|----------------------|
+| rock      | 2/4 4/4 3/4 6/8 12/8 | kick, backbeat snare, eighth hats   | electric (33)    | clean guitar (27)    |
+| jazz      | 2/4 4/4 3/4        | ride, pedal hat, feathered kick     | walking upright (32) | piano (0)        |
+| bossa     | 2/4 4/4            | kick, cross-stick clave, light hats | upright (32)     | nylon guitar (24)    |
+| waltz     | 3/4                | soft kick on 1, hats on 2 and 3     | upright (32)     | piano (0), oom-pah-pah |
+| march     | 2/4 4/4 3/4 6/8 12/8 | bass drum and snare                 | tuba (58)        | brass section (61)   |
+| reggae    | 2/4 4/4            | one drop on beat 3, offbeat hats    | electric (33)    | offbeat guitar (27)  |
+| folk      | 2/4 4/4 3/4 6/8 12/8 | soft kick, shaker                   | upright (32)     | steel guitar (25), strummed |
+| classical | 2/4 4/4 3/4 6/8 12/8 | none                                | cello (42)       | strings (48), held   |
 
-### jazz
-- Drums: ride cymbal swing pattern
-- Bass: Acoustic Bass (32), volume 80
-- Chords: Piano (0), volume 65
-- Chord pattern: bass-rest-chord-rest
-- Best for: standards, improvisation feel, sophisticated harmony
+Jazz sounds best with swing: 60 to 66.
 
-### bossa
-- Drums: bossa nova rhythm with rim clicks
-- Bass: Acoustic Bass (32), volume 85
-- Chords: Nylon Guitar (24), volume 65
-- Chord pattern: bass-rest-chord-bass-rest-chord
-- Best for: relaxed Latin feel, smooth melodies
-
-### waltz
-- Drums: gentle bass drum on beat 1
-- Bass: Acoustic Bass (32), volume 80
-- Chords: Piano (0), volume 70
-- Chord pattern: bass-chord-chord (oom-pah-pah)
-- Best for: 3/4 time, elegant dances, lullabies
-
-### march
-- Drums: snare march pattern
-- Bass: Acoustic Bass (32), volume 85
-- Chords: Trumpet (56), volume 75
-- Chord pattern: bass-chord-bass-chord
-- Best for: 4/4 marches, ceremonial, military feel
-
-### reggae
-- Drums: offbeat emphasis
-- Bass: Electric Bass (33), volume 90
-- Chords: Electric Guitar Clean (27), volume 65
-- Chord pattern: rest-chord-rest-chord (offbeat skank)
-- Best for: laid-back grooves, syncopated rhythms
-
-### folk
-- Drums: light pattern (optional feel)
-- Bass: Acoustic Bass (32), volume 75
-- Chords: Steel Guitar (25), volume 70
-- Chord pattern: bass-rest-chord-rest
-- Best for: traditional tunes, sing-alongs, storytelling
-
-### classical
-- Drums: none
-- Bass: Cello (42), volume 75
-- Chords: String Ensemble (48), volume 65
-- Chord pattern: bass-rest-chord-rest
-- Best for: formal pieces, orchestral feel, minuets`,
+Your own %%MIDI lines win over the style, wherever you write them: gchord,
+drum, bassprog, chordprog, bassvol, chordvol, drumoff, gchordoff.`,
 
   "midi-directives": `# MIDI Directives Reference
 
@@ -456,6 +415,10 @@ Place these in your ABC notation to control playback. Each directive starts with
 %%MIDI gchordon                 Enable chord accompaniment
 %%MIDI gchordoff                Disable chord accompaniment
 
+The pattern is stretched to fill the bar. b plays bass and chord together; G H I
+J K pick single notes of the chord from the lowest up (g h i j k: an octave
+higher); a number lengthens (f2c).
+
 Common gchord patterns:
   fzcz       = bass-rest-chord-rest (4/4 standard)
   fzczfzcz   = bass-rest-chord-rest x2 (4/4 busy)
@@ -470,20 +433,18 @@ Common gchord patterns:
 %%MIDI drumoff                  Disable drums
 %%MIDI drum <pattern> <notes...> <velocities...>
 %%MIDI drumbars <n>             Pattern length in bars (default 1)
-(There is no %%MIDI drumintro. Count-in bars are the drumIntro tool
- parameter — abcjs reads it from the synth options, never from the tune.)
+(Count-in bars are the drumIntro tool parameter, not a directive.)
 
 ## Transpose
-%%MIDI transpose <n>            Transpose MIDI output by n semitones
+%%MIDI transpose <n>            Move the sound by n semitones, not the page
+                                (for both, %%transpose <n> before K:)
 
 ## Dynamics
 %%MIDI beat <a> <b> <c> <n>     First-beat, strong-beat, weak-beat volumes (0-127)
-All four integers are required. abcjs uses a/b/c for volumes but currently
-ignores n (the abc2midi strong-beat interval); use 1 for that required field.
+All four integers are required; n is not used, write 1.
 %%MIDI beat 100 90 80 1
-%%MIDI beataccents              Enable beat accents (default)
-%%MIDI nobeataccents            Use even emphasis
-abcjs parses %%MIDI beatmod but does not apply it during playback.
+%%MIDI beataccents              Accent the beats (default)
+%%MIDI nobeataccents            Even emphasis
 
 ## Example: Full Setup
 %%MIDI program 73

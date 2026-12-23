@@ -11,10 +11,11 @@ import {
 import { IREAL_VOICING_SUFFIXES } from "../src/shared/harmony";
 import { ABC_GUIDES } from "../src/abc-guide";
 import { handleConvertAbcToStrudel } from "../server";
+import { readScore } from "../src/score/read";
 import { readAbcFixture as fixture } from "./helpers/abc-harness";
 
 function convert(abc: string, args: { voice?: number; sound?: string } = {}) {
-  return convertAbcToStrudel({ abcNotation: abc, ...args });
+  return convertAbcToStrudel({ abcNotation: abc, ...args }, readScore(abc));
 }
 
 function ok(abc: string, args: { voice?: number; sound?: string } = {}) {

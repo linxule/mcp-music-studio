@@ -6,7 +6,8 @@ import worker, { WIDGET_BUILD, createMusicServer } from "../worker/src/index";
 import { createServer } from "../server";
 import { VERSION } from "../src/version";
 import { encodeShareParam } from "../src/shared/share-url";
-import { createPlaySheetMusicResult, type ParseOnlyFn } from "../src/server-logic";
+import { readScore } from "../src/score/read";
+import { playSheetMusicResult } from "../src/server-logic";
 import {
   LOGO_URL,
   NO_INLINE_PLAYER_TAIL,
@@ -24,7 +25,6 @@ import {
   WORKER_ORIGIN as ORIGIN,
   callWorker as get,
   fakeKv,
-  scoreInit,
   strudelInit,
 } from "./helpers/worker-harness";
 
@@ -296,7 +296,7 @@ describe("GET /score", () => {
     expect(init.score).toEqual({ abcNotation: ABC, style: "jazz", tempo: 132, transpose: -2 });
     expect(init.title).toBe("Shared tune");
     expect(init.code).toBeUndefined();
-    expect(init.classic).toMatch(/^\/score\?.*classic=1/);
+    expect(init.classic).toBeUndefined();
     expect(html).not.toContain("__SHARE_INIT__");
     // Never autoplay: the host sends the widget autoplay: false (tests/share-player.test.ts).
     expect((init as Record<string, unknown>).autoplay).toBeUndefined();
@@ -319,36 +319,12 @@ describe("GET /score", () => {
     const csp = res.headers.get("content-security-policy")!;
     expect(csp).toContain("frame-ancestors 'self'");
     expect(csp).toContain("default-src 'none'");
-    // Soundfonts — the one origin SHEET_CSP declares. abcjs is bundled, so no CDN.
+    // Soundfonts: the one origin SHEET_CSP declares.
     expect(csp).toMatch(/connect-src[^;]*https:\/\/paulrosen\.github\.io/);
     expect(csp).not.toContain("jsdelivr");
     expect(csp).not.toMatch(/script-src[^;]*data:/);
     expect(res.headers.get("x-robots-tag")).toContain("noindex");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
-  });
-
-  it("keeps the standalone page behind ?classic=1, with the notation round-tripped", async () => {
-    const q = new URLSearchParams({ a: encodeShareParam(ABC), style: "jazz", classic: "1" });
-    const res = await get(`/score?${q}`);
-    expect(res.status).toBe(200);
-
-    const html = await res.text();
-    const init = scoreInit(html);
-    // The generator weaves in Q:/style directives, so the ABC is a superset of
-    // what was sent — every original line must still be there.
-    for (const line of ABC.split("\n")) expect(init.abc).toContain(line);
-    expect(init.style).toBe("jazz");
-  });
-
-  it("carries a CSP allowing abcjs's CDN and the soundfont host (classic page)", async () => {
-    const q = new URLSearchParams({ a: encodeShareParam(ABC), classic: "1" });
-    const csp = (await get(`/score?${q}`)).headers.get(
-      "content-security-policy",
-    )!;
-    expect(csp).toContain("https://cdn.jsdelivr.net");
-    expect(csp).toContain("https://paulrosen.github.io");
-    // No worklets on the sheet page, so no data: scripts either.
-    expect(csp).not.toMatch(/script-src[^;]*data:/);
   });
 
   it("400s on a malformed payload and 413s on an oversized one", async () => {
@@ -369,17 +345,13 @@ describe("GET /p/<id>", () => {
     expect(strudelInit(await res.text()).code).toBe(PAYLOAD.args.code);
   });
 
-  it("renders a stored score in the full player, and the standalone page with ?classic=1", async () => {
+  it("renders a stored score in the full player, also from an old ?classic=1 link", async () => {
     const abc = "X:1\nT:Stored\nM:3/4\nK:G\nG A B|";
     const kv = fakeKv({ [`share:${"d".repeat(32)}`]: JSON.stringify({ kind: "score", args: { abcNotation: abc, style: "waltz" } }) });
     const env = { DOCS_CACHE: kv.binding };
-    const full = strudelInit(await (await get(`/p/${"d".repeat(32)}`, undefined, env)).text()) as unknown as {
-      kind?: string; widget?: string; classic?: string; score?: Record<string, unknown>;
-    };
-    expect(full).toMatchObject({ kind: "score", widget: "/widget/sheet", score: { abcNotation: abc, style: "waltz" } });
-    expect(full.classic).toBe(`/p/${"d".repeat(32)}?classic=1`);
-    const classic = scoreInit(await (await get(full.classic!, undefined, env)).text());
-    for (const line of abc.split("\n")) expect(classic.abc).toContain(line);
+    for (const query of ["", "?classic=1"])
+      expect(strudelInit(await (await get(`/p/${"d".repeat(32)}${query}`, undefined, env)).text()))
+        .toMatchObject({ kind: "score", widget: "/widget/sheet", score: { abcNotation: abc, style: "waltz" } });
   });
 
   it("404s a share that expired or never existed", async () => {
@@ -751,13 +723,13 @@ describe("/privacy, serverInfo icons, KV cache keys & attachPlayLink", () => {
     expect(attachPlayLink(failed, URL_LINK)).toBe(failed);
     expect(linkBlocks(attachPlayLink(failed, URL_LINK, { keepOnError: true }))).toHaveLength(1);
 
-    const warnedParse: ParseOnlyFn = () => [{ warnings: ["Measure overflow"] }];
-    const warned = createPlaySheetMusicResult({ abcNotation: "x" }, warnedParse);
+    const sheet = (abcNotation: string) => playSheetMusicResult({ abcNotation }, readScore(abcNotation));
+    const warned = sheet("X:1\nM:4/4\nL:1/4\nK:C\nCDEF|CDE|c4|\n");
     const linkedWarned = attachPlayLink(warned, URL_LINK);
     expect(textBlocks(linkedWarned).map((b) => b.text).join("\n")).toContain(`${PLAY_LINK_PREFIX}${URL_LINK}`);
     expect(linkBlocks(linkedWarned)).toHaveLength(1);
 
-    const clean = createPlaySheetMusicResult({ abcNotation: "X:1\nT:Clean\nM:4/4\nK:C\nCDEF|\n" });
+    const clean = sheet("X:1\nT:Clean\nM:4/4\nK:C\nCDEF|\n");
     expect(textBlocks(attachPlayLink(clean, URL_LINK))[0]!.text).toContain(NO_INLINE_PLAYER_TAIL_WITH_LINK);
   });
 });

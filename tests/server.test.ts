@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { createServer, handlePlaySheetMusic } from "../server";
-import type { ParseOnlyFn } from "../src/server-logic";
+import { readInThread } from "../src/read-in-thread";
 import { SERVER_INSTRUCTIONS } from "../src/shared/tool-defs";
 
 /** Every tool the server must advertise, on both transports. */
@@ -80,49 +80,26 @@ describe("tool registration", () => {
 });
 
 describe("play-sheet-music handler", () => {
-  it("keeps warnings non-fatal", async () => {
-    const parseOnly: ParseOnlyFn = () => [
-      { warnings: ["<span>Measure overflow warning</span>"] },
-    ];
-
-    const result = await handlePlaySheetMusic(
-      { abcNotation: "X:1\nK:C\nC |" },
-      parseOnly,
-    );
-
-    expect(result.isError).toBeUndefined();
-    expect(result.content[0]?.type).toBe("text");
-    // Wording is conditional on purpose: on a terminal client nothing plays,
-    // so "will still play" was a claim the server can't make.
-    expect(result.content[0]?.text).toContain(
-      "Parsed with warnings (the score still renders in MCP-app hosts):",
-    );
-    expect(result.content[0]?.text).toContain("Measure overflow warning");
-  });
-
-  it("treats fatal parse errors as errors", async () => {
-    const parseOnly: ParseOnlyFn = () => [
-      { warnings: ["Error: Expected note after bar line"] },
-    ];
-
-    const result = await handlePlaySheetMusic(
-      { abcNotation: "X:1\nK:C\n|" },
-      parseOnly,
-    );
-
+  // What it says about the score is in tests/play-sheet-result.test.ts.
+  it("refuses notation it cannot read", async () => {
+    const result = await handlePlaySheetMusic({ abcNotation: "X:1\nL:1/4\nK:C\nCDEF|G^" });
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toContain("ABC notation has errors:");
-    expect(result.content[0]?.text).toContain(
-      "Expected note after bar line",
-    );
+  });
+
+  it("gives up on notation that would never be read, and answers the next request", async () => {
+    await expect(readInThread("X:1\nK:C\n" + "C".repeat(60_000), 1)).rejects.toThrow(/could not be read within/);
+    expect((await readInThread("X:1\nL:1/4\nK:C\nCDEF|\n")).voices[0]!.notes).toHaveLength(4);
+  });
+
+  it("answers many at once, each with its own score", async () => {
+    const scores = await Promise.all([1, 2, 3, 4, 5].map((n) => readInThread(`X:1\nL:1/4\nK:C\n${"C".repeat(n)}|\n`)));
+    expect(scores.map((s) => s.voices[0]!.notes.length)).toEqual([1, 2, 3, 4, 5]);
   });
 
   it("clean parse returns honest text and does not claim playback", async () => {
-    const parseOnly: ParseOnlyFn = () => [{}];
-
     const result = await handlePlaySheetMusic(
-      { abcNotation: "X:1\nK:C\nCDEF|" },
-      parseOnly,
+      { abcNotation: "X:1\nK:C\nCDEF|" }
     );
 
     expect(result.isError).toBeUndefined();
@@ -136,9 +113,8 @@ describe("play-sheet-music handler", () => {
   // An unmatched instrument name used to fall back to a grand piano in silence:
   // the agent asked for a banjo, got a piano, and was told the piece played.
   describe("instrument resolution is spoken out loud", () => {
-    const parseOnly: ParseOnlyFn = () => [{}];
     const play = (instrument?: string) =>
-      handlePlaySheetMusic({ abcNotation: "X:1\nK:C\nCDEF|", instrument }, parseOnly);
+      handlePlaySheetMusic({ abcNotation: "X:1\nK:C\nCDEF|", instrument });
 
     it("stays quiet when the instrument matched exactly", async () => {
       const text = (await play("Banjo")).content[0]?.text ?? "";
@@ -162,12 +138,11 @@ describe("play-sheet-music handler", () => {
       expect(text).toContain("GM program 64");
     });
 
-    // #25: `instrument` is only abcjs's STARTING program, so a score that sets
+    // #25: `instrument` is only the STARTING program, so a score that sets
     // its first voice's own %%MIDI program outranks it.
     it("says when the score's own %%MIDI program outranks the instrument", async () => {
       const result = await handlePlaySheetMusic(
-        { abcNotation: "X:1\nK:C\n%%MIDI program 73\nCDEF|", instrument: "Violin" },
-        parseOnly,
+        { abcNotation: "X:1\nK:C\n%%MIDI program 73\nCDEF|", instrument: "Violin" }
       );
       const text = result.content[0]?.text ?? "";
       expect(text).toContain('the ABC\'s own "%%MIDI program 73" (Flute, GM program 73)');
@@ -176,29 +151,16 @@ describe("play-sheet-music handler", () => {
 
     it("stays quiet when the score's program agrees, or only a later voice sets one", async () => {
       const agrees = await handlePlaySheetMusic(
-        { abcNotation: "X:1\nK:C\n%%MIDI program 73\nCDEF|", instrument: "flute" },
-        parseOnly,
+        { abcNotation: "X:1\nK:C\n%%MIDI program 73\nCDEF|", instrument: "flute" }
       );
       expect(agrees.content[0]?.text ?? "").not.toContain("takes precedence");
       const laterVoice = await handlePlaySheetMusic(
         {
           abcNotation: "X:1\nK:C\nV:1\nCDEF|\nV:2\n%%MIDI program 32\nC,D,E,F,|",
           instrument: "Violin",
-        },
-        parseOnly,
+        }
       );
       expect(laterVoice.content[0]?.text ?? "").not.toContain("Instrument:");
-    });
-
-    it("reports the instrument alongside non-fatal parse warnings too", async () => {
-      const warn: ParseOnlyFn = () => [{ warnings: ["Measure overflow warning"] }];
-      const result = await handlePlaySheetMusic(
-        { abcNotation: "X:1\nK:C\nC |", instrument: "kazoo" },
-        warn,
-      );
-      const text = result.content[0]?.text ?? "";
-      expect(text).toContain("Parsed with warnings");
-      expect(text).toContain('Instrument: Acoustic Grand Piano (requested "kazoo")');
     });
   });
 });

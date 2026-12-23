@@ -273,7 +273,7 @@ describe("share host, /s/<id> second screen, and fullscreen", () => {
     const widget = readFileSync(new URL("../src/mcp-app.ts", import.meta.url), "utf8");
     expect(source).toMatch(/code: init\.code, autoplay: false/);
     expect(source).toMatch(/\{ \.\.\.init\.score, autoplay: false \}/);
-    expect(widget).toMatch(/autoplay: args\.autoplay !== false/);
+    expect(widget).toMatch(/args\.autoplay === false \? null : permit/);
     expect(source).toMatch(/onloggingmessage[\s\S]{0,120}"play-pressed"[\s\S]{0,40}checkPlayPressed/);
     expect(widget).toMatch(/sendLog\(\{[^}]*event: "play-pressed"/);
     const allow = source.match(/FRAME_ALLOW = "([^"]+)"/)![1];

@@ -5,7 +5,7 @@
 // (worker/src/index.ts) so tool names, schemas, descriptions, annotations,
 // _meta, instructions, and the search-docs behavior never drift between them.
 //
-// Dependency-light by design: no Node.js or ABCJS imports, so the Worker bundle
+// Dependency-light by design: no Node.js imports and no ABC parser, so the Worker bundle
 // can import it. Transport-specific wiring (render-mode branches, KV cache,
 // fs/child_process) stays in each transport's own file.
 // =============================================================================
@@ -25,6 +25,7 @@ import {
   DEFAULT_STRUDEL_SOUND,
   type AbcToStrudelArgs,
 } from "./abc-to-strudel.js";
+import type { Score } from "../score/read.js";
 import { ABC_GUIDE_TOPICS, ABC_GUIDES } from "../abc-guide.js";
 import { STRUDEL_GUIDE_TOPICS, STRUDEL_GUIDES } from "../strudel-guide.js";
 import { GALLERY_IDS, STRUDEL_GALLERY } from "../strudel-gallery.js";
@@ -639,11 +640,11 @@ export function buildStrudelGuideResult({
 // -----------------------------------------------------------------------------
 
 export const SEARCH_DOCS_DESCRIPTION =
-  "Search detailed documentation for Strudel live coding or ABC/ABCJS notation. " +
+  "Search detailed documentation for Strudel live coding or ABC notation. " +
   "Returns relevant code examples and explanations from the official docs. " +
   "Use this when the curated guides (get-strudel-guide, get-music-guide) don't " +
   "cover what you need — for specific functions, advanced techniques, or when " +
-  "you're unsure about syntax. Powered by semantic search over strudel.cc and ABCJS docs.";
+  "you're unsure about syntax. Powered by semantic search over strudel.cc and the abcjs docs.";
 
 /** Max query length accepted (code points) — bounds KV-key cardinality and upstream cost. */
 export const SEARCH_DOCS_MAX_QUERY = 500;
@@ -675,7 +676,7 @@ export const searchDocsInputSchema = z.object({
     .enum(["strudel", "abcjs"])
     .default("strudel")
     .describe(
-      "Which library to search: 'strudel' for live coding patterns, 'abcjs' for sheet music notation.",
+      "Which library to search: 'strudel' for live coding patterns, 'abcjs' for ABC notation and its %%MIDI directives.",
     ),
 });
 
@@ -976,8 +977,11 @@ export const convertAbcInputSchema = z.object({
     ),
 });
 
-export function buildConvertAbcResult(args: AbcToStrudelArgs): CallToolResult {
-  const result = convertAbcToStrudel(args);
+export async function buildConvertAbcResult(args: AbcToStrudelArgs, readAbc: SharedCapabilityHooks["readAbc"]): Promise<CallToolResult> {
+  const result = await Promise.resolve(readAbc(args.abcNotation ?? "")).then(
+    (score) => convertAbcToStrudel(args, score),
+    (error: Error) => ({ ok: false as const, error: error.message }),
+  );
   if (!result.ok) {
     return {
       isError: true,
@@ -1137,6 +1141,8 @@ export interface SharedCapabilityHooks {
     get: (key: string) => Promise<string | null>;
     put: (key: string, value: string) => Promise<void>;
   };
+  /** The one reading of ABC. Where a hang would cost more than a request, it comes with a time limit. */
+  readAbc: (abc: string) => Score | Promise<Score>;
   readSheetHtml: () => Promise<string> | string;
   readStrudelHtml: () => Promise<string> | string;
   strudelCsp?: { resourceDomains: string[]; connectDomains: string[] };
@@ -1232,7 +1238,7 @@ export function registerSharedCapabilities(
       annotations: CONVERT_ABC_ANNOTATIONS,
     },
     async (args: AbcToStrudelArgs) =>
-      buildConvertAbcResult(args),
+      buildConvertAbcResult(args, hooks.readAbc),
   );
 
   for (const topic of ABC_GUIDE_TOPICS) {

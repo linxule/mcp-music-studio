@@ -10,7 +10,6 @@
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.6.0",
-    "abcjs": "^6.7.3",
     "acorn": "^8.19.0",
     "tonal": "^6.20.0",
     "zod": "^4.6.7"

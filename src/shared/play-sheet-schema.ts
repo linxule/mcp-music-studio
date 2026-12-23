@@ -65,9 +65,7 @@ export const playSheetInputSchema = z.object({
     .max(8)
     .optional()
     .describe(
-      "Bars of count-in before the melody starts (0-8). " +
-        "Needs a style preset \u2014 the count-in is played by that style's drum kit, " +
-        "so without a style you get silent bars instead.",
+      "Bars of count-in before the melody starts (0-8), on the style's drum kit, or a click without a style.",
     ),
   transpose: z
     .number()
@@ -77,6 +75,6 @@ export const playSheetInputSchema = z.object({
     .optional()
     .describe(
       "Transpose by semitones (-12 to 12). Positive=higher, negative=lower. " +
-        "Rewrites the notation and the key signature, so the printed score matches what plays.",
+        "Moves the notes, the key signature and the chord symbols, so the printed score matches what plays.",
     ),
 });

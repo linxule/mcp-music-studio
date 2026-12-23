@@ -72,13 +72,14 @@ test("ABC renders, plays, stops, and exports audible WAV and score MIDI", async 
     autoplay: false,
   });
   await expect(frame.locator("#sheet-music svg").first()).toBeVisible();
-  await frame.locator(".abcjs-midi-start").click();
+  await frame.locator("#play").click();
   await audible(frame);
-  await frame.locator(".abcjs-midi-start").click();
+  await frame.locator("#play").click();
   await silent(frame);
-  await frame.getByRole("button", { name: "Download audio as WAV", exact: true }).click();
+  await frame.locator("#more-toggle").click();
+  await frame.locator("#save-wav").click();
   assertWav(await exported(page, "audio/wav"));
-  await frame.locator("button").filter({ hasText: /^MIDI$/ }).click();
+  await frame.locator("#save-midi").click();
   const midi = await exported(page, "audio/midi");
   expect(midi.toString("ascii", 0, 4)).toBe("MThd");
   expect(midi.includes(Buffer.from("MTrk"))).toBe(true);

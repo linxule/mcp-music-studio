@@ -9,7 +9,7 @@
 // =============================================================================
 
 import { ZERO, add, equal, sub, toNumber, type Ratio } from "../score/ratio.js";
-import { readScore, type Score, type ScoreBar, type ScoreNote, type ScoreVoice } from "../score/read.js";
+import type { Score, ScoreBar, ScoreNote, ScoreVoice } from "../score/read.js";
 import { asciiChordSymbol, irealChordSymbol, isChordSymbol } from "./harmony.js";
 
 // -----------------------------------------------------------------------------
@@ -291,7 +291,7 @@ function reportLosses(score: Score, voice: ScoreVoice, n: number, voices: ScoreV
     if (command === "program" && soundForProgram(value) === null) dropped.add(`%%MIDI program ${params.join(" ")} (not a GM program)`);
     if (command === "transpose" && value % 12 !== 0) dropped.add(`%%MIDI transpose ${params.join(" ")} (only whole octaves are carried over)`);
   }
-  const others = new Set(directives.map((d) => d.command).filter((c) => c !== "program" && c !== "transpose"));
+  const others = new Set(directives.map((d) => d.command).filter((c) => c !== "program" && !c.endsWith("transpose")));
   if (others.size) dropped.add(`%%MIDI ${[...others].join(", ")} (ABC's own accompaniment — write it as extra Strudel layers instead)`);
   if (voices.length > 1) dropped.add(`${voices.length - 1} other voice${voices.length === 2 ? "" : "s"} (re-run with voice: 2…${voices.length})`);
 
@@ -301,15 +301,8 @@ function reportLosses(score: Score, voice: ScoreVoice, n: number, voices: ScoreV
   if (bars.length > 1 && short(bars.at(-1)!)) dropped.add("final bar is a pickup — Strudel will stretch it to a full cycle");
 }
 
-export function convertAbcToStrudel(args: AbcToStrudelArgs): AbcToStrudelResult {
-  const abcNotation = args.abcNotation ?? "";
-  if (!abcNotation.trim()) return { ok: false, error: "No ABC notation supplied." };
-  let score: Score;
-  try {
-    score = readScore(abcNotation);
-  } catch (err) {
-    return { ok: false, error: `ABC parse failed: ${(err as Error).message}` };
-  }
+export function convertAbcToStrudel(args: AbcToStrudelArgs, score: Score): AbcToStrudelResult {
+  if (!args.abcNotation?.trim()) return { ok: false, error: "No ABC notation supplied." };
   const errors = score.problems.filter((p) => p.severe).map((p) => (p.line === undefined ? p.message : `Line ${p.line}: ${p.message}`));
   if (errors.length) return { ok: false, error: `ABC notation has errors:\n${[...new Set(errors)].join("\n")}` };
 

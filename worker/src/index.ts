@@ -13,9 +13,6 @@ import { SOURCE_URL } from "../../src/source-info.js";
 // =============================================================================
 
 import { McpServer, WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server";
-// abcjs runs parse-only here (no DOM touched at import time — its one browser
-// polyfill is wrapped in try/catch), which is what convert-abc-to-strudel needs.
-import ABCJS from "abcjs";
 
 import { VERSION } from "../../src/version.js";
 import { staticCheckStrudel } from "../../src/shared/strudel-static-check.js";
@@ -48,12 +45,8 @@ import {
   attachPlayLink,
   withViewId,
 } from "../../src/shared/tool-defs.js";
-// Same ABC validation as the local server: abcjs is already in this bundle for
-// the /score share route, so there is no new weight.
-import {
-  createPlaySheetMusicResult,
-  type ParseOnlyFn as SheetParseOnlyFn,
-} from "../../src/server-logic.js";
+import { injectTempoHeader } from "../../src/music-logic.js";
+import { playSheetMusicResult } from "../../src/server-logic.js";
 import {
   DEFAULT_SHARE_ORIGIN,
   SHARE_PARAM_MAX_BYTES,
@@ -73,10 +66,9 @@ import {
   type ScoreShareArgs,
   type SharePayload,
 } from "../../src/shared/share-url.js";
-import { ABCJS_CDN_BASE } from "../../src/abcjs-version.js";
 // The two standalone player pages `--render-mode browser` writes to disk. Both
 // generators are node-free (see src/open-in-browser.ts for the half that isn't).
-import { generatePlayerHtml } from "../../src/browser-fallback.js";
+import { readScore } from "../../src/score/read.js";
 import { generateStrudelPlayerHtml } from "../../src/strudel-browser-fallback.js";
 import { bytesToBase64 } from "../../src/bytes-to-base64.js";
 
@@ -281,27 +273,20 @@ function playerResponse(html: string, csp: string): Response {
   });
 }
 
-// Derived from the very constants the widgets declare, so a domain added for a
-// widget reaches the hosted page too. The sheet page additionally loads abcjs
-// itself from jsDelivr (the widget bundles it, hence no resourceDomains there).
+// Derived from the very constants the widget declares, so a domain added for it
+// reaches the hosted page too.
 const STRUDEL_PAGE_CSP = buildPlayerCsp(STRUDEL_CSP, { dataScripts: true });
-const SHEET_PAGE_CSP = buildPlayerCsp({
-  resourceDomains: [new URL(ABCJS_CDN_BASE).origin],
-  connectDomains: SHEET_CSP.connectDomains,
-});
 
-function renderSharePayload(payload: SharePayload, url?: URL): Response {
-  if (url && url.searchParams.get("classic") !== "1") {
-    return payload.kind === "play" ? renderFullPlayer(payload.args, url) : renderFullScorePlayer(payload.args, url);
-  }
-  return payload.kind === "play"
+function renderSharePayload(payload: SharePayload, url: URL): Response {
+  if (payload.kind === "score") return renderFullScorePlayer(payload.args);
+  return url.searchParams.get("classic") === "1"
     ? playerResponse(generateStrudelPlayerHtml(payload.args), STRUDEL_PAGE_CSP)
-    : playerResponse(generatePlayerHtml(payload.args), SHEET_PAGE_CSP);
+    : renderFullPlayer(payload.args, url);
 }
 
 // -----------------------------------------------------------------------------
 // The full player: the real widget, hosted by a page of our own
-// (src/share-host.ts), for patterns and scores alike. The standalone page
+// (src/share-host.ts), for patterns and scores alike. A pattern's standalone page
 // stays behind ?classic=1 — and is still what the local --render-mode browser
 // path writes to disk.
 // -----------------------------------------------------------------------------
@@ -327,7 +312,7 @@ function widgetPageCsp(origin: string): string {
   );
 }
 
-/** The sheet widget's CSP, from SHEET_CSP: it bundles abcjs and fetches only soundfonts. */
+/** The sheet widget's CSP, from SHEET_CSP: it fetches only its recorded sounds. */
 const SHEET_WIDGET_CSP = buildPlayerCsp({ connectDomains: SHEET_CSP.connectDomains }, { frameAncestors: "'self'" });
 
 /** A widget page for the full player to frame (same origin). */
@@ -395,9 +380,7 @@ function renderFullPlayer(
  * arguments go to the widget as play-sheet-music's, so it applies tempo,
  * style, swing and transpose exactly as it does for a tool call.
  */
-function renderFullScorePlayer(args: ScoreShareArgs, url: URL): Response {
-  const classic = new URL(url);
-  classic.searchParams.set("classic", "1");
+function renderFullScorePlayer(args: ScoreShareArgs): Response {
   const { title, ...score } = args;
   const html = fullPlayerHtml({
     kind: "score",
@@ -405,7 +388,6 @@ function renderFullScorePlayer(args: ScoreShareArgs, url: URL): Response {
     score,
     ...(title ? { title } : {}),
     widget: "/widget/sheet",
-    classic: `${classic.pathname}${classic.search}`,
   });
   return playerResponse(html, SHARE_HOST_CSP);
 }
@@ -777,6 +759,7 @@ export function createMusicServer(
           put: (key, value) => env.DOCS_CACHE.put(key, value, { expirationTtl: 86400 }),
         }
       : undefined,
+    readAbc: readScore,
     readSheetHtml: () => sheetMusicHtml,
     readStrudelHtml: () => strudelHtml,
     // A preview/lab deployment's widget joins sessions on ITS origin.
@@ -786,11 +769,8 @@ export function createMusicServer(
   // ===========================================================================
   // Tool: play-sheet-music
   // ===========================================================================
-  // The worker used to return an unconditional receipt while the local server
-  // validated the same ABC through abcjs `parseOnly` — so a remote caller was
-  // told "sheet music ready" for notation that renders as an error in the
-  // widget. Both transports now run the identical check; the only difference is
-  // the trailing hint, since `--render-mode` is a local flag (`hint: ""`).
+  // The same reading and the same words as the local server; only the hint differs,
+  // since `--render-mode` is a local flag.
   server.registerTool(
     "play-sheet-music",
     {
@@ -801,11 +781,7 @@ export function createMusicServer(
       _meta: uiToolMeta(SHEET_RESOURCE_URI),
     },
     async (args) => {
-      const result = createPlaySheetMusicResult(
-        args,
-        ABCJS.parseOnly as unknown as SheetParseOnlyFn,
-        { hint: "" },
-      );
+      const result = playSheetMusicResult(args, readScore(injectTempoHeader(args.abcNotation, args)), { hint: "" });
       // attachPlayLink is already a no-op on errors — don't mint a share URL
       // for notation that won't render.
       if (result.isError) return result;

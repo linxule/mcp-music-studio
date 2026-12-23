@@ -94,7 +94,7 @@ for (const name of ["iPhone 15", "iPhone SE"]) {
       sw: document.documentElement.scrollWidth,
       cw: document.documentElement.clientWidth,
       svg: vis("#sheet-music svg"),
-      play: vis(".abcjs-midi-start"),
+      play: vis("#play"),
       toolbar: vis("#toolbar"),
       status: document.querySelector("#status")?.textContent ?? "",
     };

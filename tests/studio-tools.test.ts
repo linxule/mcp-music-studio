@@ -569,7 +569,7 @@ describe("swap-pattern (bar-quantized swap through studio controller)", () => {
   });
 });
 
-describe("portable studio files, agent connection, score playback intent & sound companion", () => {
+describe("portable studio files, agent connection & sound companion", () => {
   const file = {
     format: "music-studio", version: 1, active: "score",
     drafts: {
@@ -624,82 +624,6 @@ describe("portable studio files, agent connection, score playback intent & sound
     expect(text).toContain("bd");
     expect(text).toContain("sd");
     expect(text).not.toContain("private explanation");
-  });
-
-  it("score playback intent refuses empty drafts and cancels cleanly across resume, priming, or start", async () => {
-    const source = readFileSync(new URL("../src/mcp-app.ts", import.meta.url), "utf8");
-    const adapter = source.slice(source.indexOf("const studioSession = createStudioSession({"));
-    const playBody = adapter.slice(adapter.indexOf("  play: async (isCancelled) => {") + "  play: async (isCancelled) => {".length, adapter.indexOf("\n  stop: () => {")).replace(/\n  },\s*$/, "");
-
-    function scoreFixture(draft = "X:1\nK:C\nCDEF|") {
-      let generation = 0;
-      let cancelled = false;
-      const editorEl = { value: draft };
-      const control = { play: vi.fn(async () => {}) };
-      const state = { currentAbc: draft, synthControl: control };
-      const resume = vi.fn(async () => true);
-      const applyEdit = vi.fn(async () => {});
-      const status = vi.fn();
-      const release = vi.fn();
-      const run = new Function("deps", `return (async () => {
-        const { editorEl, state, resumeAudioContext, applyEditorAbc, setStatus, releaseStaleControl, isCancelled, currentGeneration } = deps;
-        const setEditorMessage = () => {}; const audioContext = () => ({}); const AUDIO_RESUME_TIMEOUT_MS = 1;
-        const disposed = false; let playPresses = 0; const statusEl = { classList: { contains: () => false } };
-        const readTransport = () => ({ wasPlaying: false }); const ownSynthControl = () => {};
-        const renderGeneration = currentGeneration(); const isStale = value => value !== currentGeneration();
-        ${playBody}
-      })();`);
-      return {
-        editorEl, state, control, resume, applyEdit, status, release,
-        stop: () => { cancelled = true; generation++; },
-        play: () => run({ editorEl, state, resumeAudioContext: resume, applyEditorAbc: applyEdit, setStatus: status, releaseStaleControl: release, isCancelled: () => cancelled, currentGeneration: () => generation }),
-      };
-    }
-
-    const empty = scoreFixture("  \n");
-    await empty.play();
-    expect(empty.control.play).not.toHaveBeenCalled();
-    expect(empty.status).toHaveBeenCalledWith("Enter ABC notation before playing", true);
-
-    const f1 = scoreFixture();
-    const resGate = deferred<boolean>();
-    f1.resume.mockReturnValueOnce(resGate.promise);
-    const p1 = f1.play();
-    f1.stop();
-    resGate.resolve(true);
-    await p1;
-    expect(f1.control.play).not.toHaveBeenCalled();
-
-    const f2 = scoreFixture();
-    f2.state.currentAbc = "old score";
-    const primeGate = deferred<void>();
-    f2.applyEdit.mockReturnValueOnce(primeGate.promise);
-    const p2 = f2.play();
-    await Promise.resolve();
-    f2.stop();
-    primeGate.resolve();
-    await p2;
-    expect(f2.control.play).not.toHaveBeenCalled();
-
-    const f3 = scoreFixture();
-    const startGate = deferred<void>();
-    f3.control.play.mockReturnValueOnce(startGate.promise);
-    const p3 = f3.play();
-    await Promise.resolve();
-    f3.stop();
-    startGate.resolve();
-    await p3;
-    expect(f3.release).toHaveBeenCalledWith(f3.control, 0);
-
-    const f4 = scoreFixture();
-    const draftGate = deferred<boolean>();
-    f4.resume.mockReturnValueOnce(draftGate.promise);
-    const p4 = f4.play();
-    f4.editorEl.value = "a newer draft";
-    draftGate.resolve(true);
-    await p4;
-    expect(f4.control.play).not.toHaveBeenCalled();
-    expect(f4.applyEdit).not.toHaveBeenCalled();
   });
 
   it("strudel sound preview bounds auditions, cancels across async gates, and generates valid beginner examples", async () => {

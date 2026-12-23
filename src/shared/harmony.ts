@@ -147,7 +147,7 @@ const IREAL_SUFFIX_FALLBACKS: Record<string, string> = {
 };
 
 /**
- * Strip the typographic accidentals abcjs and lead-sheet fonts use, so a chord
+ * Strip the typographic accidentals lead sheets use, so a chord
  * symbol is plain ASCII before anything tries to parse it.
  * `B♭7` → `Bb7`, `F♯m7` → `F#m7`, `C△` → `Cmaj7`.
  */

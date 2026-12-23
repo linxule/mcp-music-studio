@@ -3,6 +3,9 @@
  * ABC that answers it. scripts/build-home.ts turns each into timed notes when
  * the site is built, so the page itself carries no notation engine.
  */
+/** [voice, program, pitch, at, hold, release, gain, fades]: a Sound of src/score/sounds.ts, packed for the page. */
+export type PackedSound = [number, number, number, number, number, number, number, number];
+
 export interface PieceSource {
   /** What you would ask for. */
   ask: string;

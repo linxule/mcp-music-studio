@@ -2,16 +2,14 @@
 // Browser launchers — the Node-only half of the browser fallback
 // =============================================================================
 //
-// `generatePlayerHtml` / `generateStrudelPlayerHtml` are pure string builders,
-// but writing the page to disk and shelling out to `open` needs node:fs,
+// `generateStrudelPlayerHtml` is a pure string builder, but writing the page to disk and shelling out to `open` needs node:fs,
 // node:os, node:path and node:child_process. Those four imports used to live in
 // the same modules as the generators, which meant the Cloudflare Worker could
 // not reach a generator without dragging the whole Node polyfill set into its
 // bundle (+1.1 MB raw / +213 KiB gzip of code that can never run there).
 //
-// Keeping the launchers here leaves src/browser-fallback.ts and
-// src/strudel-browser-fallback.ts genuinely runtime-agnostic, so the Worker's
-// /play, /score and /p/<id> routes can render the very same pages the local
+// Keeping the launchers here leaves src/strudel-browser-fallback.ts genuinely
+// runtime-agnostic, so the Worker's /play and /p/<id> routes can render the very same pages the local
 // `--render-mode browser` path opens.
 
 import { execFile } from "node:child_process";
@@ -20,7 +18,6 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { generatePlayerHtml, type BrowserPlayerOptions } from "./browser-fallback.js";
 import {
   generateStrudelPlayerHtml,
   type StrudelPlayerOptions,
@@ -56,11 +53,8 @@ async function writeAndOpen(
   return filepath;
 }
 
-export async function openPlayerInBrowser(
-  options: BrowserPlayerOptions,
-  outputDir?: string,
-): Promise<string> {
-  return writeAndOpen(generatePlayerHtml(options), "player", outputDir);
+export async function openPageInBrowser(html: string, outputDir?: string): Promise<string> {
+  return writeAndOpen(html, "player", outputDir);
 }
 
 export async function openStrudelInBrowser(

@@ -1,3 +1,4 @@
+import { VERSION } from "../src/version";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createServer } from "../server";
 import { SHEET_RESOURCE_URI, STRUDEL_RESOURCE_URI } from "../src/shared/tool-defs";
@@ -38,7 +39,10 @@ describe("render modes", () => {
     expect(resourceBlock).toBeTruthy();
     expect(resourceBlock?.resource?.uri).toContain("music://player/");
     expect(resourceBlock?.resource?.mimeType).toBe("text/html");
-    expect(resourceBlock?.resource?.text).toContain("abcjs");
+    // Small enough to pass through a model, and it fetches the player of this very release.
+    expect(resourceBlock!.resource!.text!.length).toBeLessThan(2000);
+    expect(resourceBlock?.resource?.text).toContain(`mcp-music-studio@${VERSION}/dist/mcp-app.html`);
+    expect(resourceBlock?.resource?.text).toContain('{"abcNotation":"X:1\\nK:C\\nCDEF|"}');
   });
 
   // The share link folds `visuals` into the code (toPlayShareArgs), but the

@@ -69,5 +69,4 @@ Gotchas measured on OBS 32 / CEF: CSS `zoom` on the iframes is ignored (use
 `transform: scale()`); WebGL and WebAudio autoplay both work; the take's audio
 peaks ~+0.9 dBFS on two hits, so encode with a limiter. `?speed=6` rehearses
 the cue list faster, but the widgets don't load faster, so only real time is
-representative. Never poke abcjs's transport mid-piece — its button toggles and
-would restart the tune.
+representative. Never press the player's ▶ mid-piece: it would pause the tune.

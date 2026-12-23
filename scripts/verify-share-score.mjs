@@ -5,7 +5,7 @@
 //   - the press reaches the widget's state (playPressed), which is what opens
 //     play-current-music to a browser agent on this page;
 //   - the MIDI and WAV exports save real files through this page's host;
-//   - ?classic=1 keeps the standalone page, and a stored /p/<id> score gets the full player.
+//   - a stored /p/<id> score gets the full player, and an old ?classic=1 link does too.
 //
 //   bun run build
 //   (cd worker && bunx cf dev -- --port 8798)
@@ -48,20 +48,20 @@ const frameEl = await page.waitForSelector("#stage iframe", { timeout: 15000 });
 const src = await frameEl.getAttribute("src");
 src === "/widget/sheet" ? ok("the page frames /widget/sheet") : fail(`frame src: ${src}`);
 const frame = await frameEl.contentFrame();
-await frame.waitForSelector("#sheet-music svg, .abcjs-container", { timeout: 30000 }).catch(() => undefined);
+await frame.waitForSelector("#sheet-music svg", { timeout: 30000 }).catch(() => undefined);
 await frame.waitForFunction(() => /▶ to play/.test(document.getElementById("status")?.textContent ?? ""), null, { timeout: 30000 }).catch(() => undefined);
 const ui = await frame.evaluate(() => ({
   status: document.getElementById("status")?.textContent ?? "",
   svg: document.querySelectorAll("#sheet-music svg").length,
-  notes: document.querySelectorAll("#sheet-music .abcjs-note").length,
-  play: !!document.querySelector(".abcjs-midi-start"),
+  notes: document.querySelectorAll("#sheet-music rect[data-note]").length,
+  play: !!document.getElementById("play"),
   title: document.getElementById("piece-title")?.textContent ?? "",
-  midi: [...document.querySelectorAll("button")].some((b) => b.textContent === "MIDI" && !b.hidden && !b.disabled),
-  wav: [...document.querySelectorAll("button")].some((b) => b.textContent === "↓" && !b.hidden),
-  send: [...document.querySelectorAll("button")].some((b) => /send/i.test(b.title || b.textContent || "") && !b.hidden),
+  midi: !document.getElementById("save-midi").hidden,
+  wav: !document.getElementById("save-wav").hidden,
+  send: !document.getElementById("send").hidden,
 }));
 ui.svg > 0 && ui.notes >= 10 ? ok(`notation rendered (${ui.notes} notes)`) : fail(`notation: ${JSON.stringify(ui)}`);
-ui.play ? ok("abcjs audio controls present") : fail("no ▶ in the widget");
+ui.play ? ok("the player's controls are there") : fail("no ▶ in the widget");
 ui.title === "Score check" ? ok("the share's title reached the widget") : fail(`title: "${ui.title}"`);
 ui.midi && ui.wav ? ok("WAV and MIDI offered (this host implements downloads)") : fail(`downloads hidden: ${JSON.stringify(ui)}`);
 !ui.send ? ok("no 'Send to chat' (there is no chat here)") : fail("send-to-chat shown");
@@ -75,7 +75,7 @@ unpressed?.playPressed === false && unpressed?.args?.abcNotation?.includes("Shar
   : fail(`state before ▶: ${JSON.stringify(unpressed).slice(0, 300)}`);
 
 // Click INSIDE the frame, after load: the gesture that lets the frame's audio start.
-await frame.click(".abcjs-midi-start");
+await frame.click("#play");
 let after = 0;
 for (let i = 0; i < 30 && after <= 0.05; i++) {
   await sleep(500);
@@ -90,7 +90,8 @@ for (let i = 0; i < 20 && !pressed; i++) {
 pressed ? ok("the press reached the widget's state (playPressed) — play-current-music opens to an agent") : fail("playPressed stayed false after ▶");
 
 // ---- MIDI download through this page's host ----
-const midiButton = frame.locator("button", { hasText: /^MIDI$/ });
+await frame.click("#more-toggle");
+const midiButton = frame.locator("#save-midi");
 const [download] = await Promise.all([
   page.waitForEvent("download", { timeout: 15000 }).catch(() => null),
   midiButton.click(),
@@ -107,10 +108,10 @@ if (!download) {
     : fail(`download: ${name}, ${bytes.length} bytes, header ${bytes.subarray(0, 4).toString("hex")}`);
 }
 
-// ---- WAV (after a play: abcjs fills the buffer when it primes) ----
+// ---- WAV ----
 const [wav] = await Promise.all([
   page.waitForEvent("download", { timeout: 30000 }).catch(() => null),
-  frame.locator("button", { hasText: /^↓$/ }).click(),
+  frame.click("#save-wav"),
 ]);
 if (!wav) {
   fail("the WAV button saved nothing");
@@ -123,11 +124,9 @@ if (!wav) {
     : fail(`WAV: ${wav.suggestedFilename()}, ${bytes.length} bytes`);
 }
 
-// ---- ?classic=1 and a stored score ----
+// ---- an old ?classic=1 link, and a stored score ----
 const classic = await (await fetch(`${ORIGIN}/score?a=${b64(ABC)}&classic=1`)).text();
-/var INIT = /.test(classic) && !/__SHARE_INIT__|id="stage"/.test(classic)
-  ? ok("?classic=1 keeps the standalone page")
-  : fail("?classic=1 did not serve the standalone page");
+classic.includes('"widget":"/widget/sheet"') ? ok("an old ?classic=1 link opens the full player") : fail("?classic=1 did not open the player");
 const stored = await (
   await fetch(`${ORIGIN}/share`, {
     method: "POST",

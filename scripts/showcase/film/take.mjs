@@ -22,7 +22,7 @@ await sleep(6000);
 await startCapture(film);
 mark(film, "start");
 await sleep(1500);
-const p0 = await boxIn(film, 0, ".abcjs-midi-start");
+const p0 = await boxIn(film, 0, "#play");
 mark(film, "tap-rest");
 await tap(film, p0.cx, p0.cy);
 // Sound starts ~0.26 s after the tap; bar 3's chord lands 5.0 s after that.

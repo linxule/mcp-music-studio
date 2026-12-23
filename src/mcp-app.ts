@@ -36,6 +36,7 @@ import { bindSourceLink } from "./source-link.js";
 import { LiveVoice } from "./stage/live-voice";
 import { playersFrom, type Player as StagePlayer } from "./stage/stage-model";
 import { StageView } from "./stage/stage-view";
+import { PIECE_ID } from "./shared/standalone";
 import { registerStudioAppTools } from "./studio-app-tools";
 import { installStudioReviewPanel } from "./studio-review-panel";
 import { scoreStudioSchemas } from "./studio-score-schemas";
@@ -541,6 +542,9 @@ new ResizeObserver(() => {
 // The host
 // -----------------------------------------------------------------------------
 
+/** The piece this page was made for, if it is a page of its own (src/shared/standalone.ts). */
+const alone = document.getElementById(PIECE_ID);
+
 const app = new App(
   { name: "Music Studio", version: VERSION },
   { availableDisplayModes: ["inline", "fullscreen"], tools: { listChanged: true } },
@@ -573,10 +577,9 @@ async function applyInput(args: Record<string, unknown>, permit: Promise<boolean
   const input = prepareToolInput(args);
   toolTitle = (typeof args.title === "string" && args.title.trim()) || null;
   instrumentName = input.instrument;
-  const { swing, drumIntro } = input.synthOptions as { swing?: number; drumIntro?: number };
   wishes = {
     instrument: INSTRUMENTS[input.instrument] ?? 0, override,
-    ...(isStyleName(input.style) ? { style: input.style } : {}), ...(swing ? { swing } : {}), ...(drumIntro ? { countIn: drumIntro } : {}),
+    ...(isStyleName(input.style) ? { style: input.style } : {}), ...(input.swing ? { swing: input.swing } : {}), ...(input.countIn ? { countIn: input.countIn } : {}),
   };
   controls.style.value = input.style;
   stage.setJoined(null);
@@ -585,7 +588,7 @@ async function applyInput(args: Record<string, unknown>, permit: Promise<boolean
   looping = null;
   if (!input.abcNotation) return setStatus("No ABC notation provided", true);
 
-  const abc = transposed(input.abcNotation, input.transpose ?? 0);
+  const abc = transposed(input.abcNotation, input.transpose);
   if (editor.value !== abc) editor.value = abc;
   reported = abc;
   setEditorMessage(null);
@@ -684,14 +687,19 @@ app.onhostcontextchanged = (context: McpUiHostContext) => {
 };
 
 const fileStem = () => sanitizeFileStem(title());
+/** Hand a file over: through the host, or, on a page of our own, straight to the browser. */
+async function save(name: string, mimeType: string, blob: string): Promise<void> {
+  if (!alone) return downloadWidgetResource(app, { uri: `file:///${name}`, mimeType, blob });
+  el("a", { attrs: { href: `data:${mimeType};base64,${blob}`, download: name } }).click();
+}
 controls.wav.addEventListener("click", () => piece && void runBusyButton(controls.wav, "Saving…", async () => {
   const { performance, sounds } = piece!;
   const silent = new Set(performance.voices.flatMap((_, i) => (muted.has(partKey(performance, i)) ? [i] : [])));
   const buffer = await render({ sounds, begins: performance.begins, seconds: performance.seconds }, samples, { rate: player.rate, room: room.isEnabled, muted: silent });
-  await downloadWidgetResource(app, { uri: `file:///${fileStem()}.wav`, mimeType: "audio/wav", blob: audioBufferToWavBase64(buffer) });
+  await save(`${fileStem()}.wav`, "audio/wav", audioBufferToWavBase64(buffer));
 }, (error) => setStatus(`Download failed: ${errorMessage(error)}`, true)));
 controls.midi.addEventListener("click", () => piece && void runBusyButton(controls.midi, "Saving…", async () => {
-  await downloadWidgetResource(app, { uri: `file:///${fileStem()}.mid`, mimeType: "audio/midi", blob: bytesToBase64(toMidi(piece!.performance, title())) });
+  await save(`${fileStem()}.mid`, "audio/midi", bytesToBase64(toMidi(piece!.performance, title())));
 }, (error) => setStatus(`Download failed: ${errorMessage(error)}`, true)));
 controls.send.addEventListener("click", () => piece && void runBusyButton(controls.send, "Sending…", () =>
   sendWidgetMessage(app, `Here's my ABC notation:\n\`\`\`\n${piece!.abc}\n\`\`\``), (error) => setStatus(`Send failed: ${errorMessage(error)}`, true)));
@@ -769,7 +777,13 @@ installStudioBridge(studio);
 installStudioReviewPanel(app, studio);
 
 showPlayback();
-void app.connect().then(() => {
+if (alone) {
+  controls.wav.hidden = controls.midi.hidden = false;
+  displayMode = "fullscreen";
+  fitFrame();
+  controls.fullscreen.hidden = true;
+  void applyInput(JSON.parse(alone.textContent!), null);
+} else void app.connect().then(() => {
   const can = app.getHostCapabilities();
   Object.assign(supported, { download: Boolean(can?.downloadFile), message: Boolean(can?.message), context: Boolean(can?.updateModelContext) });
   controls.wav.hidden = controls.midi.hidden = !supported.download;

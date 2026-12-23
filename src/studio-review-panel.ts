@@ -274,7 +274,7 @@ function installAskAboutSelection(app: App, session: StudioSession): void {
   const button = document.createElement("button");
   button.type = "button";
   button.id = "ask-selection-btn";
-  button.className = live ? "control-btn ask-selection-btn" : "toolbar-btn toolbar-btn-text ask-selection-btn";
+  button.className = live ? "control-btn ask-selection-btn" : "chip ask-selection-btn";
   button.title = "Send the selected music to the chat and ask about it";
   button.setAttribute("aria-label", "Ask the chat about the selected music");
   button.innerHTML = ASK_LABEL_HTML;

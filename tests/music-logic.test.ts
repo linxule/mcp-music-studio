@@ -6,8 +6,6 @@ import {
   INSTRUMENTS,
   SWING_MAX,
   SWING_STRAIGHT,
-  applyStyleToAbc,
-  buildSynthOptions,
   findInstrument,
   injectTempoHeader,
   isSoundFontName,
@@ -62,18 +60,6 @@ C D E F |`;
     expect(prepared.abcNotation).toContain("Q:1/4=140");
     expect(prepared.abcNotation).not.toContain("Q:1/4=90");
     expect(prepared.abcNotation?.match(/^Q:/gm)).toHaveLength(1);
-  });
-
-  it("inserts style directives immediately after the K line", () => {
-    const styled = applyStyleToAbc(BASE_ABC, "jazz");
-
-    expect(styled).toContain("K:C\n%%MIDI drumon\n");
-    expect(styled.indexOf("%%MIDI drumon")).toBeGreaterThan(
-      styled.indexOf("K:C"),
-    );
-    expect(styled.indexOf("%%MIDI drumon")).toBeLessThan(
-      styled.indexOf("C D E F |"),
-    );
   });
 
   it("injects the tempo header directly after the K line", () => {
@@ -223,14 +209,14 @@ describe("normalizeSwing", () => {
     expect(normalizeSwing(-10)).toBeUndefined();
   });
 
-  it("passes through the values abcjs actually honours", () => {
+  it("passes through what is really swing", () => {
     expect(normalizeSwing(51)).toBe(51);
     expect(normalizeSwing(60)).toBe(60); // 3:2
     expect(normalizeSwing(66)).toBe(66); // triplet
     expect(normalizeSwing(SWING_MAX)).toBe(SWING_MAX);
   });
 
-  it("clamps above the maximum instead of rejecting, matching abcjs", () => {
+  it("clamps above the maximum instead of rejecting", () => {
     expect(normalizeSwing(100)).toBe(SWING_MAX);
     expect(normalizeSwing(1000)).toBe(SWING_MAX);
   });
@@ -241,16 +227,9 @@ describe("normalizeSwing", () => {
     expect(normalizeSwing(Number.POSITIVE_INFINITY)).toBeUndefined();
   });
 
-  it("only reaches synthOptions when abcjs would act on it", () => {
-    expect(
-      prepareToolInput({ abcNotation: BASE_ABC, swing: 33 }).synthOptions,
-    ).not.toHaveProperty("swing");
-    expect(
-      prepareToolInput({ abcNotation: BASE_ABC, swing: 66 }).synthOptions.swing,
-    ).toBe(66);
-    expect(
-      prepareToolInput({ abcNotation: BASE_ABC, swing: 90 }).synthOptions.swing,
-    ).toBe(SWING_MAX);
+  it("is left out of a prepared call unless it would be heard", () => {
+    const swing = (value: number) => prepareToolInput({ abcNotation: BASE_ABC, swing: value }).swing;
+    expect([swing(33), swing(66), swing(90)]).toEqual([undefined, 66, SWING_MAX]);
   });
 });
 
@@ -269,76 +248,13 @@ describe("normalizeDrumIntro", () => {
   it("keeps whole bars and clamps at the maximum", () => {
     expect(normalizeDrumIntro(1)).toBe(1);
     expect(normalizeDrumIntro(2)).toBe(2);
-    expect(normalizeDrumIntro(2.9)).toBe(2); // abcjs parseInt's it anyway
+    expect(normalizeDrumIntro(2.9)).toBe(2);
     expect(normalizeDrumIntro(99)).toBe(DRUM_INTRO_MAX);
   });
 
-  it("rides into synthOptions as abcjs's own option name", () => {
-    const prepared = prepareToolInput({ abcNotation: BASE_ABC, drumIntro: 2 });
-    expect(prepared.synthOptions.drumIntro).toBe(2);
-
-    expect(
-      prepareToolInput({ abcNotation: BASE_ABC, drumIntro: 0 }).synthOptions,
-    ).not.toHaveProperty("drumIntro");
-  });
-});
-
-// -----------------------------------------------------------------------------
-// buildSynthOptions — what the widget re-applies on every settings change
-// -----------------------------------------------------------------------------
-//
-// The widget's currentSynthOptions() is a thin wrapper over this, and both
-// setTune() (playback) and getMidiFile() (export) read from it, so a tool
-// option dropped here is a tool option that silently stops working the moment
-// the user touches the instrument or sound selector.
-
-describe("buildSynthOptions", () => {
-  it("carries instrument, sound font, and every tool option together", () => {
-    const toolSynthOptions = prepareToolInput({
-      abcNotation: BASE_ABC,
-      swing: 66,
-      drumIntro: 2,
-    }).synthOptions;
-
-    const opts = buildSynthOptions({
-      instrument: "Flute",
-      soundFont: "musyngkite",
-      toolSynthOptions,
-    });
-
-    expect(opts.program).toBe(73); // GM flute
-    expect(opts.soundFontUrl).toContain("MusyngKite");
-    expect(opts.soundFontVolumeMultiplier).toBe(3.0);
-    // The tool-call options survive an instrument/sound change.
-    expect(opts.swing).toBe(66);
-    expect(opts.drumIntro).toBe(2);
-  });
-
-  it("re-applies the same tool options under a different instrument", () => {
-    const toolSynthOptions = { swing: 60, drumIntro: 1 };
-    const before = buildSynthOptions({
-      instrument: "Acoustic Grand Piano",
-      soundFont: "default",
-      toolSynthOptions,
-    });
-    const after = buildSynthOptions({
-      instrument: "Cello",
-      soundFont: "dry",
-      toolSynthOptions,
-    });
-
-    expect(before.program).toBe(0);
-    expect(after.program).toBe(42);
-    expect(after.soundFontVolumeMultiplier).toBe(0.4);
-    for (const key of ["swing", "drumIntro"] as const) {
-      expect(after[key]).toBe(before[key]);
-    }
-  });
-
-  it("falls back to piano and the default bank for unknown names", () => {
-    const opts = buildSynthOptions({ instrument: "Theremin" });
-    expect(opts.program).toBe(0);
-    expect(opts.soundFontUrl).toContain("FluidR3_GM");
+  it("is left out of a prepared call when there is none", () => {
+    const countIn = (value: number) => prepareToolInput({ abcNotation: BASE_ABC, drumIntro: value }).countIn;
+    expect([countIn(2), countIn(0)]).toEqual([2, undefined]);
   });
 });
 
@@ -352,8 +268,6 @@ describe("buildSynthOptions", () => {
 // `.toLowerCase()` on a function and threw
 // `TypeError: instrument.toLowerCase is not a function` — a nonsense
 // instrument name became a crash instead of the honest "no such instrument".
-// `buildSynthOptions({instrument:"constructor"})` likewise handed abcjs a
-// FUNCTION as its GM `program`.
 // =============================================================================
 
 describe("prototype keys are not instruments (Codex #17)", () => {
@@ -386,21 +300,10 @@ describe("prototype keys are not instruments (Codex #17)", () => {
     }
   });
 
-  it("buildSynthOptions returns a numeric GM program for them", () => {
-    for (const key of PROTOTYPE_KEYS) {
-      const opts = buildSynthOptions({ instrument: key });
-      expect(typeof opts.program).toBe("number");
-      expect(opts.program).toBe(0);
-    }
-  });
-
   it("isStyleName and isSoundFontName reject them", () => {
     for (const key of PROTOTYPE_KEYS) {
       expect(isStyleName(key)).toBe(false);
       expect(isSoundFontName(key)).toBe(false);
-      // applyStyleToAbc must therefore leave the score alone rather than
-      // splicing an inherited value in after the K: line.
-      expect(applyStyleToAbc(BASE_ABC, key)).toBe(BASE_ABC);
     }
   });
 

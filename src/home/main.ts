@@ -1,14 +1,23 @@
 import "./home.css";
 import "../stage/stage.css";
 import pieces from "../generated/home-pieces.json";
+import { SOUNDFONTS } from "../music-logic.js";
+import { LiveRoom } from "../room-reverb.js";
+import type { Sound } from "../score/sounds.js";
+import { encodeShareParam } from "../shared/share-url.js";
+import { Player } from "../sound/player.js";
+import { Samples } from "../sound/samples.js";
+import { LiveVoice } from "../stage/live-voice.js";
 import { playersFrom } from "../stage/stage-model.js";
 import { StageView } from "../stage/stage-view.js";
-import { encodeShareParam } from "../shared/share-url.js";
-import { Band, type TimedNote } from "./band.js";
+import type { PackedSound } from "./pieces.js";
 
-interface Piece { ask: string; tempo: string; band: string; title: string; seconds: number; beat: number; notes: TimedNote[] }
+interface Piece { ask: string; tempo: string; band: string; title: string; seconds: number; beat: number; sounds: Sound[] }
 
-const PIECES = pieces as unknown as Piece[];
+const PIECES: Piece[] = pieces.map((piece) => ({
+  ...piece,
+  sounds: (piece.sounds as PackedSound[]).map(([voice, program, pitch, at, hold, release, gain, fades], id) => ({ id, voice, program, pitch, at, hold, release, gain, fades })),
+}));
 const PATTERN = `// Change anything while it plays
 setcpm(30)
 stack(
@@ -17,12 +26,23 @@ stack(
   note("<[eb4,g4,c5] [c4,eb4,ab4]>").s("triangle").struct("x ~ x ~ ~ x ~ ~").room(0.5).gain(0.5)
 ).pianoroll()`;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const band = new Band();
+// Sounds can be fetched and decoded before anyone presses anything. The context that plays them waits for a press.
+let ctx: AudioContext | undefined;
+const audio = () => (ctx ??= new AudioContext());
+const decoder = new OfflineAudioContext(1, 1, 44100);
+const samples = new Samples(() => decoder, SOUNDFONTS.default);
+const room = new LiveRoom();
+const output = (context: AudioContext) => room.inputFor(context);
+const player = new Player({ context: audio, output, samples, on: () => reflect(player.playing), hidden: () => document.hidden });
+const hands = new LiveVoice({ context: audio, output, samples });
 const stage = new StageView({
-  position: () => band.position(),
-  noteOn: (program, pitch, velocity) => void band.press(program, pitch, velocity),
-  noteOff: (program, pitch) => band.release(program, pitch),
-  warm: (program, low, high) => band.warm(Array.from({ length: high - low + 1 }, (_, i) => [program, low + i] as const)),
+  position: () => ({ t: player.position, running: player.playing }),
+  noteOn(program, pitch, velocity) {
+    void audio().resume();
+    hands.noteOn(program, pitch, velocity);
+  },
+  noteOff: (program, pitch) => hands.noteOff(program, pitch),
+  warm: (program, low, high) => void hands.preload(program, low, high),
 });
 $("stage").append(stage.el);
 stage.setVisible(true);
@@ -30,45 +50,30 @@ stage.setVisible(true);
 const play = $<HTMLButtonElement>("play");
 const list = $("movements");
 let current = 0;
-let playing = false;
-
-const notesOf = (piece: Piece) => piece.notes.map((n) => [n[0], n[1]] as const);
 
 function show(index: number): void {
   current = index;
-  const piece = PIECES[index]!;
-  const tracks = new Map<number, { pitch: number; instrument: number; start: number; end: number; volume: number }[]>();
-  for (const [instrument, pitch, start, seconds] of piece.notes) {
-    const track = tracks.get(instrument) ?? [];
-    track.push({ pitch, instrument, start, end: start + seconds, volume: 80 });
-    tracks.set(instrument, track);
-  }
-  stage.setPlayers(playersFrom([...tracks.values()], 1), piece.title, piece.beat);
-  $("ask").textContent = `\u201c${piece.ask}\u201d`;
-  $("tempo").textContent = piece.tempo;
+  const { sounds, seconds, title, beat } = PIECES[index]!;
+  player.pause();
+  player.load({ sounds, begins: 0, seconds }, 0);
+  stage.setPlayers(playersFrom(sounds), title, beat);
+  $("ask").textContent = `\u201c${PIECES[index]!.ask}\u201d`;
+  $("tempo").textContent = PIECES[index]!.tempo;
   list.querySelectorAll("button").forEach((b, i) => b.setAttribute("aria-pressed", String(i === index)));
 }
 
 function reflect(on: boolean): void {
-  playing = on;
   play.classList.toggle("playing", on);
   play.setAttribute("aria-label", on ? "Stop" : `Play ${PIECES[current]!.title}`);
   $("play-word").textContent = on ? "Stop" : "Play";
 }
 
-async function start(): Promise<void> {
-  const piece = PIECES[current]!;
-  reflect(true);
-  if (!(await band.play(piece.notes, piece.seconds + 1.5))) return;
-  const watch = setInterval(() => {
-    if (band.position().running && playing) return;
-    clearInterval(watch);
-    if (playing && !band.position().running) {
-      band.stop();
-      reflect(false);
-    }
-  }, 200);
+function start(): void {
+  void audio().resume();
+  void player.play();
 }
+/** Fetch a piece's sounds, in the order it needs them. */
+const warm = (piece: Piece) => { for (const s of piece.sounds) samples.load(s.program, s.pitch).catch(() => {}); };
 
 PIECES.forEach((piece, i) => {
   const item = document.createElement("li");
@@ -81,11 +86,10 @@ PIECES.forEach((piece, i) => {
   who.className = "m-band";
   who.textContent = piece.band;
   button.append(ask, who);
-  button.addEventListener("pointerenter", () => band.warm(notesOf(piece)));
+  button.addEventListener("pointerenter", () => warm(piece));
   button.addEventListener("click", () => {
-    band.stop();
     show(i);
-    void start();
+    start();
     if ($("stage").getBoundingClientRect().top < 0) $("system").scrollIntoView({ behavior: "smooth", block: "start" });
   });
   item.append(button);
@@ -93,10 +97,9 @@ PIECES.forEach((piece, i) => {
 });
 
 play.addEventListener("click", () => {
-  if (playing) {
-    band.stop();
-    reflect(false);
-  } else void start();
+  if (!player.playing) return start();
+  player.pause();
+  player.seek(0);
 });
 
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-copy]"))
@@ -116,4 +119,4 @@ $<HTMLAnchorElement>("pattern").href = `/play?c=${encodeShareParam(PATTERN)}`;
 show(0);
 reflect(false);
 // The first piece's notes are here before the first press.
-requestIdleCallback?.(() => band.warm(notesOf(PIECES[0]!))) ?? setTimeout(() => band.warm(notesOf(PIECES[0]!)), 300);
+requestIdleCallback?.(() => warm(PIECES[0]!)) ?? setTimeout(() => warm(PIECES[0]!), 300);
