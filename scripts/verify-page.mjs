@@ -60,6 +60,26 @@ for (const [name, abc] of scores) for (const width of [340, 760]) {
   }, [abc, width]);
   if (!drawn || shown < drawn || !ids || missing || bare || shared) failures.push(`${name} at ${width}px: ${drawn} symbols, ${shown} shown, ${ids} boxes, ${missing} notes without a head, ${bare} lines without a staff, ${shared} shapes claimed by two notes`);
 }
+
+// Words stay on the page in whatever font the device has. Ours is replaced by a wide one, as on Linux and Android.
+await page.addStyleTag({ content: readFileSync(new URL("src/page/page.css", root), "utf8") + `
+  #page { width: 380px }
+  @font-face { font-family: "Iowan Old Style"; src: local("Courier New"), local("CourierNewPSMT"), local("Liberation Mono"), local("DejaVu Sans Mono") }
+  @font-face { font-family: "Iowan Old Style"; font-weight: bold; src: local("Courier New Bold"), local("CourierNewPS-BoldMT"), local("Liberation Mono Bold"), local("DejaVu Sans Mono Bold") }` });
+const edges = `X:1\nT:A title much longer than any phone is wide, and then some more of it\nC:Somebody With a Long Name, arranged by another\nM:4/4\nL:1/4\nK:C\nV:1 name="Contrabassoon"\nCDEF|GABc|cBAG|FED"^a remark that runs well past the end of the line"C|\nw: a-men a-men a-men a-men a-men a-men a-men strengths\nCDEF|]\n`;
+for (const [name, abc] of [["words at the edges", edges], ...scores]) {
+  const out = await page.evaluate(async ([abc]) => {
+    await Promise.all(["", "bold "].map((weight) => document.fonts.load(`${weight}12px "Iowan Old Style"`)));
+    const at = document.getElementById("page");
+    at.replaceChildren(...studio.buildPage(studio.drawScore(abc, 380).page).lines);
+    const { left, right } = at.getBoundingClientRect();
+    return [...at.querySelectorAll("text")].filter((t) => t.textContent.trim()).flatMap((t) => {
+      const box = t.getBoundingClientRect();
+      return box.left < left - 1.5 || box.right > right + 1.5 ? [`"${t.textContent}" ${Math.round(box.left - left)}..${Math.round(box.right - left)}`] : [];
+    });
+  }, [abc]);
+  if (out.length) failures.push(`${name}: off a 380 px page: ${out.slice(0, 3).join(", ")}`);
+}
 await browser.close();
 console.log(`${BROWSER}: ${Object.keys(proofs).length} hostile scores, ${scores.length} real ones at two widths`);
 for (const failure of failures) console.log(`FAIL ${failure}`);

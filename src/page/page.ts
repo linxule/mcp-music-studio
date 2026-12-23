@@ -224,10 +224,40 @@ export function buildPage(markup: string[]): Page {
       svg.setAttribute("fill", "currentColor");
       copy(from, svg, fontOf(from, { ...plain, music: true, size: MUSIC_SIZE }));
       claimHeads(svg, notes);
+      keepIn(svg);
       return svg;
     });
   });
   return { lines, notes };
+}
+
+/**
+ * The engine places words by letter widths of its own; the font that is here may be
+ * wider. Words that would leave the page move in, and shrink if they are longer than it.
+ */
+function keepIn(svg: SVGSVGElement): void {
+  const across = Number(svg.getAttribute("viewBox")?.split(/[\s,]+/)[2]);
+  if (!across) return;
+  for (const text of svg.querySelectorAll("text")) {
+    let [left, scale] = [0, 1];
+    for (let g = text.parentElement; g && g !== (svg as Element); g = g.parentElement) {
+      const [, x, s] = /^translate\(\s*(-?[\d.]+)[^)]*\)(?:\s*scale\(([\d.]+)\))?$/.exec(g.getAttribute("transform") ?? "translate(0)") ?? [];
+      left = Number(x) + left * Number(s ?? 1);
+      scale *= Number(s ?? 1);
+    }
+    const x = Number(text.getAttribute("x"));
+    const size = Number(text.getAttribute("font-size"));
+    if (!Number.isFinite(left + x) || text.hasAttribute("transform") || text.querySelector("tspan")) continue;
+    let wide = scale * widthOf(text.textContent!, { size, music: false, sans: text.classList.contains("sans"), bold: text.hasAttribute("font-weight"), italic: text.hasAttribute("font-style") });
+    if (wide > across) {
+      text.setAttribute("font-size", ((size * across) / wide).toFixed(2));
+      wide = across;
+    }
+    const anchor = text.getAttribute("text-anchor");
+    const starts = left + scale * x - (anchor === "middle" ? wide / 2 : anchor === "end" ? wide : 0);
+    const by = Math.max(0, Math.min(starts, across - wide)) - starts;
+    if (Math.abs(by) > 0.05) text.setAttribute("x", (x + by / scale).toFixed(1));
+  }
 }
 
 /** Its heads, and the accidentals before them, light up with a note. Each belongs to the nearest box it lies under. */
