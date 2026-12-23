@@ -2461,6 +2461,10 @@ async function renderAbc(
 const app = new App(
   { name: "Music Studio", version: VERSION },
   { availableDisplayModes: ["inline", "fullscreen"], tools: { listChanged: true } },
+  // The SDK's own WebMCP bridge stays off (webmcp-relay.ts does this job): it would
+  // offer play and swap on a shared page before anyone has pressed Play, hide why a
+  // call failed, and drop the hint that a stranger wrote the content.
+  { autoResize: true, webMcpBridge: false },
 );
 appInstance = app;
 

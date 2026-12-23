@@ -2,8 +2,10 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+import { buildEngine } from "./scripts/build-engine.mjs";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
+buildEngine();
 
 // The Worker imports the built widgets as text (`wrangler.config.ts` -> rules: Text).
 // Vite has its own opinions about .html, so teach the test runner the same rule.

@@ -275,7 +275,7 @@ describe("convertAbcToStrudel & describeAbc properties", () => {
           const shape = describeAbc(abc);
           expect(shape.bars).toBe(expectedBars);
 
-          const res = convertAbcToStrudel({ abcNotation: abc }, ABCJS.parseOnly);
+          const res = convertAbcToStrudel({ abcNotation: abc });
           expect(res.ok).toBe(true);
           if (!res.ok) return;
           expect(staticCheckStrudel(res.code)).toBeNull();

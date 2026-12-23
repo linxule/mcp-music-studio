@@ -99,6 +99,10 @@ const STRUDEL_CDN = "https://unpkg.com/@strudel/repl@1.3.0";
 const app = new App(
   { name: "Strudel Live Pattern", version: VERSION },
   { availableDisplayModes: ["inline", "fullscreen"], tools: { listChanged: true } },
+  // The SDK's own WebMCP bridge stays off (webmcp-relay.ts does this job): it would
+  // offer play and swap on a shared page before anyone has pressed Play, hide why a
+  // call failed, and drop the hint that a stranger wrote the content.
+  { autoResize: true, webMcpBridge: false },
 );
 
 const playBtn = document.getElementById("play-btn") as HTMLButtonElement;
@@ -1759,6 +1763,11 @@ async function renderPattern(args: Record<string, unknown>, permit?: Promise<boo
       await editor.evaluate(true);
     } else {
       setStatus(`Ready — click Play or Ctrl+Enter${soundfontNote}`, "normal");
+      if (earlyPress) {
+        const { trusted } = earlyPress;
+        earlyPress = null;
+        void pressPlay(trusted);
+      }
     }
   } catch (err) {
     if (superseded()) return;
@@ -1780,9 +1789,16 @@ let playPresses = 0;
 playBtn.addEventListener("click", (event) => void pressPlay(event.isTrusted));
 
 /** The Play button's press — also the watch page's tap-to-start. */
+/** A press made while Strudel was still loading, honoured once it is ready. */
+let earlyPress: { trusted: boolean } | null = null;
+
 async function pressPlay(trusted: boolean): Promise<void> {
   const editor = getEditor();
-  if (!editor) return;
+  if (!editor) {
+    earlyPress = earlyPress ? null : { trusted };
+    setStatus(earlyPress ? "Loading Strudel... it will play when ready" : "Loading Strudel...");
+    return;
+  }
   playPresses++;
   // resume() runs here, synchronously inside the gesture — the only place
   // WebKit honours it. Evaluation below does not wait for it.

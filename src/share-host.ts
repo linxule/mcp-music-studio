@@ -25,7 +25,7 @@
 // =============================================================================
 
 import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge";
-import { createWidgetToolRelay } from "./webmcp-relay";
+import { createWidgetToolRelay, findModelContext } from "./webmcp-relay";
 import { shareRelayAnnotations, shareRelayExclude } from "./share-relay-policy";
 import { enterStageFullscreen, leaveStageFullscreen, stageIsFullscreen, VIEWPORT_FILL_CLASS } from "./share-fullscreen";
 
@@ -166,7 +166,11 @@ async function mount(): Promise<void> {
     annotate: shareRelayAnnotations,
     onError: (error, what) => console.warn(`WebMCP relay: ${what}:`, error),
   });
-  const syncRelay = () => void relay?.refresh().catch((error) => console.warn("WebMCP relay: listing the player's tools failed:", error));
+  let toolsReady = () => {};
+  findModelContext()?.waitForToolsUntil?.(new Promise<void>((resolve) => { toolsReady = resolve; }));
+  const syncRelay = () => void relay?.refresh()
+    .catch((error) => console.warn("WebMCP relay: listing the player's tools failed:", error))
+    .finally(toolsReady);
   // A tool the widget adds or changes after it initialised (tools/list_changed).
   if (relay) bridge.setNotificationHandler("notifications/tools/list_changed", syncRelay);
   addEventListener("pagehide", () => relay?.dispose());

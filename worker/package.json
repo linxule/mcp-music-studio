@@ -9,10 +9,10 @@
     "build": "cf build"
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "^2.4.0",
-    "abcjs": "~6.7.1",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "abcjs": "^6.7.3",
     "acorn": "^8.19.0",
-    "tonal": "^6.5.1",
+    "tonal": "^6.20.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

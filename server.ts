@@ -5,12 +5,10 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import ABCJS from "abcjs";
 import {
   createPlaySheetMusicResult,
   type ParseOnlyFn,
 } from "./src/server-logic.js";
-import type { ParseOnlyFn as AbcParseOnlyFn } from "./src/shared/abc-to-strudel.js";
 import { generatePlayerHtml } from "./src/browser-fallback.js";
 import { type StrudelGuideTopic } from "./src/strudel-guide.js";
 import { ABC_GUIDE_TOPICS, ABC_GUIDES } from "./src/abc-guide.js";
@@ -109,9 +107,8 @@ export async function handleAnalyzeHarmony(
 
 export async function handleConvertAbcToStrudel(
   args: z.infer<typeof convertAbcInputSchema>,
-  parseOnly: AbcParseOnlyFn = ABCJS.parseOnly as unknown as AbcParseOnlyFn,
 ): Promise<CallToolResult> {
-  return buildConvertAbcResult(args, parseOnly);
+  return buildConvertAbcResult(args);
 }
 
 export async function handleGetStrudelGuide(
@@ -152,7 +149,6 @@ export function createServer(options?: ServerOptions): McpServer {
   registerSharedCapabilities(server, {
     createShare: uploadShare,
     context7ApiKey: process.env.CONTEXT7_API_KEY,
-    parseAbc: ABCJS.parseOnly as unknown as AbcParseOnlyFn,
     readSheetHtml: () => fs.readFile(path.join(DIST_DIR, "mcp-app.html"), "utf-8"),
     readStrudelHtml: () => fs.readFile(path.join(DIST_DIR, "strudel-app.html"), "utf-8"),
   });

@@ -1,0 +1,192 @@
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { perform } from "../../src/score/perform.js";
+import { add, equal, toNumber } from "../../src/score/ratio.js";
+import { readScore } from "../../src/score/read.js";
+import { played, playedBars, unroll } from "../../src/score/unroll.js";
+
+const HEAD = "X:1\nM:4/4\nL:1/4\nQ:1/4=60\nK:C\n";
+const orderOf = (body: string) => playedBars(readScore(`${HEAD}${body}\n`).voices[0]!.bars);
+
+// A piece is planned first and written down second, so the expected order never
+// comes from the code under test.
+interface Plan {
+  body: number;
+  /** Bars and passes of each ending; none for a plain repeat or a section played once. */
+  endings: { bars: number; passes: number[] }[];
+  times: number;
+}
+
+const plans = fc.array(
+  fc.record({
+    body: fc.integer({ min: 1, max: 4 }),
+    shape: fc.constantFrom("once", "repeat", "thrice", "1|2", "1,2|3", "1-2|3", "1|2|3", "1,3|2,4"),
+    lengths: fc.array(fc.integer({ min: 1, max: 3 }), { minLength: 3, maxLength: 3 }),
+  }),
+  { minLength: 1, maxLength: 5 },
+);
+type Shape = "once" | "repeat" | "thrice" | "1|2" | "1,2|3" | "1-2|3" | "1|2|3" | "1,3|2,4";
+const PASSES: Partial<Record<Shape, number[][]>> = {
+  "1|2": [[1], [2]], "1,2|3": [[1, 2], [3]], "1-2|3": [[1, 2], [3]], "1|2|3": [[1], [2], [3]], "1,3|2,4": [[1, 3], [2, 4]],
+};
+
+function planned({ body, shape, lengths }: { body: number; shape: Shape; lengths: number[] }): Plan {
+  const passes = PASSES[shape] ?? [];
+  const endings = passes.map((p, i) => ({ bars: lengths[i]!, passes: p }));
+  return { body, endings, times: shape === "once" ? 1 : shape === "thrice" ? 3 : shape === "repeat" ? 2 : Math.max(...passes.flat()) };
+}
+
+function expected(sections: Plan[]): number[] {
+  const order: number[] = [];
+  let at = 0;
+  for (const { body, endings, times } of sections) {
+    const starts = endings.map((_, i) => at + body + endings.slice(0, i).reduce((sum, e) => sum + e.bars, 0));
+    for (let pass = 1; pass <= times; pass++) {
+      for (let i = 0; i < body; i++) order.push(at + i);
+      endings.forEach((e, k) => { if (e.passes.includes(pass)) for (let i = 0; i < e.bars; i++) order.push(starts[k]! + i); });
+    }
+    at += body + endings.reduce((sum, e) => sum + e.bars, 0);
+  }
+  return order;
+}
+
+/** Write the plan as ABC; `pick` chooses among the ways people spell the same bar line. */
+function write(sections: Plan[], shapes: Shape[], pick: (choices: string[]) => string): string {
+  let abc = "";
+  sections.forEach(({ body, endings }, s) => {
+    const repeats = shapes[s] !== "once";
+    const colons = shapes[s] === "thrice" ? "::" : ":";
+    const next = shapes[s + 1];
+    const nextRepeats = next !== undefined && next !== "once";
+    if (s === 0 && repeats) abc += pick(["|:", "", "[|:"]);
+    const bars = (n: number) => Array(n).fill("CDEF").join(pick(["|", " | ", "|\n", "|\n|"]));
+    const open = nextRepeats ? "|:" : "";
+    abc += bars(body);
+    if (!endings.length) {
+      if (!repeats) abc += next === undefined ? pick(["|]", "|", "||"]) : nextRepeats ? pick(["|:", "||:", "|\n|:", "||\n|:"]) : pick(["|", "||"]);
+      else if (nextRepeats && colons === ":") abc += pick(["::", ":|:", ":||:", ":|\n|:", ":| |:"]);
+      else abc += `${colons}|${open ? `\n${open}` : ""}`;
+      return;
+    }
+    endings.forEach((ending, k) => {
+      const label = shapes[s]!.split("|")[k]!;
+      const final = k === endings.length - 1;
+      const glue = k === 0 ? "|" : ":|";
+      abc += pick([`${glue}${label} `, `${glue} [${label} `, `${glue}\n[${label} `]) + bars(ending.bars);
+      if (final) abc += pick(["||", "|]"]) + (open ? `\n${open}` : "");
+    });
+  });
+  return abc;
+}
+
+describe("the order the music is played in", () => {
+  it("is the order it was planned in, however the bar lines are spelled", () => {
+    fc.assert(fc.property(plans, fc.infiniteStream(fc.nat()), (shapes, stream) => {
+      const sections = shapes.map(planned);
+      const choices = stream[Symbol.iterator]();
+      const abc = write(sections, shapes.map((s) => s.shape), (options) => options[(choices.next().value as number) % options.length]!);
+      expect(orderOf(abc), abc).toEqual(expected(sections));
+    }), { numRuns: 1500 });
+  });
+
+  // Shapes from real tunes where the players we compared with disagree or fail.
+  it.each([
+    ["a double bar inside a first ending", "|:C4|D4|1 E4||F4:|2 G4|A4||", [0, 1, 2, 3, 0, 1, 4, 5]],
+    ["endings with no repeat sign", "C4|D4|1 E4|F4|2 G4|A4||", [0, 1, 2, 3, 0, 1, 4, 5]],
+    ["a second ending nothing closes, then another section", "|:C4|D4|1 E4:|2 F4|\nG4|A4|1 B4:|2 c4||", [0, 1, 2, 0, 1, 3, 4, 5, 6, 4, 5, 7]],
+    ["a repeat sign on a bar of its own", "|:C4|D4| :|\n|:E4|F4:|", [0, 1, 0, 1, 2, 3, 2, 3]],
+    ["a stray colon after the ending number", "|:C4|1 :D4:|2 : E4||", [0, 1, 0, 2]],
+    ["a repeat sign after the last ending too", "|:C4|1 D4:|2 E4:|", [0, 1, 0, 2]],
+    ["a third ending where the second should be", "|:C4|1 D4:|3 E4||", [0, 1, 0, 2]],
+    ["an ending that is not one", "C4|3 D4||", [0, 1]],
+    ["a first ending and no second", "|:C4|1 D4:|E4|", [0, 1, 0, 2]],
+    ["an end repeat with no beginning", "C4|D4:|E4|", [0, 1, 0, 1, 2]],
+    ["a pickup before the repeat", "G|:C4|D4:|", [0, 1, 2, 1, 2]],
+    ["no repeats", "C4|D4||E4|]", [0, 1, 2]],
+  ])("%s", (_name, abc, order) => { expect(orderOf(abc)).toEqual(order); });
+
+  it("comes to an end, and leaves no bar unheard, for any scribble of bar lines and numbers", () => {
+    fc.assert(fc.property(fc.array(fc.constantFrom("|", ":", "[", "]", "1", "2", "3", ",", "-", " ", "\n", "C4", "D4"), { maxLength: 60 }), (parts) => {
+      const score = readScore(`${HEAD}${parts.join("")}\n`);
+      const bars = score.voices[0]?.bars ?? [];
+      const order = playedBars(bars);
+      expect([...new Set(order)].toSorted((a, b) => a - b)).toEqual(bars.map((_, i) => i));
+      played(score);
+    }), { numRuns: 1500 });
+  });
+
+  it("asks for no more than ninety-nine times through", () => {
+    expect(orderOf(`|:C4${":".repeat(5000)}|`)).toHaveLength(99);
+    expect(orderOf("|:C4|1-99999 D4:|").length).toBeLessThanOrEqual(198);
+  });
+});
+
+describe("one boundary between bars", () => {
+  it("closes one bar and opens the next, whatever is written there", () => {
+    fc.assert(fc.property(fc.array(fc.constantFrom("|", ":|", "|:", "::", "||", "|]", " ", "\n", "C4", "D2E2", "|1 ", "[2 "), { maxLength: 40 }), (parts) => {
+      for (const { bars } of readScore(`${HEAD}${parts.join("")}\n`).voices)
+        for (let i = 1; i < bars.length; i++) expect(bars[i]!.open).toBe(bars[i - 1]!.close);
+    }), { numRuns: 800 });
+  });
+});
+
+describe("the music written out in full", () => {
+  it("has every note of every passage, in time, still pointing at its notehead", () => {
+    fc.assert(fc.property(plans, (shapes) => {
+      const sections = shapes.map(planned);
+      const score = readScore(HEAD + write(sections, shapes.map((s) => s.shape), (o) => o[0]!) + "\n");
+      const heard = played(score).voices[0]!.notes;
+      const written = score.voices[0]!.notes;
+      expect(heard.map((n) => n.id)).toEqual(expected(sections).flatMap((bar) => written.filter((n) => n.bar === bar).map((n) => n.id)));
+      for (let i = 1; i < heard.length; i++) expect(equal(heard[i]!.at, add(heard[i - 1]!.at, heard[i - 1]!.dur))).toBe(true);
+    }), { numRuns: 300 });
+  });
+
+  it("goes back to the tempo written where the music goes back to", () => {
+    const score = readScore(`${HEAD}|:CDEF|[Q:1/4=120]CDEF:|\n`);
+    expect(perform(score).voices[0]!.notes.map((n) => n.start)).toEqual(
+      [0, 1, 2, 3, 4, 4.5, 5, 5.5, 6, 7, 8, 9, 10, 10.5, 11, 11.5].map((t) => expect.closeTo(t, 6)));
+  });
+
+  it("follows the repeats in every voice, though only one has them written", () => {
+    const score = readScore("X:1\nM:4/4\nL:1/4\nK:C\nV:1\n|:CDEF|1 GABc:|2 cBAG||\nV:2\nC,4|D,4|E,4|\n");
+    expect(perform(score).voices[1]!.notes.map((n) => n.pitches[0])).toEqual([48, 50, 48, 52]);
+  });
+
+  it("says so when it does not follow a jump written in words", () => {
+    const score = readScore(`${HEAD}!segno!CDEF|!fine!GABc|cBAG!D.C.!|]\n`);
+    expect(perform(score).unplayed).toEqual(["!D.C.!", "!fine!", "!segno!"]);
+  });
+
+  it("is the score itself when nothing repeats", () => {
+    const score = readScore(`${HEAD}CDEF|GABc|]\n`);
+    expect(unroll(score)).toHaveLength(1);
+    expect(played(score)).toBe(score);
+  });
+});
+
+describe("ties", () => {
+  const heard = (body: string) => perform(readScore(`${HEAD}${body}\n`)).voices[0]!.notes.map((n) => [n.pitches, n.start, n.written]);
+
+  it.each([
+    ["one note of a chord rings on, the new note sounds", "[CE-] [EG]", [[[60], 0, 1], [[64], 0, 2], [[67], 1, 1]]],
+    ["a whole chord rings on", "[CE]-[CE]", [[[60, 64], 0, 2]]],
+    ["a tie to another pitch holds nothing back", "C-D", [[[60], 0, 1], [[62], 1, 1]]],
+    ["a tie into each ending", "|:C2C2-|1 C4:|2 C4||", [[[60], 0, 2], [[60], 2, 6], [[60], 8, 2], [[60], 10, 6]]],
+    ["a tie over the turn, to a different note", "|:C4|D4-:|", [[[60], 0, 4], [[62], 4, 4], [[60], 8, 4], [[62], 12, 4]]],
+  ])("%s", (_name, body, notes) => { expect(heard(body)).toEqual(notes); });
+
+  it("never loses a pitch: all that is written is struck, or rings on from the note before", () => {
+    const pitch = fc.constantFrom("C", "D", "E", "G", "^F");
+    const chord = fc.tuple(fc.uniqueArray(pitch, { minLength: 1, maxLength: 3 }), fc.array(fc.boolean(), { minLength: 3, maxLength: 3 }));
+    fc.assert(fc.property(fc.array(chord, { minLength: 1, maxLength: 12 }), (chords) => {
+      const score = readScore(`X:1\nM:none\nL:1/4\nQ:1/4=60\nK:C\n${chords.map(([ps, ties]) => `[${ps.map((p, i) => p + (ties[i] ? "-" : "")).join("")}]`).join(" ")}\n`);
+      const sounding = perform(score).voices[0]!.notes;
+      for (const note of score.voices[0]!.notes) {
+        const middle = toNumber(note.at) * 4 + 0.5;
+        const now = sounding.filter((n) => n.start < middle && middle < n.start + n.written).flatMap((n) => n.pitches);
+        expect(now.toSorted()).toEqual(note.pitches.toSorted());
+      }
+    }), { numRuns: 500 });
+  });
+});

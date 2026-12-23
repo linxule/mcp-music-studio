@@ -24,3 +24,9 @@ declare module "abcjs/src/synth/pitch-to-note-name.js" {
   const pitchToNoteName: Record<number, string>;
   export default pitchToNoteName;
 }
+
+/** GM program → the instrument name abcjs and its sample folders use; 128 is "percussion". */
+declare module "abcjs/src/synth/instrument-index-to-name.js" {
+  const instrumentIndexToName: readonly string[];
+  export default instrumentIndexToName;
+}

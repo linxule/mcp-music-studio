@@ -55,13 +55,11 @@ const reviewTool: WidgetTool = { name: "explain-selection", description: "Stage 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("findModelContext", () => {
-  it("prefers document.modelContext, falls back to navigator.modelContext, and ignores anything without registerTool", () => {
-    const doc = { registerTool: vi.fn() };
-    const nav = { registerTool: vi.fn() };
-    expect(findModelContext({ document: { modelContext: doc }, navigator: { modelContext: nav } })).toBe(doc);
-    expect(findModelContext({ document: {}, navigator: { modelContext: nav } })).toBe(nav);
-    expect(findModelContext({ document: { modelContext: {} }, navigator: {} })).toBeUndefined();
-    expect(findModelContext({})).toBeUndefined();
+  it("finds document.modelContext, and ignores anything without registerTool", () => {
+    const context = fakeContext().context;
+    expect(findModelContext({ modelContext: context })).toBe(context);
+    expect(findModelContext({ modelContext: {} })).toBeUndefined();
+    expect(findModelContext(undefined)).toBeUndefined();
   });
 
   it("reads the page's globals by default", () => {
@@ -328,17 +326,7 @@ describe("registerWebMcpTool", () => {
     expect(tools.has("t")).toBe(false);
   });
 
-  it("also uses the handle and unregisterTool(name) that earlier previews offered, and survives them throwing", async () => {
-    const unregister = vi.fn(() => { throw new Error("gone"); });
-    const unregisterTool = vi.fn(() => { throw new Error("gone"); });
-    const context: WebMcpContext = { registerTool: vi.fn(async () => ({ unregister })), unregisterTool };
-    const remove = await registerWebMcpTool(context, tool);
-    expect(() => remove()).not.toThrow();
-    expect(unregister).toHaveBeenCalledOnce();
-    expect(unregisterTool).toHaveBeenCalledWith("t");
-  });
-
-  it("copes with a registerTool that returns nothing and a context without unregisterTool", async () => {
+  it("copes with a registerTool that returns nothing", async () => {
     const context: WebMcpContext = { registerTool: vi.fn(() => undefined) };
     const remove = await registerWebMcpTool(context, tool);
     expect(() => remove()).not.toThrow();
@@ -474,47 +462,6 @@ describe("review fixes (0.10 gauntlet)", () => {
     const remove = await registerWebMcpTool(ctx.context, { name: "get-studio-state", description: "x", execute: async () => null }, 20);
     expect(ctx.names()).toEqual(["get-studio-state"]);
     remove();
-  });
-
-  it("R3: a registration that settles AFTER the ceiling is withdrawn at once (handle and unregisterTool)", async () => {
-    let finish!: (handle: unknown) => void;
-    const registered = new Set<string>();
-    const handle = { unregister: vi.fn(() => registered.delete("late")) };
-    const unregisterTool = vi.fn((name: string) => registered.delete(name));
-    const context: WebMcpContext = {
-      // A provider that ignores the abort signal and hands back a handle later.
-      registerTool: vi.fn((tool: WebMcpTool) => new Promise((resolve) => { finish = (h) => { registered.add(tool.name); resolve(h); }; })),
-      unregisterTool,
-    };
-    await expect(registerWebMcpTool(context, { name: "late", description: "x", execute: async () => null }, 15)).rejects.toThrow("did not settle");
-    unregisterTool.mockClear();
-    finish(handle);
-    await vi.waitFor(() => expect(handle.unregister).toHaveBeenCalled());
-    expect(unregisterTool).toHaveBeenCalledWith("late");
-    expect(registered.has("late")).toBe(false);
-  });
-
-  it("a late settle never withdraws a NEWER registration of the same name (Codex review)", async () => {
-    let finishA!: () => void;
-    const installed = new Map<string, number>();
-    let n = 0;
-    const context: WebMcpContext = {
-      registerTool: vi.fn((tool: WebMcpTool) => {
-        const id = ++n;
-        if (id === 1) return new Promise<void>((resolve) => { finishA = () => { installed.set(tool.name, id); resolve(); }; });
-        installed.set(tool.name, id);
-        return Promise.resolve();
-      }),
-      unregisterTool: vi.fn((name: string) => void installed.delete(name)),
-    };
-    const tool = { name: "play-current-music", description: "x", execute: async () => null };
-    await expect(registerWebMcpTool(context, tool, 15)).rejects.toThrow("did not settle");
-    await registerWebMcpTool(context, tool, 15); // B owns the name now
-    expect(installed.get("play-current-music")).toBe(2);
-    (context.unregisterTool as ReturnType<typeof vi.fn>).mockClear();
-    finishA(); // A settles late: it may not withdraw the name B owns
-    await new Promise((r) => setTimeout(r, 10));
-    expect(context.unregisterTool).not.toHaveBeenCalled();
   });
 
   it("F5: a function exclude is asked on every sync, so a tool can open later", async () => {

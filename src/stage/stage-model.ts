@@ -11,7 +11,7 @@
  * (instruments as GM numbers); once primed it takes the map abcjs actually
  * played, after swing, via `sequenceCallback` (instruments as names).
  */
-import ABCJS from "abcjs";
+import instrumentIndexToName from "abcjs/src/synth/instrument-index-to-name.js";
 import { INSTRUMENTS } from "../music-logic";
 import type { FigureKind } from "./figures";
 
@@ -54,7 +54,7 @@ export interface Player {
 export const DRUMS = 128;
 
 /** abcjs's GM program → instrument-name table: the names its note map uses ("percussion" = 128). */
-const instrumentNames: readonly string[] = ABCJS.synth.instrumentIndexToName;
+const instrumentNames: readonly string[] = instrumentIndexToName;
 
 /** GM program → the figure that draws it. Anything without its own figure plays on a keyboard with its name on the screen. */
 export function figureFor(program: number): FigureKind {

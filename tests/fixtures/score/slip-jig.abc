@@ -1,0 +1,42 @@
+X:1
+T:Slip Jig at Four Speeds
+T:tempo canon 2:3:4:5 for string quartet
+C:Claude
+M:9/16
+L:1/16
+Q:"Slip jig, four ways" 3/16=66
+%%stretchlast 1
+%%score [V1 V2 V3 V4]
+K:Ador
+V:V1 name="Vln I" clef=treble
+%%MIDI program 40
+V:V2 name="Vln II" clef=treble
+%%MIDI program 40
+V:V3 name="Vla" clef=alto
+%%MIDI program 41
+V:V4 name="Cello" clef=bass
+%%MIDI program 42
+[V:V1] "^flautando"!ppp!!open!e'6-e'3- | !<(!e'6-!<)!!p!e'3- | !>(!e'6-!>)!!ppp!e'3- | e'6-e'3 |
+[V:V2] z6 "^flautando"!ppp!!open!a3- | !<(!a6-!<)!!p!a3- | !>(!a6-!>)!!ppp!a3- | a6-a3- |
+[V:V3] "^sul tasto"!ppp![A,E]6-[A,E]3- | !<(![A,E]6-!<)!!p![A,E]3- | !>(![A,E]6-!>)!!ppp![A,E]3- | !<(![A,E]6-!<)!!mp![A,E]3 |
+[V:V4] "^quasi slow air"!mf!!tenuto!!~(!A,,3 (2:3:2!~)!E,{G,}E,- (2:3:2E,D, | (2:3:2B,,A,, (2:3:2G,,A,,- (2:3:2!~(!A,,!~)!E, | !tenuto!{G,}E,3 (2:3:2G,F, (2:3:2E,D, | !tenuto!B,,3 (2:3:2!~(!D,!~)!G,- (2:3:2G,E, |
+[V:V1] "^sul pont."!pp!!///!e'6-!///!e'3- | !<(!!///!e'6-!<)!!mf!!///!e'3 | "^ord., mart."!ff!!>!E/E/E/(4:3:2B{d}B- !>(!(4:3:4BzF!>)!!>!E !mf!(4:3:3!^!DE2B |
+[V:V2] !<(!a6-!<)!!mp!a3- | "^sul pont."!///!a6-!///!a3- | !<(!!///!a6-!<)!!f!!///!a3 |
+[V:V3] "^ord., giusto"!f!!>!A,2.E (3:2:3!>!{G}EEE.D !>!B,.A,.G, | !>!A,2.E (3:2:3!>!{G}EEE.G !>!F.E.D | !>!B,2.D (3:2:3!>!GGG.E !>!D.B,.A, |
+[V:V4] "_poco a poco cresc."(2:3:2D,B,, (2:3:2A,,G,,- (2:3:2G,,B,, | (2:3:2A,,G,, (2:3:2!~(!E,,!~)!A,,- !~(!A,,3 | !~)!!tenuto!!~(!A,3 (2:3:2!~)!E,{G,}E, (2:3:2F,G, |
+[V:V1] !<(!!^!{d}B/B/B/(4:3:2z!<)!c !ff!(4:3:2!^!BAF/F/F/ !>(!(4:3:3!>!A!>)!d2z | "^sul pont."!mf!(4:3:4!^!AF!>!ED- !<(!(4:3:4DF!<)!Ez !ff!(4:3:4!>!B,E{G}E{D}E |
+[V:V2] "^ord., mart. poss."!fff!(5:3:3!>!e.f.g(5:4:3a/a/a/ !>(!(5:3:4z!//!d2.e!>)!!>!g !mp!(5:3:4.a.bz2.d | !<(!(5:4:3{f}d/d/d/(5:3:3.B!>!c!<)!.d (5:3:4z!//!g2.eB- !fff!(5:3:5B.d!>!ez.a |
+[V:V3] !ff!!>!G,2.B, !>!A,.G,.E, !>!A,{C}A,{G,}A, | (3:2:3!>!AAA.E !>!{G}E.F.G !>!A2.B |
+[V:V4] !tenuto!A,3 (2:3:2B,C- (2:3:2CA, | "^pesante"!ff!(2:3:2G,E, (2:3:2D,E,- (2:3:2E,G, |
+[V:V1] !>(!!^!e/e/e/(4:3:3B/B/!>)!{d}B !mf!(4:3:3!>!c/c/ze/e/e/ !<(!(4:3:3!^!fg2!<)!!>!e | "^ord."!ff!(4:3:5!^!d/d/BzB- !>(!(4:3:3B!>!d/d/e/e/!>)!e/ !mf!(4:3:6!^!B/B/{d}Bc/c/z |
+[V:V2] "^sul pont."!>(!(5:4:3b/b/b/(5:3:4.G.ab/!>)!b/ !mp!(5:3:5z.a{c'}a!~(!{g}a!~)!A- !<(!(5:3:6A.D.{f}dc/!<)!c/z | (5:4:3!>!A/A/A/(5:3:2G/G/(5:4:3F/F/F/ !fff!(5:3:6.AB/B/z.e!>!d- !>(!(5:3:5d.B,!//!A2d/!>)!d/ |
+[V:V3] (3:2:3!>!ccc.A !>!G.E.D !>!E2.G | (3:2:3!>!AAA.E !>!{G}E.F.G !>!A.G.E |
+[V:V4] !tenuto!!~(!A,3 (2:3:2!~)!E,{G,}E, (2:3:2F,G, | (2:3:2A,G, (2:3:2E,D,- (2:3:2D,B,, |
+[V:V1] "^sul pont."!f!!<(!(4:3:6!^!e'/e'/dB/B/A- (4:3:5A!>!f/f/Ez (4:3:4!^!B,e{G}e!<)!{D}e | [M:9/8]"^subito più intimo"!ffff!!>!.[Ae] z2 z3 "^sul tasto"!pp!(4:3:3!~(!E2!~)!B{d}B (4:3:3!>(!B2A!>)!z z6 |
+[V:V2] !f!!<(!(5:3:6z.cB/B/!>!A,.B (5:3:6d/d/z2.ga/a/ (5:3:5.B!>!d'.a{c'}a!<)!{g}a | [M:9/8]!ffff!!>!.[ae'] z2 "^sul pont."!ppp!(5:3:3a2!~(!d!~)!{f}d2 (5:3:4.e.g.az2 z3 (5:4:5!pppp!a/d/d/e/g/ z z3 |
+[V:V3] !f!!<(!!>!D2.B, !>!A,/A,/.G,E,/E,/ !>!A,{C}A,!<)!{G,}A, | [M:9/8]!ffff!!>!.[A,E] z2 z6 [I:MIDI program 45]"^pizz."!p!(3:2:3A,EE z z3 (3:2:3!pp!A,EE z |
+[V:V4] !<(!(2:3:2A,,G,, (2:3:2!~(!E,,!~)!A,,- !<)!A,,3 | [M:9/8]!ffff!!>!.[A,,E,] z2 "^flautando"!ppp!!open!A,12-A,3- |
+[V:V1] [M:7/16]z3 (4:3:3!ppp!B2Az z | [M:5/16]z4z | [M:9/8]"^flautando"!pppp!!open!e'12-!fermata!e'6 |]
+[V:V2] [M:7/16](5:3:5.a.d.d.e.g z4 | [M:5/16](5:4:5a/d/z/d/z/ z3 | [M:9/8]"^flautando"!pppp!!open!a12-!fermata!a6 |]
+[V:V3] [M:7/16](3:2:3!ppp!A,EE z2z3 | [M:5/16]!pppp!A,2 z3 | [M:9/8][I:MIDI program 41]"^arco"!pppp!!open!A12-!fermata!A6 |]
+[V:V4] [M:7/16]A,7- | [M:5/16]A,4-A,- | [M:9/8]"_al niente"!>(!A,6 !~(!A,6 !~)!!open!!fermata!!>)!E6 |]

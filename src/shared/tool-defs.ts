@@ -24,7 +24,6 @@ import {
   convertAbcToStrudel,
   DEFAULT_STRUDEL_SOUND,
   type AbcToStrudelArgs,
-  type ParseOnlyFn,
 } from "./abc-to-strudel.js";
 import { ABC_GUIDE_TOPICS, ABC_GUIDES } from "../abc-guide.js";
 import { STRUDEL_GUIDE_TOPICS, STRUDEL_GUIDES } from "../strudel-guide.js";
@@ -977,15 +976,8 @@ export const convertAbcInputSchema = z.object({
     ),
 });
 
-/**
- * Shared handler. The abcjs parser is injected so this module stays free of the
- * abcjs import; each transport passes its own `ABCJS.parseOnly`.
- */
-export function buildConvertAbcResult(
-  args: AbcToStrudelArgs,
-  parseOnly: ParseOnlyFn,
-): CallToolResult {
-  const result = convertAbcToStrudel(args, parseOnly);
+export function buildConvertAbcResult(args: AbcToStrudelArgs): CallToolResult {
+  const result = convertAbcToStrudel(args);
   if (!result.ok) {
     return {
       isError: true,
@@ -1145,7 +1137,6 @@ export interface SharedCapabilityHooks {
     get: (key: string) => Promise<string | null>;
     put: (key: string, value: string) => Promise<void>;
   };
-  parseAbc: ParseOnlyFn;
   readSheetHtml: () => Promise<string> | string;
   readStrudelHtml: () => Promise<string> | string;
   strudelCsp?: { resourceDomains: string[]; connectDomains: string[] };
@@ -1241,7 +1232,7 @@ export function registerSharedCapabilities(
       annotations: CONVERT_ABC_ANNOTATIONS,
     },
     async (args: AbcToStrudelArgs) =>
-      buildConvertAbcResult(args, hooks.parseAbc),
+      buildConvertAbcResult(args),
   );
 
   for (const topic of ABC_GUIDE_TOPICS) {

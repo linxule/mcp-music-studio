@@ -3,6 +3,8 @@
 node_modules
 node_modules.nosync/
 dist/
+# joined from vendor/abc2svg by scripts/build-engine.mjs
+src/generated/abc2svg.js
 .mcpregistry_*
 
 # Claude Code project config

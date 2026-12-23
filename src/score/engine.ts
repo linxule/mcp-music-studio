@@ -1,0 +1,158 @@
+/**
+ * @file The only file that touches abc2svg.
+ *
+ * vendor/abc2svg is upstream's source, unedited. Whatever we need to be
+ * different is done here, through the hooks the engine offers:
+ *   - only plain text blocks reach it (it would evaluate `%%beginjs`);
+ *   - every symbol gets its exact time before the engine sorts and spaces them;
+ *   - voices that share a staff share its clef;
+ *   - `%%MIDI` lines, which the engine ignores, are handed on.
+ */
+import { Abc, type AbcSymbol, type AbcVoice } from "../generated/abc2svg.js";
+import { ZERO, add, approximate, mul, ratio, toNumber, type Ratio } from "./ratio.js";
+
+/** The engine's units per whole note. */
+const WHOLE = 1536;
+/** Times are written back to this fraction of a unit, so sums and differences stay exact in a double. */
+const GRID = 2 ** 20;
+
+export const TYPE = { BAR: 0, GRACE: 4, METER: 6, MREST: 7, NOTE: 8, REST: 10, TEMPO: 14 } as const;
+
+export interface Timed {
+  at: Ratio;
+  dur: Ratio;
+}
+
+/** A `%%MIDI` line. `voice` is null when it stands before any `V:` and speaks for the whole tune. */
+export interface Directive {
+  voice: string | null;
+  offset: number;
+  command: string;
+  params: string[];
+}
+
+export interface Parsed {
+  voices: AbcVoice[];
+  times: Map<AbcSymbol, Timed>;
+  info: Record<string, string | undefined>;
+  directives: Directive[];
+}
+
+export interface Listener {
+  /** Once, after parsing and before layout. Layout adds bar symbols of its own at line breaks. */
+  onParsed(parsed: Parsed): void;
+  /** `severe` when notation was lost, not merely odd. */
+  onProblem(message: string, severe: boolean, offset?: number): void;
+  onSvg?(svg: string): void;
+  /** Called with each drawn symbol. */
+  onDrawn?(type: string, start: number, stop: number, x: number, y: number, w: number, h: number): void;
+}
+
+/** Engine units → whole notes. */
+export const units = (x: number): Ratio => (Number.isInteger(x) ? ratio(x, WHOLE) : approximate(x / WHOLE));
+const onGrid = (r: Ratio): number => Math.round(toNumber(r) * WHOLE * GRID) / GRID;
+
+/**
+ * The one clock. The engine rounds each level of a tuplet to a whole unit, so the
+ * time is recomputed from each written value and the tuplets open around it.
+ */
+function timeVoices(voices: AbcVoice[]): Map<AbcSymbol, Timed> {
+  const times = new Map<AbcSymbol, Timed>();
+  const exact = new Map<number, Ratio>(); // the engine's time → ours, for voices that join part-way
+  for (const voice of voices) {
+    const open: { left: number; scale: Ratio }[] = [];
+    let at = ZERO;
+    let expected = 0;
+    for (let s = voice.sym; s; s = s.next) {
+      // A `&` overlay, or a voice brought in by a later %%score, starts away from zero.
+      if (Math.abs(s.time - expected) > 1e-3) at = exact.get(s.time) ?? units(s.time);
+      else if (!open.length && !exact.has(s.time)) exact.set(s.time, at);
+      for (const t of s.tp ?? []) open.push({ left: t.ro, scale: ratio(t.q, t.p) });
+      const length = s.dur ?? 0;
+      let dur = units(length);
+      const counts = s.type === TYPE.NOTE || s.type === TYPE.REST;
+      if (counts && open.length) {
+        const written = open.reduce((d, t) => mul(d, t.scale), units(s.dur_orig ?? length));
+        // `dur=` on a voice scales outside the tuplets; trust the engine there. One unit of
+        // rounding for each open tuplet is not a reason to.
+        if (Math.abs(toNumber(written) * WHOLE - length) <= open.length + 1) dur = written;
+      }
+      expected = s.time + length;
+      times.set(s, { at, dur });
+      at = add(at, dur);
+      if (counts) {
+        for (const t of open) t.left -= 1;
+        while (open.length && open.at(-1)!.left <= 0) open.pop();
+      }
+    }
+  }
+  for (const [s, { at, dur }] of times) {
+    s.time = onGrid(at);
+    if (s.dur) s.dur = onGrid(dur);
+    if (s.type === TYPE.GRACE) for (let g = s.extra; g; g = g.next) g.time = s.time;
+  }
+  return times;
+}
+
+/**
+ * Since 1.23.2 a staff whose voices name different clefs is given an automatic one,
+ * which turns over in the middle of a bar. The first voice's clef is the staff's.
+ */
+function shareClefs(engine: Abc, voices: AbcVoice[]): void {
+  const placed = engine.get_cur_sy().voices;
+  voices.forEach((voice, v) => {
+    const first = voices.findIndex((_, u) => placed[u] && placed[v] && placed[u].st === placed[v].st);
+    if (first >= 0 && first < v && voice.clef && voices[first]!.clef) voice.clef = { ...voice.clef, clef_type: voices[first]!.clef.clef_type };
+  });
+}
+
+/** What the engine calls an error and a player would shrug at. H to W are letters for ornaments a tune defines itself; a stray dash is a lost tie. */
+const HARMLESS = /^(Bad tie|Different bars|Bad character '[-H-Wh-w]'|There cannot be chord symbols on measure bars)/;
+
+export function runEngine(source: string, listener: Listener): void {
+  const directives: Directive[] = [];
+  let times = new Map<AbcSymbol, Timed>();
+  let parsed = false;
+  const engine = new Abc({
+    read_file: () => "",
+    imagesize: "",
+    errbld: (severity, text, _file, offset) => listener.onProblem(text, severity === "error" && !HARMLESS.test(text), offset),
+    get_abcmodel: (_first, voices, _names, info) => {
+      if (parsed) return;
+      parsed = true;
+      listener.onParsed({ voices, times, info, directives });
+    },
+    ...(listener.onSvg ? { img_out: listener.onSvg } : {}),
+    ...(listener.onDrawn ? { anno_stop: listener.onDrawn } : {}),
+  });
+
+  // The parser hands every `begin` block to this method however the directive was
+  // spelled or its prefix changed, so a script cannot get past it by syntax.
+  const block = engine.do_begin_end;
+  engine.do_begin_end = function (type, option, text) {
+    if (type === "text") block.call(this, type, option, text);
+  };
+
+  const firstLabel = source.search(/^V:|\[V:/m);
+  const directive = engine.do_pscom;
+  engine.do_pscom = function (text) {
+    const [name, command, ...params] = text.trim().split(/\s+/);
+    if (name?.toUpperCase() === "MIDI" && command) {
+      const offset = this.get_parse().istart;
+      const voice = firstLabel >= 0 && offset > firstLabel ? this.get_curvoice()?.id ?? null : null;
+      directives.push({ voice, offset, command, params });
+      return;
+    }
+    directive.call(this, text);
+  };
+
+  const adjust = engine.voice_adj;
+  engine.voice_adj = function (staffChange) {
+    adjust.call(this, staffChange);
+    if (staffChange) return; // the voices are still being read
+    times = timeVoices(this.get_voice_tb());
+    shareClefs(this, this.get_voice_tb());
+  };
+
+  engine.tosvg("score", source);
+}

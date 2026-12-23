@@ -8,7 +8,7 @@
  * - 1891878: analyze-harmony emits code Strudel can play
  */
 import fc from "fast-check";
-import { Chord, Note } from "tonal";
+import { Chord, ChordType, Note } from "tonal";
 import { describe, expect, it } from "vitest";
 import strudelScaleFixture from "../fixtures/strudel-scale-names.json";
 import {
@@ -201,5 +201,42 @@ describe("harmony enharmonic invariance properties", () => {
       ),
       { numRuns: 150 },
     );
+  });
+});
+
+describe("the scale offered for a chord", () => {
+  // Every chord type tonal knows, at every root: a finite list, so all of it.
+  const answers = ChordType.all().flatMap((type) => ROOTS.map((root) => `${root}${type.aliases[0]}`)).map((symbol) => {
+    const { ok, text } = analyzeHarmonyResult({ task: "scale-for-chord", chords: [symbol] });
+    const [, name, notes] = /→ \S+ ([^:]+): (.+)/.exec(text) ?? [];
+    return { symbol, ok, name: name!, notes: notes?.split(" ") ?? [], steps: /n\("([^"]+)"\)/.exec(text)![1]!, code: /\.scale\("([^"]+)"\)/.exec(text)![1]! };
+  });
+  const chromas = (notes: readonly string[]) => new Set(notes.map((n) => Note.chroma(n)));
+
+  it("contains every note the chord names", () => {
+    const missing = answers.flatMap(({ symbol, name, notes }) => {
+      const chord = Chord.get(symbol);
+      const scale = chromas(notes);
+      const fifth = Note.chroma(Note.transpose(chord.tonic!, "5P"));
+      const lost = chord.notes.filter((n) => !scale.has(Note.chroma(n)) && !(name === "altered" && Note.chroma(n) === fifth));
+      return lost.length ? [`${symbol} → ${name} lacks ${lost}`] : [];
+    });
+    expect(answers.length).toBeGreaterThan(1900);
+    expect(answers.every((a) => a.ok)).toBe(true);
+    expect(missing).toEqual([]);
+  });
+
+  it("sounds the same notes in Strudel, which brings its own theory library", async () => {
+    const { mini } = await import("@strudel/mini");
+    const { n } = await import("@strudel/core");
+    await import("@strudel/tonal");
+    const seen = new Set<string>();
+    for (const { code, steps, notes, name } of answers.filter((a) => a.code.startsWith("C:"))) {
+      if (seen.has(name)) continue;
+      seen.add(name);
+      const haps = n(mini(steps)).scale(mini(code)).firstCycle();
+      expect(chromas(haps.map((h: { value: { note: string } }) => h.value.note)), code).toEqual(chromas(notes));
+    }
+    expect(seen.size).toBeGreaterThan(15);
   });
 });

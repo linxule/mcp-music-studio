@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Music Studio: ask for a tune, and play along</title>
+  <meta name="description" content="Ask for a tune in Claude or another chat. The score appears, a band plays it, and you can change it, join in, or live-code a beat.">
+  <link rel="canonical" href="https://music-studio.linxule.com/">
+  <link rel="icon" type="image/png" href="/favicon.png">
+</head>
+<body>
+  <main>
+    <header class="title">
+      <p class="poet">Words: you</p>
+      <h1>Music Studio</h1>
+      <p class="composer">Music: Claude</p>
+      <p class="sub">Ask for a tune in a chat. The score appears, a band plays it, and you can change it or join in.</p>
+    </header>
+
+    <section class="system" id="system" aria-label="The band">
+      <div class="direction">
+        <button id="play" type="button"><span class="glyph" aria-hidden="true"></span><span id="play-word">Play</span></button>
+        <p id="ask" class="ask"></p>
+        <p id="tempo" class="tempo"></p>
+      </div>
+      <div id="stage"></div>
+      <p class="press">Press any key, string or drum. Choose an instrument to play it<span class="with-keys"> from your keyboard</span> up close.</p>
+    </section>
+
+    <section class="asks">
+      <h2>Four things to ask for</h2>
+      <ol id="movements"></ol>
+      <p class="code">Prefer beats? <a id="pattern" href="/play">Open a pattern you can edit while it plays</a>.</p>
+    </section>
+
+    <section class="connect">
+      <h2>Put it in your chat</h2>
+      <div class="way">
+        <h3>Claude</h3>
+        <p>Settings, Connectors, Add custom connector. Paste this address. No account needed.</p>
+        <div class="line"><code id="address">https://music-studio.linxule.com/mcp</code><button type="button" data-copy="address">Copy</button></div>
+      </div>
+      <div class="way">
+        <h3>Claude Code</h3>
+        <div class="line"><code id="cc">claude mcp add --transport http music-studio https://music-studio.linxule.com/mcp</code><button type="button" data-copy="cc">Copy</button></div>
+      </div>
+      <div class="way">
+        <h3>On your own computer</h3>
+        <div class="line"><code id="npx">npx -y mcp-music-studio</code><button type="button" data-copy="npx">Copy</button></div>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <a href="https://github.com/linxule/mcp-music-studio">Source and licences</a>
+    <span class="plate">M. S. __VERSION__</span>
+    <a href="/privacy">Privacy</a>
+  </footer>
+  <script type="module" src="/src/home/main.ts"></script>
+</body>
+</html>

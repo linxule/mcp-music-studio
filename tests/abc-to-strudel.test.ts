@@ -1,23 +1,20 @@
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import ABCJS from "abcjs";
 import {
   convertAbcToStrudel,
   GM_PROGRAM_SOUNDS,
   normalizeChordSymbol,
   soundForProgram,
-  type ParseOnlyFn,
 } from "../src/shared/abc-to-strudel";
 import { IREAL_VOICING_SUFFIXES } from "../src/shared/harmony";
 import { ABC_GUIDES } from "../src/abc-guide";
 import { handleConvertAbcToStrudel } from "../server";
 import { readAbcFixture as fixture } from "./helpers/abc-harness";
 
-const parseOnly = ABCJS.parseOnly as unknown as ParseOnlyFn;
-
 function convert(abc: string, args: { voice?: number; sound?: string } = {}) {
-  return convertAbcToStrudel({ abcNotation: abc, ...args }, parseOnly);
+  return convertAbcToStrudel({ abcNotation: abc, ...args });
 }
 
 function ok(abc: string, args: { voice?: number; sound?: string } = {}) {
@@ -66,9 +63,7 @@ describe("convert-abc-to-strudel — fixtures", () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.error).toContain("ABC notation has errors");
-    // abcjs's own diagnostics come through, HTML markup stripped
-    expect(result.error).toContain("Expected");
-    expect(result.error).not.toContain("<span");
+    expect(result.error).toContain("Line 7: No end of chord");
   });
 });
 
@@ -102,6 +97,56 @@ describe("convert-abc-to-strudel — hand-checked bars", () => {
     const result = ok(fixture("07-meter-change.abc"));
     expect(result.bars[2]).toBe("[[g4 a4 b4] [c5@2 g4]]");
     expect(result.dropped).toContain("meter changes (every bar becomes one cycle)");
+  });
+});
+
+describe("convert-abc-to-strudel — the rhythm Strudel plays is the rhythm written", () => {
+  /** Beats of a 4/4 bar: the ABC, and each note's length as a fraction of the beat. */
+  const BEATS: [string, [number, number][]][] = [
+    ["%2", [[1, 1]]], ["% %", [[1, 2], [1, 2]]], ["%3/ %/", [[3, 4], [1, 4]]], ["%/ %/ %", [[1, 4], [1, 4], [1, 2]]],
+    ["(3% % %", [[1, 3], [1, 3], [1, 3]]], ["(3:2:2%2 %", [[2, 3], [1, 3]]], ["(5:4:5%/ %/ %/ %/ %/", Array(5).fill([1, 5])],
+    ["(3:2:5%(3%/ %/ %/ %", [[1, 3], [1, 9], [1, 9], [1, 9], [1, 3]]],
+  ];
+  const beat = fc.record({ shape: fc.nat(BEATS.length - 1), notes: fc.array(fc.record({ step: fc.nat(6), tie: fc.boolean() }), { minLength: 5, maxLength: 5 }) });
+
+  it("for any mix of tuplets, nested tuplets and ties", async () => {
+    const { mini } = await import("@strudel/mini");
+    fc.assert(fc.property(fc.array(beat, { minLength: 4, maxLength: 4 }), (beats) => {
+      // Write the bar, and keep what should sound: a tied note repeats its pitch and only lengthens it.
+      const expected: { note: string; from: number; to: number }[] = [];
+      let tied: number | null = null;
+      let at = 0;
+      const abc = beats.map(({ shape, notes }, b) => {
+        const [text, lengths] = BEATS[shape]!;
+        let k = 0;
+        return text.replace(/%(\d?\/?)/g, (_all, length: string) => {
+          const { step, tie } = notes[k]!;
+          const [n, d] = lengths[k]!;
+          const pitch: number = tied ?? step;
+          const end = at + n / d / 4;
+          if (tied === null) expected.push({ note: "cdefgab"[pitch] + "4", from: at, to: end });
+          else expected.at(-1)!.to = end;
+          const last = b === 3 && k === lengths.length - 1;
+          tied = tie && !last ? pitch : null;
+          at = end;
+          k += 1;
+          return "CDEFGAB"[pitch] + length + (tied === null ? "" : "-");
+        });
+      }).join(" ");
+      const result = ok(`X:1\nM:4/4\nL:1/8\nK:C\n${abc}|\n`);
+      const heard = mini(result.bars[0]!).firstCycle().map((hap: { value: string; whole: { begin: number; end: number } }) =>
+        ({ note: hap.value, from: Number(hap.whole.begin), to: Number(hap.whole.end) }));
+      expect(heard, `${abc}  →  ${result.bars[0]}`).toEqual(expected.map((e) => ({ note: e.note, from: expect.closeTo(e.from, 9), to: expect.closeTo(e.to, 9) })));
+      expect(result.dropped).toEqual([]);
+    }), { numRuns: 600 });
+  });
+
+  it("when a tie leaves a triplet", () => {
+    expect(ok("X:1\nM:4/4\nL:1/8\nK:C\n(3CDE- E2 F2 G2|\n").bars).toEqual(["[[c4 d4 e4@4]@2 f4 g4]"]);
+  });
+
+  it("when a compound bar is short of a beat", () => {
+    expect(ok("X:1\nM:6/8\nL:1/8\nK:C\nCDE FG|CDE FGA|\n").bars[0]).toBe("[[c4 d4 e4]@3 [f4 g4]@2]");
   });
 });
 
@@ -268,7 +313,7 @@ c B A G | F E D C |
       expect(bass.bars).toHaveLength(4);
       expect(bass.bars.slice(0, 2)).toEqual(["[c3]", "[g3]"]);
       expect(bass.bars.slice(2)).toEqual(["~", "~"]);
-      expect(bass.dropped).toContain("voice 2 is silent in 1 system (filled with rests)");
+      expect(bass.dropped).toContain("voice 2 is left out of part of the page (2 bars filled with rests)");
       expect(bass.text).toContain("filled with rests");
     });
 
@@ -320,15 +365,10 @@ describe("convert-abc-to-strudel — bad input", () => {
     expect(result.ok).toBe(false);
   });
 
-  it("survives a parser that throws", () => {
-    const result = convertAbcToStrudel(
-      { abcNotation: "X:1\nK:C\nC|]" },
-      () => {
-        throw new Error("boom");
-      },
-    );
+  it("answers a length the parser cannot survive with an error", () => {
+    const result = convert("X:1\nK:C\nC/0|]");
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error).toContain("boom");
+    if (!result.ok) expect(result.error).toContain("divided by zero");
   });
 });
 

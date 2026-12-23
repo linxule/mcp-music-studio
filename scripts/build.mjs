@@ -58,17 +58,17 @@ async function runPhase(steps) {
   }
 }
 
+await runPhase([["build-engine", "node", ["scripts/build-engine.mjs"]]]);
+
 await runPhase([
   ["sync-version", "bun", ["scripts/sync-version.mjs"]],
   ["build-stage-runtime", "bun", ["scripts/build-stage-runtime.mjs"]],
+  ["build-home", "bun", ["scripts/build-home.ts"]],
 ]);
 
 await runPhase([
   ["tsc --noEmit", "bunx", ["tsc", "--noEmit"]],
   ["tsc -p tsconfig.server.json", "bunx", ["tsc", "-p", "tsconfig.server.json"]],
-  ["vite build (mcp-app.html)", "bunx", ["vite", "build"], { INPUT: "mcp-app.html" }],
-  ["vite build (strudel-app.html)", "bunx", ["vite", "build"], { INPUT: "strudel-app.html" }],
-  ["vite build (share-host.html)", "bunx", ["vite", "build"], { INPUT: "share-host.html" }],
   ["bun build server.ts", "bun", ["build", "server.ts", "--outdir", "dist", "--target", "node"]],
   [
     "bun build strudel-validate-child.ts",
@@ -92,6 +92,10 @@ await runPhase([
     ],
   ],
 ]);
+
+// One at a time: Vite 8.4 refuses a second build of the same project while one runs.
+for (const page of ["mcp-app.html", "strudel-app.html", "share-host.html", "home.html"])
+  await runPhase([[`vite build (${page})`, "bunx", ["vite", "build"], { INPUT: page }]]);
 
 await runPhase([
   ["collect-licenses", "bun", ["scripts/collect-licenses.mjs"]],

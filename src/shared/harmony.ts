@@ -10,7 +10,7 @@
 // (for play-sheet-music) and the Strudel form (for play-live-pattern).
 // =============================================================================
 
-import { Chord, Key, Mode, Note, Progression, Scale } from "tonal";
+import { Chord, Interval, Key, Mode, Note, Progression, Scale } from "tonal";
 
 export const HARMONY_TASKS = [
   "detect-chord",
@@ -576,20 +576,27 @@ const CANNED_PROGRESSIONS: { label: string; major: string[]; minor: string[] }[]
 // to "whole" (not a scale in any tonal version) and printed no notes at all for
 // the two parenthesised names.
 
-/** Canonical tonal scale names this module is allowed to emit. */
+/** Canonical tonal scale names this module may emit, in the order a player would reach for them. */
 export const CHORD_SCALE_NAMES = [
-  "locrian",
-  "whole-half diminished",
-  "whole tone",
-  "altered",
-  "lydian dominant",
-  "lydian",
-  "lydian augmented",
-  "mixolydian",
   "major",
-  "minor",
-  "melodic minor",
+  "mixolydian",
   "dorian",
+  "lydian",
+  "lydian dominant",
+  "melodic minor",
+  "minor",
+  "harmonic minor",
+  "phrygian",
+  "locrian",
+  "whole tone",
+  "lydian augmented",
+  "altered",
+  "whole-half diminished",
+  "half-whole diminished",
+  "locrian #2",
+  "lydian #9",
+  "lydian minor",
+  "double harmonic major",
 ] as const;
 
 export type ChordScaleName = (typeof CHORD_SCALE_NAMES)[number];
@@ -613,52 +620,26 @@ function rootIntervals(chord: ReturnType<typeof Chord.get>): string[] {
   return root.empty ? chord.intervals : root.intervals;
 }
 
+const FIFTH = 7;
+const semitones = (intervals: readonly string[]) => new Set(intervals.map((i) => (((Interval.semitones(i) ?? 0) % 12) + 12) % 12));
+
 /**
- * Chord → chord scale, decided by what the chord actually CONTAINS.
- *
- * The old table matched prose against tonal's `type` string, which meant a
- * symbol whose prose tonal happened to spell differently fell through to a
- * broad `/dominant/` catch-all: `G7b9` is "dominant flat ninth", matched no
- * altered-dominant branch, and was answered with mixolydian — a scale
- * containing the natural 9 the chord explicitly flattens.
+ * Chord → chord scale: the first scale in the list that holds every note the chord
+ * names. Two habits of players come before the list: a chord with no third is heard
+ * as a dominant, and an altered fifth or ninth over a dominant seventh calls for the
+ * altered scale, which is expected to leave out the natural fifth.
  */
 function chordScaleFor(chordName: string): ChordScaleName {
-  const chord = Chord.get(chordName);
-  const intervals = new Set(rootIntervals(chord));
-  const has = (...wanted: string[]) => wanted.every((i) => intervals.has(i));
-  const any = (...wanted: string[]) => wanted.some((i) => intervals.has(i));
-
-  const third = intervals.has("3M") ? "major" : intervals.has("3m") ? "minor" : null;
-  const dominant = third === "major" && intervals.has("7m");
-
-  // Diminished family, innermost first: dim7 (bb7) before m7b5 before the triad.
-  if (has("3m", "5d")) {
-    // tonal spells the dim7's seventh "7d" (a doubly-flattened seventh).
-    if (any("7d", "6M") && !intervals.has("7m")) return "whole-half diminished";
-    return "locrian";
-  }
-  // Altered dominant: any alteration of the 5th or 9th over a dominant 7th.
-  if (dominant && any("5A", "5d", "9m", "9A", "13m", "6m")) return "altered";
-  // Lydian dominant is the one #11 that isn't "altered".
-  if (dominant && any("11A", "4A")) return "lydian dominant";
-  if (dominant) return "mixolydian";
-  // Major sevenths with an explicit alteration, BEFORE the generic branches:
-  // both of these used to fall through to a scale that omits a chord tone the
-  // symbol spells out. Cmaj7#11 got C major (no F#); Cmaj7#5 got C whole tone
-  // (no B, because tonal reads maj7#5 as an augmented seventh — a MAJOR 7th
-  // over an augmented triad, which whole tone cannot contain).
-  const majorSeventh = third === "major" && intervals.has("7M");
-  if (majorSeventh && any("11A", "4A")) return "lydian";
-  if (majorSeventh && intervals.has("5A")) return "lydian augmented";
-  // Augmented triads (no major 7th — those are handled just above).
-  if (third === "major" && intervals.has("5A")) return "whole tone";
-  if (third === "major") return "major";
-  // A minor triad with a major 7th is melodic minor, not dorian.
-  if (third === "minor" && intervals.has("7M")) return "melodic minor";
-  if (third === "minor") return "dorian";
-  // No third at all: sus chords (and power chords) read as dominant.
-  if (any("4P", "2M", "5P")) return "mixolydian";
-  return chord.quality === "Minor" ? "dorian" : "major";
+  const intervals = rootIntervals(Chord.get(chordName));
+  const tones = semitones(intervals);
+  const has = (interval: string) => intervals.includes(interval);
+  const altered = has("3M") && has("7m") && ["5A", "5d", "9m", "9A", "13m", "6m"].some(has);
+  const habit: ChordScaleName[] = altered ? ["altered"] : has("3M") || has("3m") ? [] : ["mixolydian"];
+  const holds = (name: ChordScaleName) => {
+    const scale = semitones(Scale.get(`C ${name}`).intervals);
+    return [...tones].every((tone) => scale.has(tone) || (name === "altered" && tone === FIFTH));
+  };
+  return [...habit, ...CHORD_SCALE_NAMES].find(holds) ?? "major";
 }
 
 // -----------------------------------------------------------------------------
@@ -847,8 +828,7 @@ function suggestProgression(args: AnalyzeHarmonyArgs): HarmonyResult {
     if (unresolved.length) {
       return failure(
         `Could not read roman numerals: ${unresolved.join(", ")}. ` +
-        "Use supported chord qualities, e.g. I, ii7, V7, bVII, vii° or iiø7. " +
-        "Secondary-dominant notation such as V/V is not supported; spell the target chord separately.",
+        "Use supported chord qualities, e.g. I, ii7, V7, V/V, bVII, vii° or iiø7.",
       );
     }
     const chords = converted.map((c) => friendlyChordSymbol(asciiChordSymbol(c)));
@@ -908,7 +888,7 @@ function scaleForChord(args: AnalyzeHarmonyArgs): HarmonyResult {
       `${friendlyChordSymbol(symbol)} (${chord.notes.join(" ")}) → ${chord.tonic} ${scaleName}: ${notes.join(" ")}`,
     );
     lines.push(
-      `  Strudel: n("0 1 2 3 4 5 6").scale("${chord.tonic}:${strudelScaleName(scaleName)}")`,
+      `  Strudel: n("${notes.map((_, i) => i).join(" ")}").scale("${chord.tonic}:${strudelScaleName(scaleName)}")`,
     );
   }
 

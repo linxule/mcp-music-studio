@@ -156,9 +156,10 @@ describe("landing page", () => {
   it("serves HTML carrying the version, connect instructions and favicon link", async () => {
     const res = await get("/");
     expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toBe("text/html");
+    expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
     const html = await res.text();
-    expect(html).toContain(`MCP Music Studio v${VERSION}`);
+    expect(html).toContain(`M. S. ${VERSION}`);
+    expect(html).not.toContain("__VERSION__");
     // The <link rel="icon"> is the whole reason this route is HTML.
     expect(html).toContain('<link rel="icon" type="image/png" href="/favicon.png">');
     expect(html).toContain(

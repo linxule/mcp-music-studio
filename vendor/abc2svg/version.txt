@@ -1,0 +1,1 @@
+abc2svg.version="v1.23.8";abc2svg.vdate="2026-12-20"

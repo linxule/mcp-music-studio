@@ -41,7 +41,8 @@ const scaleTypeOf = (name: string) => {
 const isKnownScale = (name: string) => {
   const parsed = Scale.get(toTonal(name));
   if (parsed.empty) return false;
-  return bundleScaleNames.has(parsed.type);
+  // tonal renames a scale now and then and keeps the old name as an alias; Strudel's bundle has its own tonal.
+  return [parsed.type, ...parsed.aliases].some((name) => bundleScaleNames.has(name));
 };
 
 const SCALE_CALL = /\.scale\(\s*(["'])([^"'\n]*)\1/g;

@@ -605,7 +605,7 @@ describe("H3 — the Strudel snippets are ones Strudel can play", () => {
     });
 
     it("says no rather than guessing", () => {
-      for (const bad of ["N.C.", "rit.", "", "hello", "Cm(add9)"]) {
+      for (const bad of ["N.C.", "rit.", "", "hello"]) {
         expect(irealChordSymbol(bad), bad).toBeNull();
       }
     });
@@ -722,7 +722,7 @@ describe("harmony execution status", () => {
     }
   });
 
-  it.each(["potato", "Vgarbage", "V/V"])("rejects an unresolved numeral %s without emitting broken code", (numeral) => {
+  it.each(["potato", "Vgarbage", "V/potato"])("rejects an unresolved numeral %s without emitting broken code", (numeral) => {
     const result = analyzeHarmonyResult({
       task: "suggest-progression", key: "C", romanNumerals: ["I", numeral, "ii7"],
     });
@@ -730,6 +730,13 @@ describe("harmony execution status", () => {
     expect(result.text).toContain(numeral);
     expect(result.text).not.toContain("ABC:");
     expect(result.text).not.toContain("Strudel:");
+  });
+
+  it("resolves a secondary dominant and a parenthesised extension (tonal 6.20)", () => {
+    const result = analyzeHarmonyResult({ task: "suggest-progression", key: "C", romanNumerals: ["I", "V/V", "V7", "I"] });
+    expect(result.ok).toBe(true);
+    expect(result.text).toContain('ABC: "C" "D" "G7" "C"');
+    expect(irealChordSymbol("Cm(add9)")).toBe("Cmadd9");
   });
 
   it("keeps valid harmony outside the voicing dictionary successful and discloses the silent step", () => {

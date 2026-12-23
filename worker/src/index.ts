@@ -48,9 +48,8 @@ import {
   attachPlayLink,
   withViewId,
 } from "../../src/shared/tool-defs.js";
-import type { ParseOnlyFn } from "../../src/shared/abc-to-strudel.js";
 // Same ABC validation as the local server: abcjs is already in this bundle for
-// convert-abc-to-strudel and the /score share route, so there is no new weight.
+// the /score share route, so there is no new weight.
 import {
   createPlaySheetMusicResult,
   type ParseOnlyFn as SheetParseOnlyFn,
@@ -85,6 +84,7 @@ import { bytesToBase64 } from "../../src/bytes-to-base64.js";
 import sheetMusicHtml from "../../dist/mcp-app.html";
 import strudelHtml from "../../dist/strudel-app.html";
 import shareHostHtml from "../../dist/share-host.html";
+import homeHtml from "../../dist/home.html";
 import { fnv1a32, safeJsonForScript } from "../../src/shared/safe-json.js";
 import { injectTempo } from "../../src/shared/tempo.js";
 import privacyHtml from "../../privacy.html";
@@ -777,7 +777,6 @@ export function createMusicServer(
           put: (key, value) => env.DOCS_CACHE.put(key, value, { expirationTtl: 86400 }),
         }
       : undefined,
-    parseAbc: ABCJS.parseOnly as unknown as ParseOnlyFn,
     readSheetHtml: () => sheetMusicHtml,
     readStrudelHtml: () => strudelHtml,
     // A preview/lab deployment's widget joins sessions on ITS origin.
@@ -1754,27 +1753,10 @@ Content-Signal: search=yes, ai-input=yes, ai-train=yes
     // Landing page (HTML so Google's favicon crawler finds the <link rel="icon">)
     if (url.pathname === "/" || url.pathname === "") {
       return new Response(
-        `<!DOCTYPE html>
-<html><head>
-<meta charset="utf-8">
-<title>MCP Music Studio</title>
-<link rel="canonical" href="https://music-studio.linxule.com/">
-<link rel="icon" type="image/png" href="/favicon.png">
-</head><body style="font-family:system-ui;max-width:520px;margin:40px auto;color:#333">
-<h1>MCP Music Studio v${VERSION}</h1>
-<p>Two-mode creative music studio: scored composition (ABC notation) and live performance (Strudel live coding).</p>
-<h3>Connect</h3>
-<ul>
-<li><strong>claude.ai / Claude Desktop:</strong> Add as Connector: <code>${url.origin}/mcp</code></li>
-<li><strong>Claude Code:</strong> <code>claude mcp add --transport http music-studio ${url.origin}/mcp</code></li>
-<li><strong>npm:</strong> <code>npx -y mcp-music-studio</code></li>
-</ul>
-<p><a href="${SOURCE_URL}">Source &amp; licenses</a></p>
-<p><a href="/privacy">Privacy policy</a></p>
-</body></html>`,
+        homeHtml.replace("__VERSION__", VERSION),
         {
           headers: {
-            "content-type": "text/html",
+            "content-type": "text/html; charset=utf-8",
             Link: '</llms.txt>; rel="llms-txt", </.well-known/mcp/server-card.json>; rel="service-desc"',
           },
         },
