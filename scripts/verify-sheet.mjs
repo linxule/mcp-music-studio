@@ -168,7 +168,7 @@ const litNow = () => f().evaluate(() => [...document.querySelectorAll("[data-not
 const lit = new Set();
 for (const end = Date.now() + 2.2 * 2 * BAR * 1000; Date.now() < end; await sleep(40)) lit.add(await litNow());
 lit.delete(-1);
-check(Math.min(...lit) >= 4 && Math.max(...lit) <= 11 && (await isPlaying()), "a chord added before it leaves the same passage going round", [...lit].join(" "));
+check(Math.min(...lit) === 4 && Math.max(...lit) === 11 && (await isPlaying()), "a chord added before it leaves the same passage going round", [...lit].join(" "));
 await f().fill("#abc-editor", ABC);
 await until(() => f().evaluate(() => ![...document.querySelectorAll("#sheet-music text")].some((t) => t.textContent === "Am")), 4000);
 await sleep(300);
