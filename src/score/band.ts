@@ -1,0 +1,380 @@
+/**
+ * @file The band: bass, chords and drums, worked out from the chord symbols, the
+ *       metre, a style, and the tune's own `%%MIDI` lines.
+ *
+ * What it plays becomes extra voices in the Score, so repeats, tempo, sound and
+ * export need to know nothing about it.
+ */
+import { ZERO, add, compare, equal, mul, ratio, sub, type Ratio } from "./ratio.js";
+import type { Score, ScoreBar, ScoreNote, ScoreVoice } from "./read.js";
+
+export const DRUMS = 128;
+
+// -----------------------------------------------------------------------------
+// Grooves
+// -----------------------------------------------------------------------------
+
+/**
+ * One character per step; the steps share the bar equally. `-` holds the step before,
+ * `.` is silence. Bass: `r` root, `3`, `5`, `f` root then fifth in turn. Chords: `c`.
+ * Drums: `X` strong, `x` plain, `o` light.
+ */
+interface Groove {
+  bass: string;
+  chords: string;
+  /** GM drum, how loud, and its steps. */
+  drums?: [drum: number, volume: number, steps: string][];
+}
+
+interface Style {
+  chords: { program: number; volume: number };
+  bass: { program: number; volume: number };
+  /** By quarter-note beats, or `six` for bars that count in threes. A metre with no groove gets plain backing. */
+  four?: Groove;
+  three?: Groove;
+  six?: Groove;
+}
+
+const [KICK, STICK, SNARE, HAT, PEDAL, RIDE, SHAKER] = [36, 37, 38, 42, 44, 51, 70];
+
+export const STYLES = {
+  rock: {
+    chords: { program: 27, volume: 70 }, bass: { program: 33, volume: 85 },
+    four: { bass: "r-.rr-..", chords: "..c-..c-", drums: [[KICK, 95, "X..xX..."], [SNARE, 95, "..X...X."], [HAT, 60, "xoxoxoxo"]] },
+    three: { bass: "r---..", chords: "..c-c-", drums: [[KICK, 95, "X....."], [SNARE, 85, "..x.x."], [HAT, 60, "xoxoxo"]] },
+    six: { bass: "r--r--", chords: "c--c--", drums: [[KICK, 95, "X....."], [SNARE, 95, "...X.."], [HAT, 60, "xooxoo"]] },
+  },
+  jazz: {
+    chords: { program: 0, volume: 65 }, bass: { program: 32, volume: 85 },
+    four: { bass: "r-3-5-3-", chords: "c-.c....", drums: [[RIDE, 65, "x.xox.xo"], [PEDAL, 60, "..x...x."], [KICK, 35, "x.x.x.x."]] },
+    three: { bass: "r-3-5-", chords: "c-.c..", drums: [[RIDE, 65, "x.xoxo"], [PEDAL, 60, "..x.x."]] },
+  },
+  bossa: {
+    chords: { program: 24, volume: 65 }, bass: { program: 32, volume: 85 },
+    four: { bass: "r-.55-.r", chords: "c-.c-.c-", drums: [[KICK, 75, "x..xx..x"], [STICK, 60, "x..x..x."], [HAT, 45, "xxxxxxxx"]] },
+  },
+  waltz: {
+    chords: { program: 0, volume: 70 }, bass: { program: 32, volume: 80 },
+    three: { bass: "r---..", chords: "..c.c.", drums: [[KICK, 75, "x....."], [HAT, 40, "..x.x."]] },
+  },
+  march: {
+    chords: { program: 61, volume: 65 }, bass: { program: 58, volume: 85 },
+    four: { bass: "r-..5-..", chords: "..c...c.", drums: [[KICK, 90, "X...X..."], [SNARE, 75, "x.oxx.ox"]] },
+    three: { bass: "r-....", chords: "..c.c.", drums: [[KICK, 90, "X....."], [SNARE, 75, "x.oxxo"]] },
+    six: { bass: "r-.5-.", chords: "..c..c", drums: [[KICK, 90, "X..X.."], [SNARE, 75, "x.xx.x"]] },
+  },
+  reggae: {
+    chords: { program: 27, volume: 65 }, bass: { program: 33, volume: 90 },
+    four: { bass: "r-.r-.5-", chords: ".c.c.c.c", drums: [[KICK, 95, "....X..."], [STICK, 80, "....X..."], [HAT, 60, ".x.x.x.x"]] },
+  },
+  folk: {
+    chords: { program: 25, volume: 70 }, bass: { program: 32, volume: 75 },
+    four: { bass: "r-..5-..", chords: "..c-..c-", drums: [[KICK, 50, "x......."], [SHAKER, 35, "..x...x."]] },
+    three: { bass: "r-....", chords: "..c-c-", drums: [[KICK, 50, "x....."]] },
+    six: { bass: "r-.5-.", chords: "..c..c", drums: [[KICK, 50, "x..o.."]] },
+  },
+  classical: {
+    chords: { program: 48, volume: 60 }, bass: { program: 42, volume: 75 },
+    four: { bass: "r---5---", chords: "c---c---" },
+    three: { bass: "r-----", chords: "c-----" },
+    six: { bass: "r--5--", chords: "c--c--" },
+  },
+} satisfies Record<string, Style>;
+export type StyleName = keyof typeof STYLES;
+
+/** Plain backing: bass on the strong beats, chords between them. */
+const PLAIN: Record<string, [bass: string, chords: string]> = {
+  "2/2": ["f-......", "....c-.."], "3/2": ["f-..........", "....c-..c-.."], "4/2": ["f-......f-......", "....c-......c-.."],
+  "2/4": ["f...", "..c."], "3/4": ["f.....", "..c.c."], "4/4": ["f...f...", "..c...c."], "5/4": ["f.....f...", "..c.c...c."],
+  "6/4": ["f...f...f...", "..c...c...c."], "3/8": ["f..", "..c"], "5/8": ["f..f.", ".cc.c"], "6/8": ["f..f..", "..c..c"],
+  "7/8": ["f..f.f.", ".cc.c.c"], "9/8": ["f..f..f..", "..c..c..c"], "10/8": ["f..f..f.f.", ".cc.cc.c.c"],
+  "11/8": ["f..f..f.f..", ".cc.cc.c.cc"], "12/8": ["f..f..f..f..", "..c..c..c..c"],
+};
+
+interface Hit {
+  /** Fractions of the bar. */
+  from: Ratio;
+  length: Ratio;
+  what: string;
+}
+
+function hitsOf(steps: string): Hit[] {
+  const hits: Hit[] = [];
+  [...steps].forEach((what, i) => {
+    if (what === "-" && hits.length) hits.at(-1)!.length = add(hits.at(-1)!.length, ratio(1, steps.length));
+    else if (what !== "." && what !== "-") hits.push({ from: ratio(i, steps.length), length: ratio(1, steps.length), what });
+  });
+  return hits;
+}
+
+/** `%%MIDI gchord`: f bass, c chord, b both, z rest, G to K and g to k single notes; a number lengthens. It fills the bar. */
+function fromGchord(pattern: string): Hit[] {
+  const tokens = [...pattern.matchAll(/([a-zA-Z])(\d*)/g)].map((m) => ({ what: m[1]!, length: Number(m[2] || 1) }));
+  const total = tokens.reduce((sum, t) => sum + t.length, 0);
+  let at = 0;
+  return tokens.flatMap(({ what, length }) => {
+    const hit = { from: ratio(at, total), length: ratio(length, total), what };
+    at += length;
+    return what === "z" ? [] : what === "b" ? [{ ...hit, what: "f" }, { ...hit, what: "c" }] : [hit];
+  });
+}
+
+/** `%%MIDI drum d2zd/ 36 38 90 70`: the hits, then a drum for each, then a loudness for each. */
+function fromDrumLine([pattern = "", ...numbers]: string[], bars: number): (Hit & { drum: number; volume: number })[] {
+  const tokens = [...pattern.matchAll(/([dz])(\d*)(\/?)(\d*)/g)].map((m) => ({
+    plays: m[1] === "d", length: ratio(Number(m[2] || 1), m[3] ? Number(m[4] || 2) : 1),
+  }));
+  const count = tokens.filter((t) => t.plays).length;
+  if (!count || numbers.length !== 2 * count) return [];
+  const total = tokens.reduce((sum, t) => add(sum, t.length), ZERO);
+  const scale = mul(ratio(total.d, total.n), ratio(bars));
+  let at = ZERO;
+  let k = 0;
+  return tokens.flatMap(({ plays, length }) => {
+    const hit = { from: mul(at, scale), length: mul(length, scale), what: "x" };
+    at = add(at, length);
+    if (!plays) return [];
+    k += 1;
+    return [{ ...hit, drum: Number(numbers[k - 1]), volume: Number(numbers[count + k - 1]) }];
+  });
+}
+
+// -----------------------------------------------------------------------------
+// Chords
+// -----------------------------------------------------------------------------
+
+interface Voicing {
+  root: number;
+  fifth: number;
+  notes: number[];
+}
+
+const PITCH: Record<string, number> = { C: 36, D: 38, E: 40, F: 41, G: 43, A: 33, B: 35 };
+const NO_CHORD = /^\(?(n\.?c\.?|no chord|tacet|break)\)?$/i;
+const altered = (accidental: string | undefined) => (accidental === "#" ? 1 : accidental === "b" ? -1 : 0);
+
+const DEGREE: Record<number, number> = { 2: 2, 4: 5, 5: 7, 6: 9, 8: 12, 9: 14, 11: 17, 13: 21 };
+
+/**
+ * A chord name after its root is a recipe: a triad, then what is added to it or
+ * changed in it. Returns semitones above the root, lowest first.
+ */
+export function chordTones(quality: string): number[] {
+  let third: number | null = 4;
+  let fifth: number | null = 7;
+  let seventh: number | null = null;
+  let major = false;
+  let diminished = false;
+  const added = new Set<number>();
+  const words = [...quality.matchAll(/maj|min|dim|aug|sus|add|omit|no|[mMΔ∆°˚ø]|([#b+-]?)(13|11|[2-9])|[+-]/g)];
+  let doing = "";
+  words.forEach(([word, accidental, digits], i) => {
+    const was = doing;
+    doing = "";
+    if (digits === undefined) {
+      if (word === "m" || word === "min" || word === "-") third = 3;
+      else if (/^(maj|M|Δ|∆)$/.test(word)) {
+        major = true;
+        if (seventh !== null || (/[Δ∆]/.test(word) && !words[i + 1])) seventh = 11;
+      } else if (/^(dim|°|˚)$/.test(word)) [third, fifth, diminished] = [3, 6, true];
+      else if (word === "ø") [third, fifth, seventh] = [3, 6, 10];
+      else if (word === "aug" || word === "+") fifth = 8;
+      else if (word === "sus") [third, doing] = [5, "sus"];
+      else doing = word === "add" ? "add" : "no";
+      return;
+    }
+    const n = Number(digits);
+    // A sign before the first number is the triad's: `-7` is minor, `+7` is augmented.
+    const leads = i === 0 && (accidental === "-" || accidental === "+");
+    if (leads) accidental === "-" ? (third = 3) : (fifth = 8);
+    const shift = leads ? 0 : accidental === "#" || accidental === "+" ? 1 : accidental ? -1 : 0;
+    if (was === "sus" && (n === 2 || n === 4)) third = DEGREE[n]! + shift;
+    else if (was === "add") added.add(DEGREE[n]! + shift);
+    else if (was === "no") n === 3 ? (third = null) : (fifth = null);
+    else if (n === 3) return;
+    else if (n === 5 && shift) fifth = 7 + shift;
+    else if (n === 5) { if (i === 0) third = null; }
+    else if (n === 7) seventh = major ? 11 : diminished ? 9 : 10;
+    else {
+      // 9, 11 and 13 stand on a seventh, unless something is there already.
+      if (n > 8 && !shift && seventh === null && !added.size && third !== null) {
+        seventh = major ? 11 : 10;
+        if (n > 9) added.add(14);
+        if (n === 11 && third === 4 && !major) third = null; // it would grind against the eleventh
+      }
+      added.add(DEGREE[n]! + shift);
+    }
+  });
+  return [0, third, fifth, seventh, ...added].filter((x): x is number => x !== null).sort((x, y) => x - y);
+}
+
+/** Root position, the root between A1 and G sharp 2, the chord an octave above it. */
+export function voice(symbol: string): Voicing | null {
+  const [, letter, accidental, quality, slash, slashAccidental] =
+    /^\(?([A-G])([#b]?)(.*?)(?:\/([A-G])([#b]?))?\)?$/.exec(symbol.trim().replace(/♭/g, "b").replace(/♯/g, "#")) ?? [];
+  if (!letter) return null;
+  const root = PITCH[letter]! + altered(accidental);
+  const tones = chordTones(quality!);
+  // The alternating bass is the chord's own fifth, a fourth below the root.
+  const fifth = root + (tones.find((t) => t >= 6 && t <= 8) ?? 7) - 12;
+  const bass = slash ? PITCH[slash]! + altered(slashAccidental) : null;
+  return { root: bass ?? root, fifth: bass ?? fifth, notes: tones.map((t) => root + 12 + t) };
+}
+
+/** `G` to `K` climb the chord from its lowest note, going round again an octave up; small letters start an octave higher. */
+function pitchesFor(what: string, chord: Voicing, first: boolean): number[] {
+  if (what === "c") return chord.notes;
+  if (what === "r") return [chord.root];
+  if (what === "f") return [first ? chord.root : chord.fifth];
+  if (what === "5") return [chord.fifth];
+  if (what === "3") return [(chord.notes[1] ?? chord.notes[0]!) - 12];
+  const rung = "GHIJK".indexOf(what.toUpperCase());
+  if (rung < 0) return [];
+  const { notes } = chord;
+  return [notes[rung % notes.length]! + 12 * (Math.floor(rung / notes.length) + (what === what.toLowerCase() ? 1 : 0))];
+}
+const isBass = (what: string) => "rf35".includes(what);
+
+// -----------------------------------------------------------------------------
+// The tune's own instructions
+// -----------------------------------------------------------------------------
+
+/** What each `%%MIDI` command says at a moment in the piece. */
+function instructions(score: Score) {
+  const timed = score.directives.map((d) => {
+    const speaker = score.voices.find((v) => v.id === d.voice) ?? score.voices[0]!;
+    return { ...d, at: speaker.notes.find((n) => n.id > d.offset)?.at };
+  });
+  return (at: Ratio, ...commands: string[]) => timed.findLast((d) => d.at && compare(d.at, at) <= 0 && commands.includes(d.command));
+}
+
+const metreOf = (bar: ScoreBar) => (bar.signature === "C" ? "4/4" : bar.signature === "C|" ? "2/2" : bar.signature);
+
+function grooveFor(style: Style | undefined, metre: string): Groove | undefined {
+  const [beats, unit] = metre.split("/").map(Number);
+  if (unit === 8 && beats! % 3 === 0 && beats! >= 6) {
+    const six = style?.six;
+    // 12/8 is two bars of 6/8 to the band; 9/8 has a groove of its own only in plain backing.
+    if (!six || beats === 9) return undefined;
+    const twice = (steps: string) => steps.repeat(beats! / 6);
+    return { bass: twice(six.bass), chords: twice(six.chords), ...(six.drums ? { drums: six.drums.map(([d, v, s]) => [d, v, twice(s)] as [number, number, string]) } : {}) };
+  }
+  if (metre === "3/4") return style?.three;
+  if (metre === "4/4" || metre === "2/2") return style?.four;
+  if (metre === "2/4" && style?.four) {
+    const half = (steps: string) => steps.slice(0, 4);
+    const { bass, chords, drums } = style.four;
+    return { bass: half(bass), chords: half(chords), ...(drums ? { drums: drums.map(([d, v, s]) => [d, v, half(s)] as [number, number, string]) } : {}) };
+  }
+  return undefined;
+}
+
+// -----------------------------------------------------------------------------
+// Playing
+// -----------------------------------------------------------------------------
+
+/** The score with its band. Bars, repeats and everything written are untouched. */
+export function withBand(score: Score, name?: StyleName): Score {
+  const lead = score.voices[0];
+  const chart = score.voices.find((v) => v.notes.some((n) => n.chord && (voice(n.chord) || NO_CHORD.test(n.chord))));
+  if (!lead) return score;
+  const style: Style | undefined = name && STYLES[name];
+  const told = instructions(score);
+  const number = (at: Ratio, command: string, otherwise: number) => Number(told(at, command)?.params[0] ?? otherwise);
+
+  const parts = { bass: [] as ScoreNote[], chords: [] as ScoreNote[], drums: [] as ScoreNote[] };
+  const strike = (part: keyof typeof parts, bar: number, at: Ratio, dur: Ratio, pitches: number[], program: number, volume: number) =>
+    void parts[part].push({
+      id: -1, span: { start: -1, end: -1 }, voice: score.voices.length + Object.keys(parts).indexOf(part), bar, at, dur, pitches, letters: [],
+      tied: pitches.map(() => false), marks: [], text: [], lyrics: [], grace: [], program, volume,
+    });
+
+  let chord: Voicing | null = null;
+  let drumsSince = 0;
+  lead.bars.forEach((bar, i) => {
+    const metre = metreOf(bar);
+    const whole = bar.meter ?? bar.length;
+    const end = add(bar.at, bar.length);
+    const pickup = i === 0 && compare(bar.length, whole) < 0;
+    /** A hit, in time, cut off at `until`. Null when it falls past the end of a short bar. */
+    const place = (hit: Hit, until: Ratio) => {
+      const at = add(bar.at, mul(hit.from, whole));
+      if (compare(at, until) >= 0) return null;
+      const room = sub(until, at);
+      const dur = mul(hit.length, whole);
+      return { at, dur: compare(dur, room) > 0 ? room : dur };
+    };
+    const groove = grooveFor(style, metre);
+
+    // Drums. A pattern written in the tune wins over the style's.
+    const line = told(bar.at, "drum");
+    if (!pickup && told(bar.at, "drumon", "drumoff")?.command !== "drumoff") {
+      if (line) {
+        const bars = Math.max(1, number(bar.at, "drumbars", 1));
+        const turn = drumsSince++ % bars;
+        for (const hit of fromDrumLine(line.params, bars)) {
+          const from = sub(hit.from, ratio(turn));
+          const placed = from.n >= 0n && compare(from, ratio(1)) < 0 ? place({ ...hit, from }, end) : null;
+          if (placed) strike("drums", i, placed.at, placed.dur, [hit.drum], DRUMS, hit.volume);
+        }
+      } else for (const [drum, volume, steps] of groove?.drums ?? [])
+        for (const hit of hitsOf(steps)) {
+          const placed = place(hit, end);
+          if (placed) strike("drums", i, placed.at, placed.dur, [drum], DRUMS, Math.round(volume * (hit.what === "X" ? 1 : hit.what === "x" ? 0.85 : 0.55)));
+        }
+    }
+
+    // Chords change where a symbol is written; until the next one, the last still holds.
+    const changes: { at: Ratio; chord: Voicing | null }[] = [{ at: bar.at, chord }];
+    for (const note of chart?.notes ?? []) {
+      if (!note.chord || compare(note.at, bar.at) < 0 || compare(note.at, end) >= 0) continue;
+      const next = voice(note.chord);
+      if (!next && !NO_CHORD.test(note.chord)) continue; // words, not a chord
+      const last = changes.at(-1)!;
+      if (next && last.chord && next.root === last.chord.root && next.notes.join() === last.chord.notes.join()) continue; // written again, not changed
+      if (equal(note.at, last.at)) changes.pop();
+      changes.push({ at: note.at, chord: next });
+    }
+    chord = changes.at(-1)!.chord;
+    if (pickup || told(bar.at, "gchordon", "gchordoff")?.command === "gchordoff") return;
+
+    const pattern = told(bar.at, "gchord")?.params[0];
+    const [bass, chords] = groove ? [groove.bass, groove.chords] : PLAIN[metre] ?? ["", "c.".repeat(Math.max(1, Number(metre.split("/")[0]) || 1))];
+    const hits = pattern ? fromGchord(pattern) : [...hitsOf(bass), ...hitsOf(chords)];
+    const octave = (command: string) => 12 * Number(told(bar.at, command)?.params.find((p) => p.startsWith("octave="))?.slice(7) ?? 0);
+    const sound = {
+      bass: { program: number(bar.at, "bassprog", style?.bass.program ?? 0), volume: number(bar.at, "bassvol", style?.bass.volume ?? 64), shift: octave("bassprog") },
+      chords: { program: number(bar.at, "chordprog", style?.chords.program ?? 0), volume: number(bar.at, "chordvol", style?.chords.volume ?? 48), shift: octave("chordprog") },
+    };
+    changes.forEach((change, k) => {
+      if (!change.chord) return;
+      const until = changes[k + 1]?.at ?? end;
+      const from = change.at;
+      /** A new root arrives with its chord. */
+      const moved = k > 0 && change.chord.root !== changes[k - 1]!.chord?.root;
+      const mine = hits.flatMap((hit) => {
+        const placed = place(hit, until);
+        if (!placed || compare(placed.at, from) < 0) return [];
+        return [{ ...placed, what: moved && isBass(hit.what) && equal(placed.at, from) ? "r" : hit.what }];
+      });
+      // Every chord written is heard: its root where it arrives, and its notes at least once.
+      const step = ratio(whole.n, whole.d * 8n);
+      const short = compare(step, sub(until, from)) > 0 ? sub(until, from) : step;
+      const hasBass = hits.some((h) => isBass(h.what));
+      if (moved && hasBass && !mine.some((h) => isBass(h.what) && equal(h.at, from))) mine.push({ at: from, dur: short, what: "r" });
+      if (hits.some((h) => h.what === "c") && !mine.some((h) => !isBass(h.what))) mine.push({ at: from, dur: short, what: "c" });
+      let first = k === 0 || moved;
+      for (const hit of mine.sort((a, b) => compare(a.at, b.at))) {
+        const part = isBass(hit.what) ? "bass" : "chords";
+        const { program, volume, shift } = sound[part];
+        const pitches = pitchesFor(hit.what, change.chord, first).map((p) => p + shift);
+        if (part === "bass") first = false;
+        if (pitches.length) strike(part, i, hit.at, hit.dur, pitches, program, volume);
+      }
+    });
+  });
+
+  const voices = Object.entries(parts).filter(([, notes]) => notes.length)
+    .map(([id, notes]): ScoreVoice => ({ id, name: id, overlay: false, band: id as keyof typeof parts, bars: lead.bars, notes: notes.sort((a, b) => compare(a.at, b.at)) }));
+  return voices.length ? { ...score, voices: [...score.voices, ...voices] } : score;
+}

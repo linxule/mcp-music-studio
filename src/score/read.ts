@@ -35,8 +35,10 @@ export interface ScoreNote {
   /** One syllable per verse. */
   lyrics: string[];
   grace: number[];
-  /** `%%MIDI program` in force here. */
+  /** `%%MIDI program` in force here. 128 is a drum kit. */
   program: number;
+  /** 0 to 127, where the band or the tune asks for one. */
+  volume?: number;
 }
 
 export interface ScoreBar {
@@ -62,6 +64,8 @@ export interface ScoreVoice {
   name: string;
   /** Written with `&` inside another voice's bars. */
   overlay: boolean;
+  /** Set on the parts the band adds; their notes have no notehead, and an `id` of -1. */
+  band?: "bass" | "chords" | "drums";
   bars: ScoreBar[];
   notes: ScoreNote[];
 }
