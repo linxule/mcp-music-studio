@@ -145,14 +145,13 @@ check((await f().locator("rect[data-note].chosen").count()) === 4, "…and the p
 const before = await editor();
 await box(top[9]).scrollIntoViewIfNeeded();
 await frameSettled();
-const at = await box(top[9]).boundingBox();
-const [x, y] = [at.x + at.width / 2, at.y + at.height / 2];
-await page.mouse.move(x, y);
+const middle = ({ x, y, width, height }) => [x + width / 2, y + height / 2];
+await page.mouse.move(...middle(await box(top[9]).boundingBox()));
 await page.mouse.down();
-await page.mouse.move(x + 60, y, { steps: 5 });
+await page.mouse.move(...middle(await box(top[11]).boundingBox()), { steps: 5 });
 await page.mouse.up();
 await sleep(200);
-check((await editor()).from === before.from, "a press that moves away picks nothing", JSON.stringify(await editor()));
+check((await editor()).from === before.from, "a press that moves away picks nothing, not even the note it ends on", JSON.stringify(await editor()));
 
 // ── Loop ────────────────────────────────────────────────────────────────────
 check(await pickThrough(top[4], top[11], "g2 a2 b2 c'2 | c'2 b2 a2 g2"), "bars 2 and 3 are chosen");
@@ -331,22 +330,30 @@ await page.click("#cancel");
 await sleep(5000);
 check(!(await isPlaying()), "…nor does one cancelled after it is drawn and before the host has answered");
 
+// One bar and one bar's count-in, a second each. Round again means the bar, not the count.
+({ frame } = await load({ autoplay: false, drumIntro: 1, abcNotation: "X:1\nM:4/4\nL:1/4\nQ:1/4=240\nK:C\nc4|]" }));
+await f().waitForSelector("rect[data-note]", { timeout: 30000 });
+await sleep(1200);
+await f().evaluate(() => { __starts.length = 0; });
+await press("loop");
+if (!(await isPlaying())) await press("play");
+await playing();
+await sleep(5500);
+const struck = await f().evaluate(() => __starts.length);
+check(struck >= 8 && struck <= 11, "a loop does not count in again", `${struck} sounds in five and a half seconds`);
+
 // ── A score that names its own instrument, and words at the edge of the page ─
-({ frame } = await load({ autoplay: false, abcNotation: `X:1\nM:4/4\nL:1/4\nK:C\n%%MIDI program 60\n${"CDEF|GABc|".repeat(6)}cBAG|FED"^a long remark that runs well past the end of the line"C|]` }));
-await until(async () => (await f().locator("rect[data-note]").count()) === 56);
+({ frame } = await load({ autoplay: false, abcNotation: `X:1\nM:4/4\nL:1/4\nK:C\n%%MIDI program 60\nCDEF|GABc|cBAG|FED"^a long remark that runs well past the end of the line"C|\nCDEF|]` }));
+await until(async () => (await f().locator("rect[data-note]").count()) === 20);
 check((await f().inputValue("#instrument-select")) === "French Horn", "the menu shows the instrument the score names", await f().inputValue("#instrument-select"));
 await f().selectOption("#instrument-select", "Banjo");
 check(await until(() => f().evaluate(() => performance.getEntriesByType("resource").some((r) => /banjo-mp3/.test(r.name))), 5000), "…and another choice replaces it");
 const remark = await f().evaluate(() => {
   const words = [...document.querySelectorAll("#sheet-music text")].find((t) => /long remark/.test(t.textContent));
   const box = words.getBoundingClientRect();
-  // It must stick out of the page for this to mean anything, and everything around it must let it.
-  const past = box.right > words.ownerSVGElement.getBoundingClientRect().right + 5;
-  let shown = past;
-  for (let x = words.parentElement; !x.matches(".sheet-section"); x = x.parentElement) if (getComputedStyle(x).overflowX !== "visible" && x.getBoundingClientRect().right < box.right) shown = false;
-  return { shown, past, right: Math.round(box.right) };
+  return { right: Math.round(box.right), page: Math.round(words.ownerSVGElement.getBoundingClientRect().right) };
 });
-check(remark.shown, "words over the last bar are not cut off", JSON.stringify(remark));
+check(remark.right <= remark.page + 1, "words over the last note of a line stay on the page", JSON.stringify(remark));
 
 // ── A slow connection ───────────────────────────────────────────────────────
 let open;
