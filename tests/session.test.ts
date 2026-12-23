@@ -792,6 +792,27 @@ describe("review fixes (live sessions, Kimi)", () => {
     }
   });
 
+  it("a closing player loses nothing, whichever of its last two posts arrives first", async () => {
+    for (const lastFirst of [true, false]) {
+      const data = newSession(ID, 0);
+      const bodies: { client: string; events: unknown[] }[] = [];
+      const client = new SessionClient("https://example.test", ID, {
+        fetch: (_url: string, init?: RequestInit) => { bodies.push(JSON.parse(String(init!.body))); return new Promise<Response>(() => {}); },
+        setTimeout: (fn, ms) => setTimeout(fn, ms),
+        clearTimeout: (h) => clearTimeout(h as any),
+        clock: () => ({ cycle: 0, cps: 0.5, state: "playing" }),
+        apply: async () => ({ ok: true, cycle: 0 }),
+      });
+      client.log({ t: "tap", cycle: 1, x: 0.5, y: 0.5 } as never, true);
+      await vi.waitFor(() => expect(bodies).toHaveLength(1));
+      client.log({ t: "pass", cycle: 2 });
+      client.stop();
+      await vi.waitFor(() => expect(bodies).toHaveLength(2));
+      for (const { client: player, events } of lastFirst ? bodies.toReversed() : bodies) ingestWidgetBatch(data, events, 0, player);
+      expect(data.events.map((e) => e.t)).toEqual(["tap", "pass"]);
+    }
+  });
+
   it("only small batches use keepalive (the 64 KiB cap throws)", async () => {
     const inits: RequestInit[] = [];
     const client = new SessionClient("https://example.test", ID, {

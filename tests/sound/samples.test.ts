@@ -26,11 +26,27 @@ describe("recordings", () => {
   });
 
   it("a drum that is not in the kit is silent, and nothing fails", async () => {
-    const { samples, asked } = bank((file) => file !== "percussion-mp3/C1.mp3");
-    await samples.load(128, 24);
-    expect(samples.get(128, 24)).toMatchObject({ buffer: "silence", gain: 0 });
-    expect(asked).toEqual(["percussion-mp3/C1.mp3"]);
-    expect(KIT[0]).toBeGreaterThan(24);
+    const { samples, asked } = bank(() => true);
+    for (const key of [24, KIT[0] - 1, KIT[1] + 1]) {
+      await samples.load(128, key);
+      expect(samples.get(128, key)).toMatchObject({ buffer: "silence", gain: 0 });
+    }
+    expect(asked).toEqual([]);
+    await samples.load(128, 36);
+    expect(asked).toEqual(["percussion-mp3/C2.mp3"]);
+  });
+
+  it("a server that has nothing at all is a failure, not a silent piece, and is asked again", async () => {
+    let there = false;
+    const { samples } = bank(() => there);
+    for (const program of [0, 128]) {
+      there = false;
+      await expect(samples.load(program, 60)).rejects.toThrow("404");
+      expect(samples.get(program, 60)).toBeNull();
+      there = true;
+      await samples.load(program, 60);
+      expect(samples.get(program, 60)).not.toBeNull();
+    }
   });
 
   it("the one instrument the banks spell differently is found in each", async () => {

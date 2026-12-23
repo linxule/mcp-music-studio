@@ -52,6 +52,8 @@ import {
 const STAGE_PREF_KEY = "music-studio-stage";
 /** After a keystroke, the page follows; after a pause, what is wrong is said. Half a note is not a mistake. */
 const [FOLLOW_MS, SAY_MS] = [50, 500];
+/** How long an edit waits for the sounds it needs while the music plays. */
+const SOUND_WAIT_MS = 2000;
 const PARTIAL_DEBOUNCE_MS = 120;
 /** One press of Slower or Faster, and the range of the two. */
 const PACE_STEP = 0.05;
@@ -109,7 +111,7 @@ function showTitle(): void {
   titleEl.hidden = !title() || title() === piece?.drawing.score.title;
 }
 /** What the mute buttons remember a part by, so it stays muted when the band around it changes. */
-const partKey = ({ voices }: Performance, i: number) => voices[i]!.band ?? `voice ${voices[i]!.over ?? i}`;
+const partKey = ({ voices }: Performance, i: number) => voices[i]!.band ?? `voice ${voices[i]!.id}`;
 
 /** Read `abc`, and put it on the page if nothing newer has been asked for meanwhile. */
 async function read(abc: string, mine: number): Promise<Drawing | null> {
@@ -118,13 +120,13 @@ async function read(abc: string, mine: number): Promise<Drawing | null> {
 }
 
 /** Make `drawing` the piece: the page, the arrangement and everything that follows them. */
-function adopt(abc: string, drawing: Drawing, position?: number): void {
+function adopt(abc: string, drawing: Drawing, position?: number, performance = arrange(drawing.score, wishes)): void {
   // A passage that is going round goes on going round, wherever its notes have moved to.
   if (looping?.chosen && piece) looping.chosen = renamed(looping.chosen, piece.abc, drawing.score);
   chosen = new Set();
   view.show(drawing.page);
   drawnWidth = view.width;
-  piece = { abc, drawing, performance: arrange(drawing.score, wishes), sounds: [] };
+  piece = { abc, drawing, performance, sounds: [] };
   showTitle();
   for (const part of [transportEl, toolbarEl]) part.hidden = false;
   perform(position);
@@ -270,10 +272,15 @@ controls.seek.addEventListener("change", () => {
   moveCursor();
 });
 
+/** How long a beat is, as the score writes it: a fermata on the first note does not change that. */
+function beatSeconds(): number | null {
+  const { tempo, voices } = piece?.drawing.score ?? {};
+  const bar = voices?.[0]?.bars[0];
+  return tempo?.[0] && bar ? tempo[0].secondsPerWhole * toNumber(beatOf(bar.signature)) : null;
+}
 function showPace(): void {
-  const tempo = piece?.performance.tempo[0];
-  const bar = piece?.drawing.score.voices[0]?.bars.at(0);
-  if (tempo && bar) controls.showPace(60 / (tempo.secondsPerWhole * toNumber(beatOf(bar.signature))), player.rate);
+  const beat = beatSeconds();
+  if (beat) controls.showPace(60 / beat, player.rate);
 }
 function setPace(rate: number): void {
   player.setRate(Math.min(FASTEST, Math.max(SLOWEST, Math.round(rate * 1000) / 1000)));
@@ -329,10 +336,17 @@ controls.instrument.addEventListener("change", () => {
 /** Music that is playing goes on in the old sound until the new one is here. */
 async function setSoundFont(name: string): Promise<void> {
   if (!isSoundFontName(name)) return;
+  const before = soundFont;
   soundFont = name;
   controls.sound.value = name;
-  if (piece && player.playing) await player.ready(piece.sounds, samples.in(SOUNDFONTS[name])).catch(() => {});
-  if (soundFont !== name || disposed) return;
+  if (piece && player.playing) {
+    const here = await player.ready(piece.sounds, samples.in(SOUNDFONTS[name])).then(() => true, () => false);
+    if (soundFont !== name || disposed) return;
+    if (!here) {
+      controls.sound.value = soundFont = before;
+      return setStatus(`Couldn't load ${SOUNDFONTS[name].label} — still playing ${SOUNDFONTS[before].label}`, true);
+    }
+  }
   samples.font = SOUNDFONTS[name];
   if (piece) player.preload(player.position + 4).catch(() => {});
 }
@@ -366,12 +380,11 @@ function showParts(): void {
   controls.showParts(parts.map(({ voice, i }, k) => ({
     name: voice.band ? BAND[voice.band] : /^\d*$/.test(voice.name) ? (parts.filter((p) => !p.voice.band).length > 1 ? `Voice ${k + 1}` : "Melody") : voice.name,
     muted: muted.has(partKey(performance, i)),
-  })), (k) => { const { i } = parts[k]!; mutePart(i, !muted.has(partKey(performance, i))); });
+  })), (k) => { const key = partKey(performance, parts[k]!.i); mutePart(key, !muted.has(key)); });
 }
 
-function mutePart(i: number, off: boolean): void {
+function mutePart(key: string, off: boolean): void {
   if (!piece) return;
-  const key = partKey(piece.performance, i);
   if (off) muted.add(key);
   else muted.delete(key);
   piece.performance.voices.forEach((_, v) => { if (partKey(piece!.performance, v) === key) player.mute(v, off); });
@@ -381,7 +394,7 @@ function mutePart(i: number, off: boolean): void {
 
 const liveVoice = new LiveVoice({ context: audio, output, samples });
 /** Parts that were muted by joining them. One the listener had muted already stays muted when they leave. */
-let joined: number[] = [];
+let joined: string[] = [];
 const stage = new StageView({
   position: () => ({ t: player.position, running: audible() }),
   noteOn(program, pitch, velocity) {
@@ -393,10 +406,11 @@ const stage = new StageView({
   join(who: StagePlayer | null) {
     const before = joined;
     joined = [];
-    for (const i of before) mutePart(i, false);
+    for (const key of before) mutePart(key, false);
     if (!who || !piece) return;
-    joined = (who.tracks ?? []).filter((i) => !muted.has(partKey(piece!.performance, i)));
-    for (const i of joined) mutePart(i, true);
+    const { performance } = piece;
+    joined = [...new Set((who.tracks ?? []).map((i) => partKey(performance, i)))].filter((key) => !muted.has(key));
+    for (const key of joined) mutePart(key, true);
     void liveVoice.preload(who.program, who.low, who.high);
   },
   canJoin: () => true,
@@ -407,8 +421,7 @@ sheetSection.before(stage.el);
 function feedStage(): void {
   if (!stage.visible) return;
   const performance = piece?.performance;
-  const beat = performance?.tempo[0] && piece ? performance.tempo[0].secondsPerWhole * toNumber(beatOf(piece.drawing.score.voices[0]!.bars[0]!.signature)) : 0.5;
-  stage.setPlayers(performance ? playersFrom(piece!.sounds.filter((s) => s.at >= 0), (v) => muted.has(partKey(performance, v))) : [], title(), beat);
+  stage.setPlayers(performance ? playersFrom(piece!.sounds.filter((s) => s.at >= 0), (v) => muted.has(partKey(performance, v))) : [], title(), beatSeconds() ?? 0.5);
 }
 function showStage(on: boolean): void {
   stage.setVisible(on);
@@ -507,8 +520,14 @@ async function applyEdit({ play = false, typing = false } = {}): Promise<boolean
     const severe = problemsIn(drawing, true);
     if (severe.length || !drawing.score.voices.some((v) => v.notes.length))
       return wrong(severe.join("\n") || "There are no notes in this.", "ABC has errors — the last good version is still on the page");
-    adopt(abc, drawing);
-    setStatus(audible() ? "Playing..." : "Edit applied — click ▶ to play");
+    const performance = arrange(drawing.score, wishes);
+    if (player.playing) {
+      // A new instrument in the edit: the music goes on as it was for a moment, not the page for long.
+      await Promise.race([player.ready(soundsOf(performance)), new Promise((done) => setTimeout(done, SOUND_WAIT_MS))]).catch(() => {});
+      if (mine !== intent || disposed) return false;
+    }
+    adopt(abc, drawing, undefined, performance);
+    setStatus(audible() ? "Playing..." : player.waiting ? "Loading sounds…" : "Edit applied — click ▶ to play");
   } else if (failedStatus()) setStatus(audible() ? "Playing..." : "Click ▶ to play");
   if (typing) {
     if (!editorMessage.classList.contains("warn")) setEditorMessage(null); // it is mended

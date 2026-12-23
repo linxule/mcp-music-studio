@@ -66,6 +66,7 @@ export function buildControls(places: { transport: HTMLElement; toolbar: HTMLEle
 
   const press = (control: HTMLElement, on: boolean) => control.setAttribute("aria-pressed", String(on));
   let partKey = "";
+  let pressed: (index: number) => void = () => {};
   return {
     play, seek, style: style.select, instrument: instrument.select, instrumentChip: instrument.chip, fromScore, slower, faster, pace, loop, stage, edit, fullscreen,
     sound: sound.select, room, wav, midi, send, press,
@@ -95,11 +96,12 @@ export function buildControls(places: { transport: HTMLElement; toolbar: HTMLEle
     },
     showParts(parts: { name: string; muted: boolean }[], onToggle: (index: number) => void) {
       const key = parts.map((p) => p.name).join("\n");
+      pressed = onToggle; // the buttons may stay while what they stand for changes
       if (key !== partKey) {
         partKey = key;
         places.parts.replaceChildren(...parts.map((part, i) => {
           const chip = el("button", { className: "chip part", text: part.name, attrs: { type: "button" } });
-          chip.addEventListener("click", () => onToggle(i));
+          chip.addEventListener("click", () => pressed(i));
           return chip;
         }));
       }

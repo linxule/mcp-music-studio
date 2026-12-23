@@ -278,8 +278,9 @@ function parse(abc: string, edits: Edit[], format = "", page?: string[], drawn?:
       score.tempo = tempo[0]?.at.n === 0n ? tempo : [...score.tempo, ...tempo];
       score.directives = parsed.directives.map((d) => ({ ...d, offset: source.origin(d.offset) }));
       const { bars, notes } = howMuch(score);
-      if (!within || bars > MOST_BARS || notes > MOST_NOTES)
-        score.problems.push({ message: `This is more than ${MOST_BARS.toLocaleString("en")} bars or ${MOST_NOTES.toLocaleString("en")} notes with its repeats, which is as much as can be played.`, severe: true });
+      if (within && bars <= MOST_BARS && notes <= MOST_NOTES) return;
+      score.voices = []; // so that nobody starts on it, whatever they make of the problem
+      score.problems.push({ message: `This is more than ${MOST_BARS.toLocaleString("en")} bars or ${MOST_NOTES.toLocaleString("en")} notes with its repeats, which is as much as can be played.`, severe: true });
     },
     ...(onNarrow ? { onNarrow } : {}),
     ...(page ? { onSvg: (svg) => void page.push(svg) } : {}),

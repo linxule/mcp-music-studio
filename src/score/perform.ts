@@ -61,6 +61,7 @@ export interface PlannedNote {
 }
 
 export interface PlannedVoice {
+  id: string;
   name: string;
   /** For a second line, the voice it belongs to. */
   over: number | null;
@@ -369,7 +370,7 @@ export function perform(written: Score): Performance {
       }
     }
     const { name, id } = voice.over === null ? voice : score.voices[voice.over]!;
-    return { name: name || id, over: voice.over, ...(voice.band ? { band: voice.band } : {}), notes, loudness: loudness(events) };
+    return { id, name: name || id, over: voice.over, ...(voice.band ? { band: voice.band } : {}), notes, loudness: loudness(events) };
   });
   return {
     voices, heads: heads.sort((a, b) => a.from - b.from), begins: Math.min(0, seconds(score.countIn?.bars[0]?.at ?? ratio(0))), seconds: end, unplayed: [...unplayed].sort(),

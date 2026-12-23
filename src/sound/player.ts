@@ -97,6 +97,9 @@ export class Player {
     await Promise.all(this.recordings(sounds.filter((s) => s.at < until)));
   }
 
+  /** Play was asked for, and its first sounds are not here yet. */
+  get waiting(): boolean { return this.loading; }
+
   /** Resolves when `sounds` could take over from where the music is by then, without a gap. */
   async ready(sounds: Sound[], samples: Pick<Samples, "get" | "load"> = this.host.samples): Promise<void> {
     for (;;) {

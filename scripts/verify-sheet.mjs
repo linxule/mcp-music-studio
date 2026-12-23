@@ -400,6 +400,11 @@ open3();
 await sleep(1500);
 const fresh = await heard(1500);
 check(fresh.peak > 0.01 && (await isPlaying()), "…and the music goes on in it");
+await page.route("**/midi-js-soundfonts/abcjs/**", (route) => route.abort());
+await f().selectOption("#soundfont-select", "dry");
+check(await until(async () => /still playing/.test(await status()), 5000), "a sound bank that cannot be had is said to be", await status());
+check((await isPlaying()) && (await f().inputValue("#soundfont-select")) === "musyngkite", "…and the music goes on in the one there is");
+await page.unroute("**/midi-js-soundfonts/abcjs/**");
 await f().selectOption("#soundfont-select", "default");
 await press("more-toggle");
 await press("loop");
@@ -412,6 +417,49 @@ await page.unroute("**/MusyngKite/**");
 await until(() => f().locator("rect[data-note]").count());
 const chips = await f().locator("#parts .part").allTextContents();
 check(chips.join() === "" || chips.join() === "Melody", "a second line written with & is not a part of its own", chips.join());
+
+// ── More than can be played ─────────────────────────────────────────────────
+({ frame } = await load({ abcNotation: `X:1\nM:4/4\nL:1/8\nK:C\n|:${"CDEF".repeat(2000)}|[1-99 C4:|]` }));
+check(await until(async () => /more than 5,000 bars/.test(await status()), 15000), "a score with more in it than can be played says so", await status());
+await sleep(1500);
+check(!(await isPlaying()) && (await heard(300)).peak < 0.001, "…and does not play");
+
+// ── A fermata on the first note, and a part joined on the Stage ─────────────
+({ frame } = await load({ autoplay: false, abcNotation: 'X:1\nM:4/4\nL:1/4\nQ:1/4=100\nK:C\n"C"!fermata!CDEF|"G"GABc|"C"c4|]', style: "rock" }));
+await until(() => f().locator("rect[data-note]").count());
+check(/100/.test(await f().locator("#pace").textContent()), "a fermata on the first note does not change the tempo shown", await f().locator("#pace").textContent());
+await press("stage-toggle");
+const drumsOn = () => f().evaluate(() => [...document.querySelectorAll("#parts .part")].find((b) => b.textContent === "Drums")?.getAttribute("aria-pressed"));
+await f().waitForSelector('.stage-svg g[data-obj="percussion"]', { timeout: 10000 });
+await sleep(1000); // the Stage arrives with a movement
+await f().locator('.stage-svg g[data-obj="percussion"] .p').first().click({ force: true });
+await f().locator('.stage-btn[data-act="join"]').click({ timeout: 5000 });
+check(await until(async () => (await drumsOn()) === "false", 3000), "joining the drums mutes them");
+await f().selectOption("#style-select", "");
+await until(async () => (await drumsOn()) === undefined, 3000);
+await f().selectOption("#style-select", "rock");
+check(await until(async () => (await drumsOn()) === "true", 3000), "…and they are back when the band has gone and come again", String(await drumsOn()));
+await press("stage-toggle");
+
+// ── Editing in an instrument that takes its time ────────────────────────────
+let open4;
+const gate4 = new Promise((done) => { open4 = done; });
+await page.route("**/oboe-mp3/**", async (route) => { await gate4; await route.continue(); });
+await press("loop");
+await press("play");
+await playing();
+await press("edit");
+await f().fill("#abc-editor", (await f().inputValue("#abc-editor")).replace("K:C\n", "K:C\n%%MIDI program 68\n"));
+const editing = await heard(1500);
+check(editing.peak > 0.01 && (await isPlaying()), "an edit that needs new sounds leaves no hole while they come");
+open4();
+check(await until(async () => (await f().inputValue("#instrument-select")) === "Oboe", 5000), "…and they join", await f().inputValue("#instrument-select"));
+await sleep(500);
+check((await isPlaying()) && /Playing/.test(await status()), "…and it says it is playing, because it is", await status());
+await press("edit");
+await press("loop");
+await press("play");
+await page.unroute("**/oboe-mp3/**");
 
 // ── A drum that does not exist ──────────────────────────────────────────────
 ({ frame } = await load({ autoplay: false, abcNotation: "X:1\nM:4/4\nL:1/4\nQ:1/4=240\nK:C\nV:1\nCDEF|GABc|\nV:2\n%%MIDI channel 10\nC,,,DCD|C,,,DCD|" }));

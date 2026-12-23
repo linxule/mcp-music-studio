@@ -91,6 +91,8 @@ type RememberEvent = Extract<NewEvent, { t: "remember" }>;
 export class SessionClient {
   /** What happened and is not on the server yet, oldest first. */
   private queue: WidgetPost[] = [];
+  /** Those the request in flight is carrying. */
+  private carried: WidgetPost[] = [];
   /** The request in flight, and any waiting their turn behind it. */
   private sending: Promise<void> = Promise.resolve();
   private lostPosts = 0;
@@ -181,7 +183,9 @@ export class SessionClient {
   stop(): void {
     this.drainRemembered();
     this.close();
-    // A closing frame can't wait its turn behind a request in flight.
+    // A closing frame can't wait its turn behind a request in flight, and may arrive before it:
+    // so it brings the same events, and whichever comes second is not counted.
+    if (this.queue.length) this.queue.unshift(...this.carried);
     if (this.queue.length) void this.post(this.nextBatch());
   }
 
@@ -344,8 +348,10 @@ export class SessionClient {
     this.flushTimer = null;
     return (this.sending = this.sending.then(async () => {
       while (this.queue.length) {
-        const batch = this.nextBatch();
-        if (await this.post(batch)) {
+        const batch = (this.carried = this.nextBatch());
+        const taken = await this.post(batch);
+        this.carried = [];
+        if (taken) {
           this.lostPosts = 0;
           continue;
         }

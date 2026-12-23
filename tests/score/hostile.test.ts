@@ -76,7 +76,7 @@ describe("a broken score", () => {
       const start = performance.now();
       const { voices, problems } = readScore(`X:1\nL:1/8\nM:4/4\nK:C\n${abc}\n`);
       expect(problems.map((p) => p.message).join()).toMatch(/more than 5,000 bars or 50,000 notes with its repeats/);
-      expect(voices[0]!.bars.length).toBeLessThanOrEqual(5_000);
+      expect(voices).toEqual([]); // nothing to start on, for anyone who does not read the problem
       expect(performance.now() - start, abc.slice(0, 30)).toBeLessThan(2000);
     }
     expect(soundsOf(perform(readScore("X:1\nL:1/4\nQ:1/4=60\nK:C\n!trill!C99999999|!//!D99999999|\n"))).length).toBeLessThan(2000);
