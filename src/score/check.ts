@@ -6,7 +6,7 @@
  * it is. Conventions of real tunes are not findings: a pickup, a bar split by a
  * repeat or double bar, a last bar that gives the pickup its beats back.
  */
-import { ZERO, add, compare, equal, format, sub, toNumber, type Ratio } from "./ratio.js";
+import { ZERO, add, compare, equal, format, sub, type Ratio } from "./ratio.js";
 import type { Score, ScoreBar, ScoreVoice } from "./read.js";
 
 export interface Finding {
@@ -116,17 +116,4 @@ export function checkScore(score: Score): Finding[] {
     checkMarks(score, voice, v, out);
   });
   return out.sort((a, b) => (a.bar ?? 1e9) - (b.bar ?? 1e9) || a.voice - b.voice);
-}
-
-/** How long the piece lasts as written, before repeats, in seconds. */
-export function writtenSeconds(score: Score): number {
-  const end = Math.max(0, ...score.voices.map((v) => {
-    const last = v.bars.at(-1);
-    return last ? toNumber(add(last.at, last.length)) : 0;
-  }));
-  return score.tempo.reduce((total, t, i) => {
-    const from = toNumber(t.at);
-    const to = Math.min(end, i + 1 < score.tempo.length ? toNumber(score.tempo[i + 1]!.at) : end);
-    return total + Math.max(0, to - from) * t.secondsPerWhole;
-  }, 0);
 }

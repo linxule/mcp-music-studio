@@ -121,37 +121,6 @@ export function fakeDocument(ids: string[]) {
   };
 }
 
-export function fakeRoomAudioContext(sampleRate = 8000) {
-  const connections: [string, unknown][] = [];
-  const node = (name: string) => ({
-    name,
-    gain: { value: 1, setTargetAtTime: vi.fn() },
-    delayTime: { value: 0 },
-    frequency: { value: 0 },
-    type: "",
-    buffer: null as unknown,
-    connect(target: unknown) {
-      connections.push([name, target]);
-    },
-    start: vi.fn(),
-  });
-  const destination = { name: "destination" };
-  const ctx = {
-    sampleRate,
-    currentTime: 0,
-    destination,
-    createGain: () => node("gain"),
-    createDelay: () => node("delay"),
-    createConvolver: () => node("convolver"),
-    createBiquadFilter: () => node("lowpass"),
-    createBuffer: (_channels: number, length: number) => {
-      const data = [new Float32Array(length), new Float32Array(length)];
-      return { length, getChannelData: (c: number) => data[c] };
-    },
-    createBufferSource: () => node("source"),
-  };
-  return { ctx, destination, connections };
-}
 
 export function deferred<T = void>() {
   let resolve!: (value: T) => void;
