@@ -2,7 +2,7 @@
 
 Notable changes per release, newest first. Every release, including those not listed here, also has notes on [GitHub Releases](https://github.com/linxule/mcp-music-studio/releases).
 
-## 0.15.0 — unreleased
+## 0.15.0 — December 23, 2026
 
 **Sheet music has a new engine and a new player.** ABC used to be read by abcjs to draw it, again to play it, and by our own code to transpose it, swing it, convert it and check it. Now it is read once. The page, the sound, the checks, the Stage, the converter and both downloads all follow that one reading.
 
