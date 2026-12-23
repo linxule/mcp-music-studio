@@ -1,5 +1,8 @@
 /**
- * Server-side validation of Strudel code — the entry point.
+ * OUR OWN TESTS ONLY, on our own pieces and examples. No server calls this since 0.15.2, and none may:
+ * what holds a pattern here is not made to hold somebody else's code.
+ *
+ * Evaluation of Strudel code — the entry point.
  *
  * What validation reports, and why the server does it at all, is documented in
  * ./strudel-validate-core.ts. This file is only about WHERE the pattern runs.

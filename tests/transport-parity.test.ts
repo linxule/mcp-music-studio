@@ -204,28 +204,17 @@ describe("tool results — the click-to-play link", () => {
   const textOf = (r: { content: unknown }) =>
     (r.content as { type: string; text?: string }[])[0]!.text!;
 
-  it("the local server reports what the pattern does", async () => {
-    const res = await local.callTool({
-      name: "play-live-pattern",
-      arguments: {
-        code: 'setcps(0.5)\nstack(s("bd*4"), s("~ cp ~ cp").bank("RolandTR909"))',
-      },
-    });
-    expect(textOf(res)).toContain("parses OK: 2 layers, 6 events/cycle, cps 0.5");
-    expect(textOf(res)).toContain("sounds: RolandTR909:cp bd (all registered)");
-  });
-
-  it("the Worker says exactly what it checked — syntax — and not more", async () => {
-    const res = await worker.callTool({
-      name: "play-live-pattern",
-      arguments: { code: 's("bd sd")' },
-    });
-    expect(res.isError).toBeUndefined();
-    expect(textOf(res)).toContain("Syntax checked");
-    expect(textOf(res)).toContain("not run");
-    expect(textOf(res)).toContain("dynamic code generation");
-    // "parses OK: …" is the local server's claim, which includes evaluation.
-    expect(textOf(res)).not.toContain("parses OK");
+  it("both servers say exactly what they checked — syntax — and not more", async () => {
+    const said = [];
+    for (const client of [local, worker]) {
+      const res = await client.callTool({ name: "play-live-pattern", arguments: { code: 's("bd sd")' } });
+      expect(res.isError).toBeUndefined();
+      expect(textOf(res)).toContain("Syntax checked");
+      expect(textOf(res)).toContain("not run");
+      expect(textOf(res)).not.toContain("parses OK");
+      said.push(textOf(res).split("\n")[1]);
+    }
+    expect(said[0]).toBe(said[1]);
   });
 
   it("both transports reject broken Strudel syntax, at the same position", async () => {
@@ -233,7 +222,7 @@ describe("tool results — the click-to-play link", () => {
 
     const l = await local.callTool({ name: "play-live-pattern", arguments: args });
     expect(l.isError, "code that does not evaluate must not read as ready").toBe(true);
-    expect(textOf(l)).toContain("failed to evaluate");
+    expect(textOf(l)).toContain("does not parse");
     expect(textOf(l)).toContain("(3:10)");
     // Unlike a broken SCORE, broken Strudel keeps its link: the page it opens
     // is an editable REPL, which is where the fix happens.
@@ -245,14 +234,22 @@ describe("tool results — the click-to-play link", () => {
     expect(textOf(w)).toContain("(3:10)");
   });
 
-  it("only the local server can catch what needs RUNNING the pattern", async () => {
-    // Parses fine; fails only when evaluated (an unknown function).
-    const args = { code: 'notAFunction(s("bd"))' };
-    const l = await local.callTool({ name: "play-live-pattern", arguments: args });
-    expect(l.isError).toBe(true);
-    const w = await worker.callTool({ name: "play-live-pattern", arguments: args });
-    expect(w.isError).toBeUndefined();
-    expect(textOf(w)).toContain("not run");
+  it("neither server runs a pattern to find out more", async () => {
+    // Parses; fails only when it is run (an unknown function). The player says so.
+    for (const client of [local, worker]) {
+      const res = await client.callTool({ name: "play-live-pattern", arguments: { code: 'notAFunction(s("bd"))' } });
+      expect(res.isError).toBeUndefined();
+      expect(textOf(res)).toContain("not run");
+    }
+  });
+
+  it("the local server hands a session's code on, and runs nothing of it", async () => {
+    const sent: string[] = [], seen = globalThis as { __ran?: boolean };
+    const jam = await connect(createServer({ sessionBackend: { create: async () => "a", state: async () => "", update: async (_id, code) => { sent.push(code); return null; } } }));
+    const codes = ["globalThis.__ran = true; s('bd')", "(() => { globalThis.__ran = true; })()", "await (globalThis.__ran = true); s('bd')"];
+    for (const code of codes) await jam.callTool({ name: "update-session", arguments: { session: "abcdefghijklmnop", code } });
+    expect(sent).toEqual(codes);
+    expect(seen.__ran).toBeUndefined();
   });
 
   // T5: the Worker used to return an unconditional "sheet music ready" receipt

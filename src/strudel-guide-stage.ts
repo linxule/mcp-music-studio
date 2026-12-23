@@ -593,11 +593,9 @@ the end? If the answer is "the same thing", change the arc, not the effects.`,
 You can't see or hear the widget. These are the ways it tells you what happened.
 
 ## What comes back to you
-- The tool result. The local server (npx mcp-music-studio) evaluates your code
-  and reports parse errors with line:column, layers, events per cycle, sounds
-  that don't exist, and onFrame/onEvent callbacks that threw on a test frame.
-  The hosted server can't run Strudel; it checks that the JavaScript and every
+- The tool result. The server checks that the JavaScript and every
   mini-notation string PARSE, and reports syntax errors with line:column.
+  It does not run your code.
 - The widget's own report, once per evaluation, through the host's model
   context: playing / failed (with the error) / silent / blocked audio, missing
   sounds, stops the user made, voice and tap capabilities. If your host gives

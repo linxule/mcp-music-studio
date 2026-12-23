@@ -254,8 +254,7 @@ export function buildUpdateSessionResult(
 }
 
 /**
- * Register both tools. `check` is the transport's own pre-flight (the Worker
- * can only parse; the local server evaluates in its sandbox), so a typo comes
+ * Register both tools. `check` reads the code and never runs it, so a typo comes
  * back as a tool error and never reaches the player.
  */
 export function registerSessionTools(

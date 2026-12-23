@@ -33,6 +33,8 @@ import {
   PLAY_LIVE_FALLBACK_SUFFIX,
   playLiveInputSchema,
   buildPlayLiveResult,
+  PLAY_LIVE_PARSED,
+  PLAY_LIVE_PARSED_AND_HEARD,
   buildStrudelGuideResult,
   analyzeHarmonyInputSchema,
   buildAnalyzeHarmonyResult,
@@ -46,7 +48,7 @@ import {
   withViewId,
 } from "./src/shared/tool-defs.js";
 import { buildShareQueryUrl, toPlayShareArgs } from "./src/shared/share-url.js";
-import { validateStrudelCode } from "./src/shared/strudel-validate.js";
+import { staticCheckStrudel } from "./src/shared/strudel-static-check.js";
 import { attachSession, httpSessionBackend, registerSessionTools, type SessionBackend } from "./src/shared/session-tools.js";
 import { DEFAULT_SHARE_ORIGIN } from "./src/shared/share-url.js";
 import { uploadShare } from "./src/shared/share-tool.js";
@@ -76,25 +78,16 @@ export async function handleGetMusicGuide({
 }
 
 /**
- * Evaluate the pattern before answering.
- *
- * The REPL widget is the feedback in an MCP-app host, but a terminal client
- * gets only this text — so run the code headlessly and say what it does.
- *
- * "Run the code" means running what an LLM wrote, so it does NOT run here: the
- * validator forks an env-stripped, heap-capped, SIGKILL-able child and
- * evaluates inside a node:vm context there (src/shared/strudel-validate.ts and
- * the threat model in src/shared/strudel-validate-host.ts). It never throws and
- * always answers, so neither a hostile nor a non-terminating pattern can fail
- * the tool call or wedge the server. `validate: false` opts out for callers
- * that only want the neutral receipt.
+ * A pattern is JavaScript that a model wrote. The server reads it, so that a mistake comes back with
+ * its line, and never runs it: only the player does, inside the page of the chat.
  */
 export async function handlePlayLivePattern(
   args: { code: string; title?: string; visuals?: string; theme?: string },
-  validate = true,
+  /** Is there a player in the chat that reports back? */
+  heard = true,
 ): Promise<CallToolResult> {
-  const validation = validate ? await validateStrudelCode(args.code) : undefined;
-  return buildPlayLiveResult(args, validation);
+  const error = staticCheckStrudel(args.code);
+  return buildPlayLiveResult(args, error ? { ok: false, error } : undefined, heard ? PLAY_LIVE_PARSED_AND_HEARD : PLAY_LIVE_PARSED);
 }
 
 export async function handleAnalyzeHarmony(
@@ -158,8 +151,8 @@ export function createServer(options?: ServerOptions): McpServer {
     options?.sessionBackend ??
     httpSessionBackend((path, init) => fetch(`${DEFAULT_SHARE_ORIGIN}${path}`, init));
   registerSessionTools(server, sessions, async (code) => {
-    const v = await validateStrudelCode(code);
-    return v.ok ? null : { message: v.error?.message ?? "unknown error", line: v.error?.line, column: v.error?.column };
+    const problem = staticCheckStrudel(code);
+    return problem ? { message: problem.message, line: problem.line, column: problem.column } : null;
   });
 
   // Description is chosen once, deterministically, by the configured render mode.
@@ -298,7 +291,7 @@ export function createServer(options?: ServerOptions): McpServer {
   const strudelPlayHandler = async (
     args: z.infer<typeof playLiveInputSchema>,
   ): Promise<CallToolResult> => {
-    const result = await handlePlayLivePattern(args);
+    const result = await handlePlayLivePattern(args, defaultRenderMode === "auto");
 
     if (defaultRenderMode === "auto") {
       // Broken Strudel still gets the link: it opens the same code in an

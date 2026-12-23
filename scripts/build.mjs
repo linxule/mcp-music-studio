@@ -71,11 +71,6 @@ await runPhase([
   ["tsc -p tsconfig.server.json", "bunx", ["tsc", "-p", "tsconfig.server.json"]],
   ["bun build server.ts", "bun", ["build", "server.ts", "--outdir", "dist", "--target", "node"]],
   [
-    "bun build strudel-validate-child.ts",
-    "bun",
-    ["build", "src/shared/strudel-validate-child.ts", "--outdir", "dist", "--target", "node"],
-  ],
-  [
     "bun build main.ts",
     "bun",
     [

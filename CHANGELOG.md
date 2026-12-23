@@ -2,6 +2,14 @@
 
 Notable changes per release, newest first. Every release, including those not listed here, also has notes on [GitHub Releases](https://github.com/linxule/mcp-music-studio/releases).
 
+## 0.15.2 — December 23, 2026
+
+**Security: if you run the server on your own computer (`npx mcp-music-studio`), please update.** Versions 0.5.0 to 0.15.1 ran every live pattern once before answering, to tell the AI what it does. The process it ran in did not hold as it should: a pattern written to do harm could reach the computer it ran on. The server does not run patterns any more. It reads them and reports a mistake with its line; only the player runs them. The hosted server never ran patterns and was not affected.
+
+- **To update:** in the settings of your chat program, write `mcp-music-studio@latest` where it says `mcp-music-studio` or names a version, and restart the program. (`npx` keeps a copy of what it once fetched, so without `@latest` you may go on running the old one.) If you installed it globally, update that install.
+- **What the answer no longer says:** layers, events per cycle, sounds that do not exist, functions that do not exist, and callbacks that fail. In a chat with the player, the player reports errors, missing sounds and silence once it plays. With `--render-mode browser` or `html` you will hear or see it yourself.
+- What the notation engine has to say about a score it stumbles over no longer lands on the line that the client reads.
+
 ## 0.15.1 — December 23, 2026
 
 - **Numerals give the right chords in minor keys and modes.** `analyze-harmony` answered `i VI III VII` in D minor with Dm B F# C#; it is Dm Bb F C. Numerals count along the scale of the key now, in `V7/VI` too; a sharp raises a step of it (`#VII`), `bVI`, `vii°` and `viø7` stay what they were, and the answer says how it counted. `♭` and `♯` are read.

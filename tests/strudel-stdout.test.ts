@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { validateStrudelCode } from "../src/shared/strudel-validate";
@@ -34,17 +34,9 @@ describe("the @strudel import banner never reaches stdout", () => {
 });
 
 /**
- * The other half of the same invariant, over a real stdio transport.
- *
- * Validation runs in a forked child now, and a child inherits its parent's file
- * descriptors by default — so `console.log` from a pattern, or any banner from
- * a package the child imports, would land in the SERVER's stdout, which is the
- * JSON-RPC channel. strudel-validate-host.ts forks with
- * `stdio: ["ignore", "ignore", "pipe", "ipc"]` for exactly that reason. Nothing
- * in-process can prove it: the assertion has to be made against a real process,
- * over a real pipe, against the BUILT binary — which also pins that the
- * packaged child (dist/strudel-validate-child.js) resolves at all, since a
- * source-tree run takes a different branch of resolveChildEntry().
+ * The other half of the same invariant, against the built server over a real pipe:
+ * every byte on its stdout is JSON-RPC, whatever a pattern or a score says, and no pattern holds
+ * it up, because none is run and nothing of it is built.
  */
 const BIN = fileURLToPath(new URL("../dist/index.js", import.meta.url));
 
@@ -97,7 +89,7 @@ const textOf = (r: RpcResponse): string =>
 
 // The built binary is the subject; CI runs `bun run build` before vitest.
 describe.skipIf(!existsSync(BIN))("the built server's stdout over real stdio", () => {
-  it("stays pure JSON-RPC while validating hostile patterns", async () => {
+  it("stays pure JSON-RPC whatever a pattern says", async () => {
     const server = startServer();
     try {
       await server.call(1, "initialize", {
@@ -110,24 +102,12 @@ describe.skipIf(!existsSync(BIN))("the built server's stdout over real stdio", (
       const play = (id: number, code: string) =>
         server.call(id, "tools/call", { name: "play-live-pattern", arguments: { code } });
 
-      // A pattern that would announce itself if it could see the server, and
-      // that tries to write to stdout on its way past.
-      const probe = await play(
-        2,
-        `console.log("STDOUT-POLLUTION")\n` +
-          `if (typeof process !== 'undefined') { throw new Error('SERVER-PROCESS-VISIBLE') }\n` +
-          `s("bd sd").bank("RolandTR909")`,
-      );
-      expect(textOf(probe)).not.toMatch(/SERVER-PROCESS-VISIBLE/);
-      expect(textOf(probe)).toMatch(/RolandTR909:bd/);
+      const patterns = [`console.log("STDOUT-POLLUTION")\ns("bd sd")`, "while(true){}; note('c4')", "process.exit(1); note('c4')", 's("bd(1000000000,1000000001)")', 's("hh*4")'];
+      for (const [i, code] of patterns.entries()) expect(textOf(await play(2 + i, code)), code).toContain("not run");
 
-      // A pattern that wedges its child. The server must answer this one AND
-      // the next, on the same connection.
-      const wedged = await play(3, "while(true){}; note('c4')");
-      expect(textOf(wedged)).toMatch(/timed out/);
-
-      const after = await play(4, 's("hh*4")');
-      expect(textOf(after)).toMatch(/sounds: hh/);
+      // Scores over which the notation engine stumbles: what it says about that is not for the client.
+      for (const [i, bars] of ["{|", "CDEF{|GABc|", "[CEG]2{|c4|]"].entries())
+        await server.call(20 + i, "tools/call", { name: "play-sheet-music", arguments: { abcNotation: `X:1\nM:4/4\nL:1/4\nK:C\n${bars}\n` } });
 
       // Every byte the server wrote to stdout is a JSON-RPC message.
       expect(server.lines.length).toBeGreaterThanOrEqual(4);
@@ -139,4 +119,9 @@ describe.skipIf(!existsSync(BIN))("the built server's stdout over real stdio", (
       server.stop();
     }
   }, 60_000);
+
+  it("has nothing in it that could run one", () => {
+    for (const file of ["index.js", "server.js"]) expect(readFileSync(new URL(`../dist/${file}`, import.meta.url), "utf8")).not.toMatch(/node:vm|evalScope|strudel-validate-child/);
+    expect(existsSync(fileURLToPath(new URL("../dist/strudel-validate-child.js", import.meta.url)))).toBe(false);
+  });
 });

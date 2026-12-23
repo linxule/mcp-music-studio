@@ -1,0 +1,77 @@
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+// @ts-ignore -- no types published
+import { mini2ast } from "@strudel/mini";
+// @ts-ignore -- no types published
+import { transpiler } from "@strudel/transpiler";
+import { STRUDEL_GALLERY } from "../src/strudel-gallery";
+import { STRUDEL_GUIDES } from "../src/strudel-guide";
+import { staticCheckStrudel } from "../src/shared/strudel-static-check";
+import { extractBlocks } from "./guide-blocks";
+
+/** What Strudel itself says of a text, on our own pieces: it builds what it reads. */
+function strudelSays(code: string): string | null {
+  const { log, warn } = console;
+  console.log = console.warn = () => {};
+  try { transpiler(code); return null; } catch (e) { const { name, message } = e as Error; return name === "Error" ? message : `${name}: ${message}`; } finally { Object.assign(console, { log, warn }); }
+}
+const PIECES = [
+  ...STRUDEL_GALLERY.map((piece) => piece.code),
+  ...Object.entries(STRUDEL_GUIDES).flatMap(([topic, guide]) => extractBlocks(topic, guide).map((block) => block.code)),
+  'tidal`d1 $ s "bd*2 <hh cp>"`', "s(`bd ${1} [hh`)", "/* mini-off */ s(\"not [ notation\") /* mini-on */", "// mini-off\ns(\"not [ notation\")", 's("a").K(saw(110))', "$: s('bd')\n_x: s('hh')", "", "let a = 1", 's("bd", "[hh")', 'f({ "a": "b [c" })',
+];
+
+describe("reading a pattern", () => {
+  it("finds a mistake where Strudel finds it, and none where it finds none", () => {
+    expect(PIECES.length).toBeGreaterThan(40);
+    for (const code of PIECES) expect(staticCheckStrudel(code)?.message ?? null, code.slice(0, 200)).toBe(strudelSays(code));
+  });
+
+  it("…also when somebody has typed over it", () => {
+    let wrong = 0, right = 0;
+    fc.assert(fc.property(fc.constantFrom(...PIECES.filter((code) => code && code.length < 3000)), fc.nat(), fc.constantFrom("", '"', "'", "`", "[", "]", "<", ">", "(", ")", "{", "}", ",", "~", " ", "\n", "x", "!", "\\"), fc.boolean(), (code, at, sign, over) => {
+      const i = at % code.length, typed = code.slice(0, i) + sign + code.slice(i + Number(over));
+      const theirs = strudelSays(typed), ours = staticCheckStrudel(typed)?.message ?? null;
+      if (theirs === "Invalid argument") return; // "hh*x" is well-formed; it is the building that fails (as with "bd(9,8)"), and the player says so
+      if (theirs === null) right++; else wrong++;
+      expect(ours === null, `${typed}\nStrudel: ${theirs}\nwe: ${ours}`).toBe(theirs === null);
+      if (theirs?.startsWith("[mini]") || /\(\d+:\d+\)$/.test(theirs ?? "")) expect(ours).toBe(theirs);
+    }), { numRuns: 1500 });
+    expect(Math.min(wrong, right)).toBeGreaterThan(100);
+  });
+
+  it("reads \"..\" as Strudel does: the same words for few of them, the same verdict for many", () => {
+    const { text } = fc.letrec<{ text: string }>((tie) => ({
+      text: fc.oneof({ maxDepth: 4 }, fc.constantFrom("a", "0", "bd", "~", "..", ".", "a..", "-", "_", "$", "[", ">", "a(", "(", ")", "a ..["),
+        fc.tuple(tie("text"), fc.constantFrom(" ", "..", " .. ", " ..", "*", ":", "@", ", ", " . ", "(3,8)", "..(3,8) "), tie("text")).map((it) => it.join("")),
+        fc.tuple(fc.constantFrom("[]", "<>", "{}", "()"), tie("text")).map(([[open, shut], it]) => open! + it + shut!)),
+    }));
+    const strudel = (it: string) => { try { mini2ast(`"${it}"`, 2, `s("${it}")`); return null; } catch (e) { return (e as Error).message; } };
+    let few = 0, fine = 0, broken = 0;
+    fc.assert(fc.property(text, (it) => {
+      const places = it.match(/\.\.\s*[[<{]/g)?.length ?? 0, many = "0 ..[1] ".repeat(9) + it;
+      if (places && places <= 8) few++;
+      if (places <= 8 && it.length < 1900) expect(staticCheckStrudel(`s("${it}")`)?.message ?? null, it).toBe(strudel(it));
+      if (strudel(many) === null) fine++; else broken++;
+      expect(staticCheckStrudel(`s("${many}")`) === null, many).toBe(strudel(many) === null);
+    }), { numRuns: 3000 });
+    expect(Math.min(few, fine, broken)).toBeGreaterThan(100);
+  });
+
+  it("does not take twice as long for one level more, whatever stands inside whatever", () => {
+    const began = performance.now();
+    for (const before of ["", "a ", "a .. ", "a..", ".. ", "a*", "a/", "a!", "a@", "a:", "a? ", "a . ", "a, ", "a | ", "~ ", "a _ ", "^", "- ", "a%", "0 .. 3 "])
+      for (const open of ["[", "<", "{", "(", "a(3,", "[^", "a .. <", "a .. {"]) for (const end of ["", "a", "$", "]"]) staticCheckStrudel(`s("${(before + open).repeat(60)}${end}")`);
+    for (let ranges = 0; ranges < 30; ranges++) for (const open of ["0 ..[", "0 ..<", "0 ..{"]) staticCheckStrudel(`s("${open.repeat(ranges)}${"a,".repeat(32_000)}")`);
+    expect(performance.now() - began).toBeLessThan(10_000);
+  });
+
+  it("takes the time that the text is long, whatever it says", () => {
+    const deep = (open: string, close: string, n = 40) => open.repeat(n) + "1" + close.repeat(n);
+    const began = performance.now();
+    for (const code of ['s("bd(1000000000,1000000001)")', 'tidal`d1 $ s "bd(3,1000000000)"`', "s(`bd(3,1000000000)`)", `s("${"bd(3,4000) ".repeat(3000)}")`, 's("bd*1000000000")', 's("bd!1000000000")', 's("0 .. 1000000000")',
+      deep("K(", ")"), deep("(K)(", ")"), deep("x?.K(", ")"), deep("K(()=>{return ", "})"), `s('a')${".K(x)".repeat(3000)}`]) expect(staticCheckStrudel(code), code.slice(0, 60)).toBeNull();
+    for (const open of ["[", "<", "(", "{", "`", "${", "K(", "s(", "a=>", "-", "[[<", "!"]) for (const code of [`s("${open.repeat(20000)}")`, open.repeat(20000), `tidal\`"${open.repeat(5000)}"\``]) expect(() => staticCheckStrudel(code), code.slice(0, 20)).not.toThrow();
+    expect(performance.now() - began).toBeLessThan(10_000);
+  });
+});

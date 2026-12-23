@@ -37,7 +37,7 @@ import {
   PLAY_LIVE_EXT_APPS_SUFFIX,
   playLiveInputSchema,
   buildPlayLiveResult,
-  PLAY_LIVE_UNVALIDATED_REMOTE,
+  PLAY_LIVE_PARSED_AND_HEARD,
   registerSharedCapabilities,
   WORKER_SERVER_ICONS,
   WEBSITE_URL,
@@ -804,14 +804,6 @@ export function createMusicServer(
       annotations: PLAY_TOOL_ANNOTATIONS,
       _meta: uiToolMeta(STRUDEL_RESOURCE_URI),
     },
-    // No server-side validation here, and it is not a bundling problem: the
-    // @strudel packages bundle into the isolate fine (+1024 KiB raw / +215 KiB
-    // gzip, well inside budget). Strudel's evaluate() transpiles the pattern
-    // and runs it through `new Function`, and workerd refuses — "EvalError:
-    // Code generation from strings disallowed for this context" — as a
-    // platform rule with no flag to lift it. So the remote transport returns
-    // the honest unchecked receipt and names the local server as the place
-    // that does check. See src/shared/strudel-validate.ts.
     async (args) => {
       // Parse-only: no evaluation in workerd, but a syntax or mini-notation
       // error comes back with its line:column in the code the model sent.
@@ -820,7 +812,7 @@ export function createMusicServer(
       warmSayLines(env, ctx, request, args.code);
       const played = withViewId(
         attachPlayLink(
-          buildPlayLiveResult(args, undefined, PLAY_LIVE_UNVALIDATED_REMOTE),
+          buildPlayLiveResult(args, undefined, PLAY_LIVE_PARSED_AND_HEARD),
           // toPlayShareArgs folds the `visuals` preset into the code (and drops
           // `theme`, which is editor chrome the standalone page doesn't have), so
           // the linked page shows the animation the tool call asked for.

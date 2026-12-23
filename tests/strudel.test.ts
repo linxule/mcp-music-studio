@@ -25,12 +25,14 @@ describe("play-live-pattern handler", () => {
     expect(result.content[0]?.text).toContain("Strudel pattern ready");
   });
 
-  it("reports what the pattern actually does", async () => {
+  it("says that the pattern was read, and not run", async () => {
     const result = await handlePlayLivePattern({ code: 's("bd sd")' });
 
     expect(result.isError).toBeUndefined();
     expect(result.content[0]?.text).toBe(
-      "Strudel pattern ready — parses OK: 2 events/cycle, sounds: bd sd (all registered).\n" +
+      "Strudel pattern ready.\n" +
+        "Syntax checked (the JavaScript and every mini-notation string parse); not run, so unknown functions and " +
+        "sounds, and what it plays, are unverified here. After it plays, the widget reports runtime errors, missing sounds and silence back to you.\n" +
         "It plays in the chat's editable player (MCP-app hosts such as Claude Desktop and claude.ai), which reports " +
         "what happened — playing, an error, silence, a missing sound — into the model context; read it " +
         "(claude.ai: read_widget_context) before saying the piece played. The server cannot tell whether a player rendered: if the user " +
@@ -39,24 +41,26 @@ describe("play-live-pattern handler", () => {
     );
   });
 
-  it("falls back to the neutral receipt when validation is skipped", async () => {
-    const result = await handlePlayLivePattern({ code: 's("bd sd")' }, false);
-
-    expect(result.content[0]?.text).toBe(
-      "Strudel pattern ready. It plays in the chat's editable player (MCP-app hosts such as Claude Desktop and claude.ai), which reports " +
-        "what happened — playing, an error, silence, a missing sound — into the model context; read it " +
-        "(claude.ai: read_widget_context) before saying the piece played. The server cannot tell whether a player rendered: if the user " +
-        "reports no player, this client can't play it inline and nothing has played yet. " +
-        "A stored browser link can be created with create-share-link only if the user asks to share or store this piece online.",
-    );
-    expect(result.content[0]?.text).not.toContain('"');
+  it("runs nothing of a pattern, whatever it says", async () => {
+    const seen = globalThis as { __ran?: boolean };
+    for (const code of ["globalThis.__ran = true; s('bd')", "await (globalThis.__ran = true); s('bd')", "while (true) {}; s('bd')", "(() => { throw new Error('ran'); })()", "await new Promise(() => {}); s('bd')"]) {
+      const result = await handlePlayLivePattern({ code });
+      expect(result.isError, code).toBeUndefined();
+      expect(seen.__ran, code).toBeUndefined();
+    }
   });
 
-  it("marks code that does not evaluate as an error", async () => {
+  it("promises no report where no player stands in the chat", async () => {
+    const said = (await handlePlayLivePattern({ code: 's("bd sd")' }, false)).content[0]?.text;
+    expect(said).toContain("not run");
+    expect(said).not.toContain("the widget reports");
+  });
+
+  it("marks code that does not parse as an error", async () => {
     const result = await handlePlayLivePattern({ code: 's("bd sd"]' });
 
     expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toContain("failed to evaluate");
+    expect(result.content[0]?.text).toContain("does not parse");
     // Still honest about playback, so attachPlayLink can swap that sentence
     // for the click-to-play link.
     expect(result.content[0]?.text).toContain("nothing has played yet");

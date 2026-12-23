@@ -422,24 +422,13 @@ export const PLAY_LIVE_FALLBACK_SUFFIX =
   "\n\nThe Strudel REPL is delivered as HTML or opened in the browser.";
 
 
-/**
- * What the remote transport can vouch for: the code PARSES.
- *
- * Not a bundle-size decision: the @strudel packages fit the Worker fine
- * (+215 KiB gzip, measured). Strudel's evaluate() runs a pattern through
- * `new Function`, and workerd rejects that outright — "EvalError: Code
- * generation from strings disallowed for this context" — with no flag to lift
- * it. Transpiling needs no code generation, though, so since 0.7 the Worker
- * parses the JavaScript and every mini-notation string
- * (src/shared/strudel-static-check.ts) and reports a syntax error with its
- * position; it just can't run the result.
- */
-export const PLAY_LIVE_UNVALIDATED_REMOTE =
-  "Syntax checked (the JavaScript and every mini-notation string parse); not run — " +
-  "Cloudflare Workers disallow the dynamic code generation Strudel's evaluator needs, so " +
-  "sounds and event counts are unverified here (the local npm server, npx mcp-music-studio, " +
-  "reports them). After it plays, the widget reports runtime errors, missing sounds and " +
-  "silence back to you.";
+/** What a server knows of a pattern: it was read, not run. Its code runs in the player and nowhere else. */
+export const PLAY_LIVE_PARSED =
+  "Syntax checked (the JavaScript and every mini-notation string parse); not run, so unknown functions and " +
+  "sounds, and what it plays, are unverified here.";
+/** …and where the player stands in the chat, it reports. */
+export const PLAY_LIVE_PARSED_AND_HEARD =
+  `${PLAY_LIVE_PARSED} After it plays, the widget reports runtime errors, missing sounds and silence back to you.`;
 
 /** Where the pattern actually plays — the one sentence every branch ends on. */
 const PLAY_LIVE_PLAYBACK_TAIL =
@@ -556,7 +545,7 @@ export function buildPlayLiveResult(
         {
           type: "text",
           text:
-            `${label}Strudel pattern failed to evaluate: ${message}${at}. ` +
+            `${label}Strudel pattern does not parse: ${message}${at}. ` +
             `Nothing will play until it is fixed — the code is loaded in the REPL, ` +
             `where you can edit and re-run it. ${NO_INLINE_PLAYER_TAIL}`,
         },

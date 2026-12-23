@@ -12,7 +12,8 @@ import type { Score } from "./score/read.js";
 const LIMIT_MS = 5000;
 /** The reader is written for a browser's Worker; this gives it the same two names here. */
 const AS_IN_A_BROWSER =
-  'const { parentPort } = require("node:worker_threads"); globalThis.postMessage = (m) => parentPort.postMessage(m); parentPort.on("message", (data) => globalThis.onmessage({ data }));\n';
+  // What the engine has to say goes beside the line that the client reads.
+  'console.log = console.info = console.debug = console.error; const { parentPort } = require("node:worker_threads"); globalThis.postMessage = (m) => parentPort.postMessage(m); parentPort.on("message", (data) => globalThis.onmessage({ data }));\n';
 
 let thread: Worker | undefined;
 let last: Promise<unknown> = Promise.resolve();
