@@ -48,6 +48,9 @@ const commentOrLiteralDecoy = (idx: number) =>
     `let _x_${idx} = 10; const _q_${idx} = _x_${idx}++ / 2;\n`,
     `const _a_${idx} = [4]; const _y_${idx} = _a_${idx}[0]-- / 2;\n`,
     `const _o_${idx} = {} / 2;\n`,
+    // The setter on the same line: a "/" misread as the start of a regex would swallow it.
+    `let _p_${idx} = 10; _p_${idx}++ / 2; `,
+    `const _b_${idx} = {} / 2; `,
   );
 
 const prologueArb = fc.constantFrom(
@@ -112,6 +115,7 @@ describe("injectTempo AST & policy properties", () => {
           parseJs(code);
           const res = injectTempo(code, bpm, qpc);
           expect(res.cps).toBe(bpmToCps(bpm, qpc));
+          if (res.policy.startsWith("inserted")) expect(res.code).toContain(`setcps(${res.cps});`);
           // Output must parse cleanly under acorn
           expect(() => parseJs(res.code)).not.toThrow();
         },

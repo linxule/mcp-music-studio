@@ -43,18 +43,12 @@ import { TAP_SLOP_PX, TapTracker } from "../../src/audio-unlock";
 
 const TURNS: readonly Turn[] = [0, 1, 2, 3];
 
+// Few enough places that boxes touch, share a plane, or are flat plates in one, all the time.
 const boxPairArb = fc
-  .tuple(
-    fc.integer({ min: -50, max: 50 }),
-    fc.integer({ min: -50, max: 50 }),
-    fc.integer({ min: 0, max: 50 }),
-    fc.integer({ min: 0, max: 30 }),
-    fc.integer({ min: 0, max: 30 }),
-    fc.integer({ min: 0, max: 30 }),
-  )
+  .tuple(...Array.from({ length: 6 }, () => fc.integer({ min: 0, max: 4 })))
   .map(([x, y, z, dx, dy, dz]) => ({
     vmin: [x, y, z] as Vec3,
-    vmax: [x + dx, y + dy, z + dz] as Vec3,
+    vmax: [x! + dx!, y! + dy!, z! + dz!] as Vec3,
   }));
 
 describe("behind() strict asymmetry & coplanar plate properties", () => {
@@ -71,26 +65,6 @@ describe("behind() strict asymmetry & coplanar plate properties", () => {
     );
   });
 
-  it("treats identical coplanar zero-thickness plates as null (never contradictory)", () => {
-    fc.assert(
-      fc.property(
-        fc.integer({ min: -20, max: 20 }),
-        fc.integer({ min: -20, max: 20 }),
-        fc.integer({ min: 0, max: 20 }),
-        fc.integer({ min: 1, max: 20 }),
-        fc.integer({ min: 1, max: 20 }),
-        fc.constantFrom(0, 1, 2),
-        (x, y, z, w, h, flatAxis) => {
-          const min: [number, number, number] = [x, y, z];
-          const max: [number, number, number] = [x + w, y + h, z + w];
-          max[flatAxis] = min[flatAxis]!;
-          const plate = { vmin: min as Vec3, vmax: max as Vec3 };
-          expect(behind(plate, plate)).toBeNull();
-        },
-      ),
-      { numRuns: 150 },
-    );
-  });
 });
 
 describe("quarter-turn covariance across turns 0..3", () => {
@@ -184,22 +158,20 @@ describe("resolvePartCycles + orderByBoxes zero-cycle properties", () => {
         fc.constantFrom(...TURNS),
         fc.integer({ min: 4, max: 16 }),
         fc.integer({ min: -20, max: 20 }),
-        (turn, scale, shift) => {
-          // Classic 3-box Escher/pinwheel cycle where A < B < C < A in depth
-          const s = scale;
-          const pA = part("ivory", box(shift, shift, 0, shift + 3 * s, shift + s, s));
-          const pB = part("ebony", box(shift + 2 * s, shift, 0, shift + 3 * s, shift + 3 * s, 3 * s));
-          const pC = part("brass", box(shift, shift + 2 * s, 2 * s, shift + 3 * s, shift + 3 * s, 3 * s));
-          // Add overlapping z-arm on A to close the 3-cycle in all standard views
-          const pinwheel: Part[] = [
-            pA,
-            pB,
-            pC,
-            part("wood", box(shift, shift, 0, shift + s, shift + 3 * s, 3 * s)),
-          ];
-          const view = new View(turn, [shift + 1.5 * s, shift + 1.5 * s]);
+        (turn, s, shift) => {
+          // Seen from the front, each hides part of the next, all the way round. Turned with the view.
+          const center: [number, number] = [shift + 5 * s, shift + 2 * s];
+          const away = new View(((4 - turn) % 4) as Turn, center);
+          const seen = (mat: string, a: Vec3, b: Vec3) => {
+            const [p, q] = [a, b].map((v) => away.rot([shift + v[0] * s, shift + v[1] * s, v[2] * s]));
+            const [x0, y0, x1, y1] = [Math.min(p![0], q![0]), Math.min(p![1], q![1]), Math.max(p![0], q![0]), Math.max(p![1], q![1])];
+            // An uncut line from end to end: a half that kept its whole length could not be cut again.
+            return part(mat, box(x0, y0, p![2], x1, y1, q![2]), { strokes: [{ cls: "", pts: [[x0, y0, q![2]], [x1, y1, q![2]]] }] });
+          };
+          const pinwheel = [seen("ivory", [2, 0, 0], [10, 2, 4]), seen("ebony", [1, 2, 0], [7, 4, 2]), seen("brass", [0, 0, 2], [2, 4, 4])];
+          const view = new View(turn, center);
           const resolved = resolvePartCycles(view, pinwheel);
-          expect(resolved.length).toBeGreaterThanOrEqual(pinwheel.length);
+          expect(resolved.length).toBeGreaterThan(pinwheel.length); // there was a cycle, and it was cut
           assertNoGeometricCyclesAndRespectsHardEdges(view, resolved);
         },
       ),

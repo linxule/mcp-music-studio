@@ -847,6 +847,9 @@ describe("listening — get-session(wait)", () => {
     const { text } = await (await read).json();
     expect(text).toContain("The listener passed the turn to you.");
     expect(text).toContain("the human tapped 1 time");
+    // What they do next is in the next read.
+    await h.call("events", { method: "POST", body: JSON.stringify({ events: [{ t: "edit", cycle: 3, code: "s('hh')" }] }) });
+    expect((await (await h.call("state")).json()).text).toContain("the human edited the code");
     // Nobody listening now.
     const later = await (await h.call("events", { method: "POST", body: JSON.stringify({ events: [{ t: "pass", cycle: 3 }] }) })).json();
     expect(later.listening).toBe(false);
@@ -858,6 +861,15 @@ describe("listening — get-session(wait)", () => {
     await h.call("events", { method: "POST", body: JSON.stringify({ events: [{ t: "pass", cycle: 2 }] }) });
     const { text } = await (await h.call("state?wait=pass")).json();
     expect(text).toContain("passed the turn to you");
+  });
+
+  it("two listens held at once are both told what the listener did", async () => {
+    const h = harness();
+    await h.call(`init?id=${ID}`, { method: "POST" });
+    const listens = [h.call("state?wait=pass"), h.call("state?wait=pass")];
+    await vi.waitFor(() => expect((h.obj as any).listeners.size).toBe(2));
+    await h.call("events", { method: "POST", body: JSON.stringify({ events: [{ t: "tap", cycle: 1, x: 0.5, y: 0.5 }, { t: "pass", cycle: 2 }] }) });
+    for (const listen of listens) expect((await (await listen).json()).text).toContain("the human tapped 1 time");
   });
 
   it("'activity' waits a few seconds past the first move, then answers", async () => {
@@ -1572,7 +1584,7 @@ describe("remember(): the session side (0.11)", () => {
       }
     });
 
-    it("sends state at most every 2 s, latest wins, and retries until the server takes it", async () => {
+    it("sends state at most every 2 s, the latest winning, and again if the server did not take it", async () => {
       vi.useFakeTimers();
       try {
         let status = 500;
@@ -1582,15 +1594,12 @@ describe("remember(): the session side (0.11)", () => {
         expect(h.posts).toHaveLength(1); // first send goes at once (and fails)
         h.client.rememberedState([entry("a", 2)]);
         h.client.rememberedState([entry("a", 3)]);
-        await vi.advanceTimersByTimeAsync(REMEMBER_STATE_MIN_MS - 1);
-        expect(h.posts).toHaveLength(1);
         status = 200;
-        await vi.advanceTimersByTimeAsync(2);
-        expect(h.posts).toHaveLength(2);
-        expect(h.posts[1]).toEqual([{ t: "rememberState", list: [entry("a", 3)], seq: 2, client: expect.any(String) }]);
-        // Acked: nothing more goes out.
+        await vi.advanceTimersByTimeAsync(REMEMBER_STATE_MIN_MS + 1);
+        expect(h.posts.slice(1).map((p) => p.map((e) => [e.seq, e.list]))).toEqual([[[1, [entry("a", 1)]]], [[2, [entry("a", 3)]]]]);
+        // Taken: nothing more goes out.
         await vi.advanceTimersByTimeAsync(REMEMBER_STATE_MIN_MS * 3);
-        expect(h.posts).toHaveLength(2);
+        expect(h.posts).toHaveLength(3);
         h.client.stop();
       } finally {
         vi.useRealTimers();
@@ -1608,9 +1617,8 @@ describe("remember(): the session side (0.11)", () => {
         const heard = await h.client.pass(3);
         expect(heard).toBe(true);
         const batch = h.posts[h.posts.length - 1];
-        // State first (a server reads a bounded prefix of a batch — Kimi K5), then the change, then the Pass.
-        expect(batch.map((e) => e.t)).toEqual(["rememberState", "remember", "pass"]);
-        expect(batch[0]).toMatchObject({ t: "rememberState", list: [entry("a", 2)] });
+        expect(batch.map((e) => e.t)).toEqual(["remember", "rememberState", "pass"]);
+        expect(batch[1]).toMatchObject({ list: [entry("a", 2)] });
         // #5: every snapshot this player sends counts up, under one client id.
         const snaps = h.all().filter((e) => e.t === "rememberState") as any[];
         expect(snaps.map((e) => e.seq)).toEqual([1, 2]);

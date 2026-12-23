@@ -79,7 +79,6 @@
     "preview": "bun run build && bun --cwd worker run dev",
     "test:audio": "playwright test",
     "test:package": "bun scripts/check-package.mjs",
-    "prove": "uv run --with z3-solver==5.5.0 python3 scripts/prove-invariants.py",
     "usage": "node scripts/usage.mjs"
   },
   "engines": {

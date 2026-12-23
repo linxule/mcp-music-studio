@@ -266,11 +266,6 @@ async function loadStrudelCDN(): Promise<void> {
     script.src = STRUDEL_CDN;
     script.onload = () => {
       installConsoleWatch();
-      // The eval-scope globals (initHydra, H, …) are only published once
-      // <strudel-editor> builds its REPL — which is exactly why the accessors go
-      // in NOW: their setters catch that publish. Waiting for the globals to
-      // exist meant the first evaluation of a session ran unwrapped.
-      installEvalScopeHooks();
       resolve();
     };
     script.onerror = () => {
@@ -306,12 +301,6 @@ function setStatus(text: string, type: StatusType = "normal") {
 function updatePlayState(playing: boolean) {
   // The session's heartbeat rides on its poll; re-poll so it hears this now.
   if (playing !== widgetState.isPlaying) widgetState.session?.nudge();
-  // Audio may only now exist (a start after a blocked autoplay): limit it.
-  if (playing) {
-    try {
-      ensureLimiter();
-    } catch { /* declared further down this module */ }
-  }
   if (!playing) {
     clearDrawLayers();
     // Stop means quiet: a sentence from say() does not outlive the music.
@@ -804,22 +793,12 @@ function defineWrappedGlobal(key: string, wrap: (original: any) => any): void {
 }
 
 /**
- * Install the accessors, EAGERLY and repeatedly.
- *
- * This used to bail out unless `window.initHydra` was already a function — and
- * on a cold widget it isn't. The REPL publishes its eval scope asynchronously
- * after <strudel-editor> is constructed, so both call sites (prepareEditor and
- * the top of the evaluate hook) ran too early on the FIRST evaluation and the
- * hooks only landed from the second one onward. Measured consequence: the first
- * `await initHydra()` of a session ran unwrapped, so the HydraRenderer was
- * constructed with hydra-synth's default `autoLoop: true` and left an
- * unstoppable raf-loop behind, and the first pattern's `H()` could still throw
- * on a rest.
- *
- * The accessor was always meant to handle "not published yet" — its setter
- * wraps whatever arrives. So define it whether or not the global exists, from
- * the moment the bundle loads, and re-assert if a later publish used
- * defineProperty (which replaces an accessor instead of calling its setter).
+ * Install the accessors before the first evaluation, whether or not the globals
+ * exist yet: the REPL publishes its eval scope some time after <strudel-editor>
+ * is constructed, and the setters wrap whatever arrives. Waiting for the globals
+ * left the first `await initHydra()` of a session unwrapped: a HydraRenderer
+ * with hydra-synth's default `autoLoop: true` and a raf-loop nobody could stop,
+ * and an `H()` that threw on a rest.
  */
 function installEvalScopeHooks(): void {
   const w = window as any;
@@ -1296,8 +1275,6 @@ function installEvaluateHook(editor: any): void {
   const original = editor.evaluate.bind(editor);
   // remember() state applied at setPattern (hookSchedulerForEarlyState below).
   let earlyStateToken: number | null = null;
-  // The renderGeneration the early-state evaluation began in: a cancel moves it.
-  let earlyStateGeneration = -1;
   let evaluationsInFlight = 0;
   const hookedSchedulers = new WeakSet<object>();
   editor.evaluate = async (shouldPlay?: unknown) => {
@@ -1353,9 +1330,8 @@ function installEvaluateHook(editor: any): void {
    * round 3: #1 partial).
    * A quantized swap never uses it: its state lands at the bar.
    *
-   * The activation is PROVISIONAL (remember-store): a cancel or a newer run
-   * after this point rolls it back; only the commit announces its merges.
-   * An evaluation already cancelled (renderGeneration moved) skips it.
+   * The activation is PROVISIONAL (remember-store): a cancel, before or after
+   * this point, or a newer run rolls it back; only the commit announces its merges.
    */
   function hookSchedulerForEarlyState(scheduler: any): void {
     if (!scheduler || hookedSchedulers.has(scheduler) || typeof scheduler.setPattern !== "function") return;
@@ -1363,7 +1339,7 @@ function installEvaluateHook(editor: any): void {
     const install = scheduler.setPattern;
     scheduler.setPattern = function (this: unknown, ...args: unknown[]) {
       const token = earlyStateToken;
-      if (token !== null && evaluationsInFlight === 1 && earlyStateGeneration === renderGeneration) {
+      if (token !== null && evaluationsInFlight === 1) {
         earlyStateToken = null;
         try {
           stage.activateStateNow(token);
@@ -1389,10 +1365,6 @@ function installEvaluateHook(editor: any): void {
       return;
     }
     const seq = ++evaluationSeq;
-    // Idempotent, and cheap once it has taken. It must run here rather than at
-    // CDN load: initHydra/H only land on globalThis when the REPL's eval scope
-    // is published, which is after <strudel-editor> initialises.
-    installEvalScopeHooks();
     snapshotStrudelGlobals();
     const code = typeof editor.code === "string" ? editor.code : currentCode;
     stageVisuals(code);
@@ -1430,7 +1402,6 @@ function installEvaluateHook(editor: any): void {
     hookSchedulerForEarlyState(editor.repl?.scheduler);
     evaluationsInFlight++;
     earlyStateToken = splice ? null : stageToken;
-    earlyStateGeneration = generation;
     try {
       await original(holdForVoice ? false : shouldPlay !== false);
     } catch (err) {

@@ -173,6 +173,7 @@ describe("GET /tts — the voice budget (one dollar number, exact, fails closed)
     const over = await get(line("b".repeat(200)), env);
     expect(over.status).toBe(429);
     expect(await over.text()).toMatch(/Today's share of the voice budget/);
+    expect(over.headers.get("access-control-allow-origin")).toBe("*"); // or the player only sees "failed to fetch"
     expect(ai.calls).toHaveLength(1);
     expect((await get(line("a".repeat(200)), env)).status).toBe(200);
   });

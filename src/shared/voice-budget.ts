@@ -54,11 +54,14 @@ export function dayCapMicro(monthBudgetMicro: number): number {
   return Math.floor(monthBudgetMicro * VOICE_DAY_SHARE);
 }
 
-/** The ledger as of `now`: a new month or day starts from zero. */
+/**
+ * The ledger as of `now`: a new month or day starts from zero. A clock that
+ * steps back over midnight does not reopen the day before.
+ */
 export function current(ledger: VoiceLedger | undefined, now: Date): VoiceLedger {
-  const iso = now.toISOString();
-  const month = iso.slice(0, 7);
-  const day = iso.slice(0, 10);
+  const today = now.toISOString().slice(0, 10);
+  const day = ledger && ledger.day > today ? ledger.day : today;
+  const month = day.slice(0, 7);
   const base = ledger && ledger.month === month ? ledger : { month, monthMicro: 0, day, dayMicro: 0 };
   return base.day === day ? { ...base } : { ...base, day, dayMicro: 0 };
 }

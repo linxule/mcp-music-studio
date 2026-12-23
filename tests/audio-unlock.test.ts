@@ -294,6 +294,10 @@ describe("listenForAudioGestures", () => {
     fire(target, "touchmove", touch(50, 50 + TAP_SLOP_PX + 30));
     fire(target, "touchend", touch(50, 50 + TAP_SLOP_PX + 30));
     expect(activate).not.toHaveBeenCalled();
+    fire(target, "pointerdown", pointer("touch", 50, 50));
+    fire(target, "pointermove", pointer("touch", 50, 50 + TAP_SLOP_PX + 30));
+    fire(target, "pointerup", pointer("touch", 50, 50 + TAP_SLOP_PX + 30));
+    expect(activate).not.toHaveBeenCalled();
   });
 
   it("a pointercancel (the browser took the touch for a pan) never resumes", () => {

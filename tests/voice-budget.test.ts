@@ -4,8 +4,6 @@ import { describe, expect, it } from "vitest";
 import {
   AURA2_MICRO_USD_PER_CHAR,
   budgetMicro,
-  current,
-  dayCapMicro,
   DEFAULT_VOICE_BUDGET_USD_PER_MONTH,
   lineCostMicro,
   refund,
@@ -16,6 +14,7 @@ import { HELD_BYTES_CAP, INFLIGHT_TTL_MS, MAX_WAITERS_PER_KEY, VoiceBudget } fro
 
 const at = (iso: string) => new Date(iso);
 
+// What the ledger allows over time: tests/exhaustive/voice-budget.test.ts.
 describe("the ledger (pure)", () => {
   it("prices a line exactly: Aura-2 is $0.030 per 1,000 characters", () => {
     expect(AURA2_MICRO_USD_PER_CHAR).toBe(30);
@@ -35,57 +34,12 @@ describe("the ledger (pure)", () => {
     expect(reserve(undefined, 30, 0, at("2026-10-04T12:00:00Z")).ok).toBe(false);
   });
 
-  it("no single day may spend more than a tenth of the month", () => {
-    const month = budgetMicro("10");
-    expect(dayCapMicro(month)).toBe(1_000_000);
-    let ledger;
-    const now = at("2026-10-04T12:00:00Z");
-    for (let i = 0; i < 10; i++) {
-      const r = reserve(ledger, 100_000, month, now);
-      expect(r.ok).toBe(true);
-      ledger = r.ledger;
-    }
-    const over = reserve(ledger, 1, month, now);
-    expect(over).toMatchObject({ ok: false, reason: "day" });
-    // Tomorrow the day's share is back; the month remembers.
-    const tomorrow = reserve(ledger, 100_000, month, at("2026-10-05T00:00:01Z"));
-    expect(tomorrow.ok).toBe(true);
-    expect(tomorrow.ledger).toMatchObject({ day: "2026-10-05", dayMicro: 100_000, monthMicro: 1_100_000 });
-  });
-
-  it("the month is the ceiling, and a new month starts from zero", () => {
-    const month = 1_000; // tiny budget: day cap 100
-    let ledger = current(undefined, at("2026-10-01T00:00:00Z"));
-    for (let d = 1; d <= 10; d++) {
-      const r = reserve(ledger, 100, month, at(`2026-10-${String(d).padStart(2, "0")}T09:00:00Z`));
-      expect(r.ok).toBe(true);
-      ledger = r.ledger;
-    }
-    expect(reserve(ledger, 1, month, at("2026-10-11T09:00:00Z"))).toMatchObject({ ok: false, reason: "month" });
-    expect(reserve(ledger, 1, month, at("2026-11-01T00:00:00Z")).ok).toBe(true);
-  });
-
   it("a refund gives the reservation back, never below zero", () => {
     const now = at("2026-10-04T12:00:00Z");
     const r = reserve(undefined, 500, 10_000, now);
     const period = { month: "2026-10", day: "2026-10-04" };
     expect(refund(r.ledger, 500, period, now)).toMatchObject({ monthMicro: 0, dayMicro: 0 });
     expect(refund(undefined, 500, period, now)).toMatchObject({ monthMicro: 0, dayMicro: 0 });
-  });
-
-  it("a late refund only comes out of the period it was charged to (Codex)", () => {
-    const month = budgetMicro("0.08"); // day cap 8,000 µ$ = 266 chars
-    const yesterday = { month: "2026-10", day: "2026-10-03" };
-    const today = at("2026-10-04T00:00:05Z");
-    const r = reserve(undefined, 240 * 30, month, today); // today's line
-    // Yesterday's failed line refunds after midnight: today's share stays spent.
-    const after = refund(r.ledger, 240 * 30, yesterday, today);
-    expect(after.dayMicro).toBe(240 * 30);
-    expect(after.monthMicro).toBe(0); // the month did pay for yesterday's line
-    expect(reserve(after, 240 * 30, month, today)).toMatchObject({ ok: false, reason: "day" });
-    // Last month's refund never touches this month.
-    const nov = reserve(undefined, 100, month, at("2026-11-01T00:00:01Z"));
-    expect(refund(nov.ledger, 100, { month: "2026-10", day: "2026-10-31" }, at("2026-11-01T00:00:02Z"))).toMatchObject({ monthMicro: 100, dayMicro: 100 });
   });
 
   it("reports dollars to a hundredth of a cent (one line costs well under a cent)", () => {

@@ -672,14 +672,13 @@ export function createRememberStore(hooks: RememberHooks): RememberStore {
         // Activated when its pattern was installed, then cancelled or
         // superseded before it committed: put back every name it changed
         // (a listener write to one of them since loses — restore wins; writes
-        // to other names stay), and never announce its merges.
+        // to other names stay), in the order they had, so the next name to be
+        // evicted is the same too. Its merges are never announced.
         const p = provisional;
         provisional = null;
-        for (const name of p.affected) {
-          const prev = p.before.get(name);
-          if (prev) store.set(name, prev);
-          else store.delete(name);
-        }
+        const since = new Map(store);
+        store.clear();
+        for (const [name, prev] of p.before) store.set(name, p.affected.has(name) ? prev : (since.get(name) ?? prev));
         committedNames = p.committedNames;
         committed = p.committed;
         deferred = p.deferred;

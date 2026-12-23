@@ -29,12 +29,7 @@ import {
 import { readBodyWithinLimit } from "../../worker/src/index";
 import { parseCliOptions } from "../../src/cli-args";
 import { bytesToBase64, bytesToBase64Async } from "../../src/bytes-to-base64";
-import {
-  base64Length,
-  MAX_WAV_BASE64_CHARS,
-  planRecordingExport,
-} from "../../src/recording-export";
-import { wavByteLength } from "../../src/wav-encoder";
+import { base64Length, planRecordingExport } from "../../src/recording-export";
 
 describe("safeJsonForScript properties", () => {
   it("round-trips JSON.parse identically and emits no raw </script, <, >, &, U+2028, or U+2029", () => {
@@ -107,9 +102,13 @@ describe("share-url encoding & numeric clamping properties", () => {
             expect(clamped).toBeUndefined();
           } else {
             const b = SHARE_NUMBER_BOUNDS[key];
+            const whole = "int" in b && b.int;
             expect(clamped).toBeGreaterThanOrEqual(b.min);
             expect(clamped).toBeLessThanOrEqual(b.max);
-            if ("int" in b && b.int) expect(Number.isInteger(clamped)).toBe(true);
+            if (whole) expect(Number.isInteger(clamped)).toBe(true);
+            // …and it is the nearest value allowed.
+            const outside = Math.max(b.min - num, num - b.max, 0);
+            expect(Math.abs(clamped! - num)).toBeLessThanOrEqual(outside + (whole ? 0.5 : 0) + 1e-9);
           }
         },
       ),
@@ -277,6 +276,7 @@ describe("bytesToBase64Async & planRecordingExport bounds", () => {
           const syncOut = bytesToBase64(bytes);
           const asyncOut = await bytesToBase64Async(bytes, async () => {});
           expect(asyncOut).toBe(syncOut);
+          expect(base64Length(len)).toBe(syncOut.length);
         },
       ),
       { numRuns: 60 },
@@ -286,7 +286,8 @@ describe("bytesToBase64Async & planRecordingExport bounds", () => {
   it("planRecordingExport switches cleanly between wav and native at the exact 32 MiB base64 boundary", () => {
     fc.assert(
       fc.property(
-        fc.integer({ min: 0, max: 15_000_000 }),
+        // Half of them within a few samples of the limit, in mono (12,582,890) or stereo (6,291,445).
+        fc.oneof(fc.integer({ min: 0, max: 15_000_000 }), fc.integer({ min: 12_582_880, max: 12_582_900 }), fc.integer({ min: 6_291_440, max: 6_291_450 })),
         fc.constantFrom(1, 2),
         fc.constantFrom("audio/webm;codecs=opus", "audio/mp4;codecs=mp4a.40.2", ""),
         (samples, channels, mime) => {
@@ -294,9 +295,10 @@ describe("bytesToBase64Async & planRecordingExport bounds", () => {
             { length: samples, numberOfChannels: channels },
             mime,
           );
-          const expectedWavBytes = wavByteLength(samples, channels);
-          expect(plan.wavBytes).toBe(expectedWavBytes);
-          if (base64Length(expectedWavBytes) <= MAX_WAV_BASE64_CHARS) {
+          // A WAV is a 44-byte header and two bytes per sample and channel; base64 writes 4 characters for 3 bytes.
+          const wavBytes = 44 + samples * channels * 2;
+          expect(plan.wavBytes).toBe(wavBytes);
+          if (Math.ceil(wavBytes / 3) * 4 <= 33_554_432) {
             expect(plan.format).toBe("wav");
             expect(plan.extension).toBe("wav");
           } else {

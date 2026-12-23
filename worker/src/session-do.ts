@@ -290,6 +290,7 @@ export class JamSession {
     }
 
     if (op === "state" && request.method === "GET") {
+      const since = data.readSeq;
       const mode = url.searchParams.get("wait");
       if ((mode === "pass" || mode === "activity") && !ended) {
         const fresh = data.events.filter((e) => e.seq > data.readSeq);
@@ -314,14 +315,14 @@ export class JamSession {
                 : why === "pass"
                   ? "The listener passed the turn to you.\n"
                   : "The listener is playing:\n";
-          const text = head + describeSession(after, this.now(), after.readSeq, VERSION);
+          // Since this listen began: a second one held beside it gets the same news.
+          const text = head + describeSession(after, this.now(), since, VERSION);
           after.readSeq = after.seq;
           after.lastActivity = this.now();
           await this.save();
           return json({ text, seq: after.seq });
         }
       }
-      const since = data.readSeq;
       const text = describeSession(data, now, since, VERSION);
       if (url.searchParams.get("peek") !== "1") data.readSeq = data.seq;
       data.lastActivity = now;

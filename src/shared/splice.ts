@@ -29,14 +29,14 @@ const halves = new WeakMap<object, { before: PatternLike; after: PatternLike; bo
 
 /**
  * What `pattern` plays from `cycle` on, without spliced halves that are
- * already over. Nothing at or after `cycle` changes.
+ * already over. No note that starts at or after `cycle` changes; one still
+ * ringing from before is no longer in the pattern.
  */
 export function settle<P extends PatternLike>(pattern: P, cycle: number): P {
   let p: PatternLike = pattern;
   for (let guard = 0; guard < 64; guard++) {
     const h = halves.get(p as object);
     if (!h || cycle < h.boundary) return p as P;
-    if (halves.has(h.before as object)) settle(h.before, cycle);
     // Dropping a wrapper whose bar hook never fired (no query crossed the bar
     // yet) would lose its remember() state: fire it first (Codex, round 3).
     h.fire?.();
@@ -57,13 +57,18 @@ export function spliceAt<P extends PatternLike>(
   now = -Infinity,
   onBoundary?: () => void,
 ): P {
-  const before = settle(previous, now);
+  let before: PatternLike = previous;
+  // A swap waiting for this bar or a later one will never be heard: this one replaces it.
+  for (let h = halves.get(before); h && h.boundary >= boundary; h = halves.get(before)) before = h.before;
+  before = settle(before, now);
   let spliced = stack(
     before.filterHaps((hap) => hapStart(hap) < boundary),
     next.filterHaps((hap) => hapStart(hap) >= boundary),
   );
+  // A bar still waiting inside comes before this one, so its state lands first.
+  const inner = halves.get(before)?.fire;
   let fire: (() => void) | undefined;
-  if (onBoundary) ({ pattern: spliced, fire } = withBoundaryHook(spliced, boundary, onBoundary));
+  if (onBoundary || inner) ({ pattern: spliced, fire } = withBoundaryHook(spliced, boundary, () => (inner?.(), onBoundary?.())));
   halves.set(spliced as object, { before, after: next, boundary, fire });
   return spliced;
 }

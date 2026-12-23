@@ -6,13 +6,14 @@
 //     clock, so it doubles as the heartbeat get-session reports from;
 //   - applies a pattern the model queued (the widget does the quantized swap),
 //     and answers "applied" with the outcome, which update-session waits for;
-//   - posts events (reports, taps, the human's edits, "pass") in small batches.
+//   - posts events (reports, taps, the human's edits, "pass") in small batches,
+//     one at a time and in order; a batch the network lost is sent again.
 //
 // Everything browser-specific comes in through SessionClientEnv, so
-// tests/session-client.test.ts drives it with a fake fetch and fake timers.
+// tests/session.test.ts and tests/exhaustive/session-delivery.test.ts drive it with a fake fetch and fake timers.
 // =============================================================================
 
-import { isHumanEvent, type NewEvent, type QueuedPattern, type RememberedEntry, type WidgetPost } from "./shared/session.js";
+import { isHumanEvent, SESSION_MAX_EVENTS, type NewEvent, type QueuedPattern, type RememberedEntry, type WidgetPost } from "./shared/session.js";
 
 export interface PlayerClock {
   cycle: number | null;
@@ -57,6 +58,8 @@ export const FLUSH_DELAY_MS = 1500;
 const BACKOFF_MS = [1000, 2000, 5000, 10_000, 30_000];
 /** Comfortably under the 64 KiB keepalive body cap (UTF-8 can be 3 bytes/char). */
 const KEEPALIVE_MAX_CHARS = 20_000;
+/** The server reads this many events of a batch. */
+const EVENTS_PER_POST = 64;
 /** How often the player's state is compared with what the server last heard. */
 export const STATE_WATCH_MS = 1000;
 /** How long a heard Pass may go without any answer on the player. */
@@ -84,18 +87,23 @@ export interface RememberChange {
 type RememberEvent = Extract<NewEvent, { t: "remember" }>;
 
 export class SessionClient {
+  /** What happened and is not on the server yet, oldest first. */
   private queue: WidgetPost[] = [];
-  /** Coalescing windows for remember events, per name + author. */
-  private rememberPending = new Map<string, { event: RememberEvent; timer: unknown }>();
-  /** The newest remembered state not yet acknowledged by the server. */
+  /** The request in flight, and any waiting their turn behind it. */
+  private sending: Promise<void> = Promise.resolve();
+  private lostPosts = 0;
+  /** Whether a model was listening when the last Pass reached the server. */
+  private passHeard = false;
+  /** One open coalescing window for remember events, by author and name. */
+  private rememberPending = new Map<string, RememberEvent>();
+  private rememberTimer: unknown = null;
+  /** The newest remembered state, until it is queued. */
   private statePending: RememberedEntry[] | null = null;
   private stateTimer: unknown = null;
   private stateSentAt = -Infinity;
-  private stateInFlight = false;
   /**
    * Every snapshot this player sends counts up under one id, so the server can
-   * ignore an older one that lands after a newer one (a Pass races the
-   * throttled send — Codex review).
+   * tell its older one from its newer one.
    */
   private stateSeq = 0;
   private readonly clientId = `${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
@@ -168,14 +176,19 @@ export class SessionClient {
 
   stop(): void {
     this.drainRemembered();
+    this.close();
+    // A closing frame can't wait its turn behind a request in flight.
+    if (this.queue.length) void this.post(this.nextBatch());
+  }
+
+  /** No more polls, timers or retries. */
+  private close(): void {
     this.stopped = true;
     this.poll?.abort();
-    if (this.flushTimer !== null) this.env.clearTimeout(this.flushTimer);
-    this.flushTimer = null;
-    this.clearStateTimer();
+    for (const timer of [this.flushTimer, this.rememberTimer, this.stateTimer]) if (timer !== null) this.env.clearTimeout(timer);
+    this.flushTimer = this.rememberTimer = this.stateTimer = null;
     this.statePending = null;
     this.clearPassWatch();
-    void this.flush();
   }
 
   /**
@@ -194,34 +207,31 @@ export class SessionClient {
     const key = `${change.by}\u0000${change.name}`;
     const open = this.rememberPending.get(key);
     if (open) {
-      open.event.count = (open.event.count ?? 1) + 1;
-      open.event.text = change.text;
-      open.event.cycle = change.cycle;
+      open.count = (open.count ?? 1) + 1;
+      open.text = change.text;
+      open.cycle = change.cycle;
       return;
     }
-    const event: RememberEvent = { t: "remember", name: change.name, by: change.by, text: change.text, cycle: change.cycle };
-    const timer = this.env.setTimeout(() => {
-      if (this.rememberPending.get(key)?.event !== event) return;
-      this.rememberPending.delete(key);
-      this.log(event);
+    this.rememberPending.set(key, { t: "remember", name: change.name, by: change.by, text: change.text, cycle: change.cycle });
+    this.rememberTimer ??= this.env.setTimeout(() => {
+      this.drainRemembered();
+      this.flushSoon();
     }, REMEMBER_COALESCE_MS);
-    this.rememberPending.set(key, { event, timer });
   }
 
-  /** Close every coalescing window now (before a Pass, an end, a stop). */
+  /** Close the coalescing window: whatever happens next is logged after these. */
   private drainRemembered(): void {
-    for (const [key, { event, timer }] of [...this.rememberPending]) {
-      this.env.clearTimeout(timer);
-      this.rememberPending.delete(key);
-      if (!this.stopped) this.queue.push(event);
-    }
+    if (this.rememberTimer !== null) this.env.clearTimeout(this.rememberTimer);
+    this.rememberTimer = null;
+    this.queue.push(...this.rememberPending.values());
+    this.rememberPending.clear();
   }
 
   /**
    * The piece's remembered state as it stands. Sent at most every
-   * REMEMBER_STATE_MIN_MS, the latest replacing anything unsent, and retried
-   * until the server takes it. Held while the player is parked: a piece that
-   * animates its state must not keep an idle session's Durable Object awake.
+   * REMEMBER_STATE_MIN_MS, the latest replacing anything unsent. Held while
+   * the player is parked: a piece that animates its state must not keep an
+   * idle session's Durable Object awake.
    */
   rememberedState(list: RememberedEntry[]): void {
     if (this.stopped) return;
@@ -229,30 +239,22 @@ export class SessionClient {
     this.scheduleState();
   }
 
-  private clearStateTimer(): void {
-    if (this.stateTimer !== null) this.env.clearTimeout(this.stateTimer);
-    this.stateTimer = null;
-  }
-
-  private scheduleState(delay?: number): void {
-    if (this.stopped || this.parked || !this.statePending || this.stateTimer !== null || this.stateInFlight) return;
-    const wait = delay ?? Math.max(0, this.stateSentAt + REMEMBER_STATE_MIN_MS - this.now());
+  private scheduleState(): void {
+    if (this.stopped || !this.statePending || this.stateTimer !== null) return;
     this.stateTimer = this.env.setTimeout(() => {
       this.stateTimer = null;
-      void this.sendState();
-    }, wait);
+      if (this.parked) return;
+      this.queueState();
+      void this.flush();
+    }, Math.max(0, this.stateSentAt + REMEMBER_STATE_MIN_MS - this.now()));
   }
 
-  private async sendState(): Promise<void> {
-    const list = this.statePending;
-    if (!list || this.stopped || this.parked || this.stateInFlight) return;
-    this.stateInFlight = true;
+  private queueState(): void {
+    if (!this.statePending) return;
+    this.queue = this.queue.filter((e) => e.t !== "rememberState");
+    this.queue.push({ t: "rememberState", list: this.statePending, seq: ++this.stateSeq, client: this.clientId });
+    this.statePending = null;
     this.stateSentAt = this.now();
-    const ok = await this.post([{ t: "rememberState", list, seq: ++this.stateSeq, client: this.clientId }]);
-    this.stateInFlight = false;
-    if (ok !== null && this.statePending === list) this.statePending = null;
-    // Unsent (failed, or newer state arrived meanwhile): try again after the window.
-    this.scheduleState(ok === null ? REMEMBER_STATE_MIN_MS : undefined);
   }
 
   /** Re-poll now, so the server hears a state change (stop/play) promptly. */
@@ -266,36 +268,29 @@ export class SessionClient {
       this.lastLively = this.now();
       if (this.parked) this.unpark();
     }
+    this.drainRemembered();
     this.queue.push(event);
-    if (now) {
+    if (now) void this.flush();
+    else this.flushSoon();
+  }
+
+  private flushSoon(ms = FLUSH_DELAY_MS): void {
+    this.flushTimer ??= this.env.setTimeout(() => {
+      this.flushTimer = null;
       void this.flush();
-    } else if (this.flushTimer === null) {
-      this.flushTimer = this.env.setTimeout(() => {
-        this.flushTimer = null;
-        void this.flush();
-      }, FLUSH_DELAY_MS);
-    }
+    }, ms);
   }
 
   /** Send a Pass now; resolves whether a listening model will read it (no chat message needed). */
   async pass(cycle: number | null): Promise<boolean> {
-    // What the listener just did to the piece's state goes in the same batch,
-    // ahead of the Pass, so the model's read after it is current. The state
-    // goes FIRST: a server reads a bounded prefix of a batch (Kimi review).
+    // What the listener just did to the piece's state goes ahead of the Pass,
+    // so the model's read after it is current.
     this.drainRemembered();
-    const state = this.statePending;
-    if (state && !this.stopped) {
-      this.clearStateTimer();
-      this.queue.unshift({ t: "rememberState", list: state, seq: ++this.stateSeq, client: this.clientId });
-    }
+    this.queueState();
+    this.passHeard = false;
     this.log({ t: "pass", cycle });
-    const body = await this.flush();
-    if (state) {
-      if (body !== null && this.statePending === state) this.statePending = null;
-      this.stateSentAt = this.now();
-      this.scheduleState();
-    }
-    const heard = body?.listening === true;
+    await this.flush();
+    const heard = this.passHeard;
     if (heard) this.watchPassAnswer();
     return heard;
   }
@@ -335,20 +330,42 @@ export class SessionClient {
     this.env.onListening?.(listening);
   }
 
-  async flush(): Promise<{ listening?: boolean } | null> {
-    if (this.flushTimer !== null) {
-      this.env.clearTimeout(this.flushTimer);
-      this.flushTimer = null;
-    }
-    if (!this.queue.length) return null;
-    return this.post(this.queue.splice(0, this.queue.length));
+  /** Send what is queued. One request at a time: an event never overtakes an older one. */
+  flush(): Promise<void> {
+    if (this.flushTimer !== null) this.env.clearTimeout(this.flushTimer);
+    this.flushTimer = null;
+    return (this.sending = this.sending.then(async () => {
+      while (this.queue.length) {
+        const batch = this.nextBatch();
+        if (await this.post(batch)) {
+          this.lostPosts = 0;
+          continue;
+        }
+        if (this.stopped) return;
+        // Lost on the way: back in line. The log keeps no more than this either.
+        this.queue = [...batch, ...this.queue].slice(-SESSION_MAX_EVENTS);
+        this.flushSoon(BACKOFF_MS[Math.min(this.lostPosts++, BACKOFF_MS.length - 1)]);
+        return;
+      }
+    }));
   }
 
-  /** POST a batch. Resolves the server's reply, or null if it was not taken. */
-  private async post(events: WidgetPost[]): Promise<{ listening?: boolean } | null> {
+  /** The oldest queued events that make one small request. */
+  private nextBatch(): WidgetPost[] {
+    let count = 0;
+    for (let chars = 0; count < Math.min(this.queue.length, EVENTS_PER_POST); count++) {
+      chars += JSON.stringify(this.queue[count]).length;
+      if (count && chars > KEEPALIVE_MAX_CHARS) break;
+    }
+    return this.queue.splice(0, count);
+  }
+
+  /** POST a batch. False when the server never took it and should be asked again. */
+  private async post(events: WidgetPost[]): Promise<boolean> {
     const body = JSON.stringify({ events });
+    let res: Response;
     try {
-      const res = await this.env.fetch(`${this.base}/events`, {
+      res = await this.env.fetch(`${this.base}/events`, {
         method: "POST",
         // text/plain keeps it a "simple" request: no CORS preflight.
         headers: { "content-type": "text/plain;charset=UTF-8" },
@@ -358,19 +375,20 @@ export class SessionClient {
         // would be lost (Kimi review). Only small batches ride it.
         keepalive: body.length < KEEPALIVE_MAX_CHARS,
       });
-      if (res.status === 404 || res.status === 410) {
-        this.gone(res.status === 410 ? "ended" : "gone");
-        return null;
-      }
-      if (!res.ok) return null;
-      if (!this.stopped && !this.parked) this.env.onStatus?.("live");
-      const reply = ((await res.json().catch(() => null)) ?? {}) as { listening?: boolean };
-      this.noteListening(reply.listening);
-      return reply;
     } catch {
-      // Dropped: a report or tap is not worth a retry storm.
-      return null;
+      return false;
     }
+    if (res.status === 404 || res.status === 410) {
+      this.gone(res.status === 410 ? "ended" : "gone");
+      return true;
+    }
+    // A batch the server refuses as malformed will not get better.
+    if (!res.ok) return res.status < 500 && res.status !== 429;
+    if (!this.stopped && !this.parked) this.env.onStatus?.("live");
+    const reply = ((await res.json().catch(() => null)) ?? {}) as { listening?: boolean };
+    if (events.some((e) => e.t === "pass")) this.passHeard = reply.listening === true;
+    this.noteListening(reply.listening);
+    return true;
   }
 
   private park(): void {
@@ -399,13 +417,9 @@ export class SessionClient {
 
   private gone(status: "gone" | "ended" = "gone"): void {
     if (this.stopped) return;
-    this.stopped = true;
-    for (const { timer } of this.rememberPending.values()) this.env.clearTimeout(timer);
+    this.close();
     this.rememberPending.clear();
-    this.clearStateTimer();
-    this.statePending = null;
-    this.poll?.abort();
-    this.clearPassWatch();
+    this.queue = [];
     this.env.onStatus?.(status);
     this.env.onGone?.();
   }
@@ -418,15 +432,9 @@ export class SessionClient {
   async end(cycle: number | null): Promise<boolean> {
     if (this.stopped) return false;
     this.drainRemembered();
-    this.clearStateTimer();
-    this.statePending = null;
     await this.flush();
-    this.stopped = true;
-    this.poll?.abort();
-    if (this.flushTimer !== null) this.env.clearTimeout(this.flushTimer);
-    this.flushTimer = null;
+    this.close();
     this.queue = [];
-    this.clearPassWatch();
     let ok = false;
     try {
       const res = await this.env.fetch(`${this.base}/end`, {
