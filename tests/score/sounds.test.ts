@@ -33,6 +33,14 @@ describe("a note, written out as strokes", () => {
     }), { numRuns: 1000 });
   });
 
+  it("rings on when it is let go, except the quick ones that lead to it", () => {
+    fc.assert(fc.property(fc.constantFrom(...MARKS), fc.constantFrom("E", "E/", "[EG]2"), (mark, note) => {
+      const last = sounds(`${mark}${note} z`).filter((s, _, all) => s.at === all.at(-1)!.at);
+      for (const s of last) expect(s.release).toBeGreaterThanOrEqual(0.5); // 0.2 was heard as clipped
+      for (const s of sounds(`${mark}${note} z`)) if (s.at < last[0]!.at) expect(s.release).toBeLessThan(0.1);
+    }));
+  });
+
   it("turns, trills and rolls around the note, in the key", () => {
     expect(pitches("E2 F2|")).toEqual([64, 65]);
     expect(pitches("!turn!E2|")).toEqual([65, 64, 62, 64]);

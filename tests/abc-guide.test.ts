@@ -1,7 +1,9 @@
 /** The ABC guide teaches by example. Every example must read, add up, and sound as it says. */
 import { describe, expect, it } from "vitest";
 import { ABC_GUIDES } from "../src/abc-guide";
+import { STYLE_NAMES } from "../src/music-logic";
 import { arrange } from "../src/score/arrange";
+import { withBand, type StyleName } from "../src/score/band";
 import { checkScore } from "../src/score/check";
 import { readScore } from "../src/score/read";
 import { soundsOf } from "../src/score/sounds";
@@ -33,6 +35,27 @@ describe("the ABC guide's examples", () => {
     const hits = heard(`%%MIDI drumon\n${directive}`).filter((s) => s.program === 128);
     expect(hits.map((s) => s.pitch)).toEqual(numbers.slice(0, count).map(Number));
     expect(hits.map((s) => Math.round(s.gain * 96))).toEqual(numbers.slice(count).map(Number));
+  });
+
+  it("and a pattern whose numbers do not match it plays none, as the guide warns", () => {
+    expect(heard("%%MIDI drumon\n%%MIDI drum dzz 36 0 0 90 0 0").filter((s) => s.program === 128)).toEqual([]);
+  });
+
+  // The table is what a model chooses a style by.
+  const table = [...ABC_GUIDES.styles.matchAll(/^\| (\w+) +\| ([\d/ ]+?) +\| (.+?) +\| .+?\((\d+)\) +\| .+?\((\d+)\)/gm)].map(([, style, metres, drums, bass, chords]) => ({ style: style as StyleName, metres: metres!.split(" "), drums: drums !== "none", bass: Number(bass), chords: Number(chords) }));
+  it("has every style in its table", () => expect(table.map((row) => row.style).toSorted()).toEqual([...STYLE_NAMES].toSorted()));
+
+  it.each(table)("$style has the drums, bass and chords the table promises, in those metres and no others", ({ style, metres, drums, bass, chords }) => {
+    for (const metre of ["2/4", "3/4", "4/4", "6/8", "9/8", "12/8", "5/4", "7/8"]) {
+      const [n, d] = metre.split("/").map(Number);
+      const score = withBand(readScore(`X:1\nM:${metre}\nL:1/8\nK:C\n"C"C${(n! * 8) / d!}|"G"G${(n! * 8) / d!}|\n`), style);
+      const program = (band: string) => score.voices.find((v) => v.band === band)?.notes[0]?.program;
+      expect([program("bass"), program("chords")], metre).toEqual([bass, chords]);
+      const [first, second] = [0, 1].map((bar) => score.voices.find((v) => v.band === "drums")?.notes.filter((x) => x.bar === bar).length ?? 0);
+      expect(first, metre).toBe(second);
+      if (drums && metres.includes(metre)) expect(first, metre).toBeGreaterThan(0);
+      else expect(first, metre).toBe(0);
+    }
   });
 
   it("%%MIDI beat gives the accents it says", () => {

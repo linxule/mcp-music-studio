@@ -391,7 +391,7 @@ chords play a plain pattern, without drums.
 | waltz     | 3/4                | soft kick on 1, hats on 2 and 3     | upright (32)     | piano (0), oom-pah-pah |
 | march     | 2/4 4/4 3/4 6/8 12/8 | bass drum and snare                 | tuba (58)        | brass section (61)   |
 | reggae    | 2/4 4/4            | one drop on beat 3, offbeat hats    | electric (33)    | offbeat guitar (27)  |
-| folk      | 2/4 4/4 3/4 6/8 12/8 | soft kick, shaker                   | upright (32)     | steel guitar (25), strummed |
+| folk      | 2/4 4/4 3/4 6/8 12/8 | soft kick, a shaker in 4/4          | upright (32)     | steel guitar (25), strummed |
 | classical | 2/4 4/4 3/4 6/8 12/8 | none                                | cello (42)       | strings (48), held   |
 
 Jazz sounds best with swing: 60 to 66.
