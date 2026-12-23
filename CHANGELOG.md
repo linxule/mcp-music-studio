@@ -13,8 +13,11 @@ What you will notice:
 - **Better bands.** The eight styles have full patterns for 4/4 and, where they belong, 3/4 and 6/8. Chord names abcjs guessed wrong are read properly. A count-in works without a style.
 - **The AI hears about mistakes.** `play-sheet-music` now reports how much music it read, bars that do not add up, voices that drift apart, hairpins that never close, and marks that are printed but not played.
 - **A new page and new controls**, made for phones too: one row to play, one row to shape the sound, the rest under More. Notes are drawn as shapes, so they look the same everywhere.
-- **Tunes people really write are read**: without `X:`, `K:` or `M:`, with `Q:120`, `"D.C. al Fine"` in plain quotes, curly quotes, indented fields, or a slur that never ends. Words written where a chord goes ("Chorus") are no longer played as one. A score that would hang the parser is stopped after a few seconds and says so.
+- **Tunes people really write are read**: without `X:`, `K:` or `M:`, with `Q:120`, `"D.C. al Fine"` in plain quotes, curly quotes, indented fields, or a slur that never ends. Words written where a chord goes ("Chorus") are no longer played as one. A score that would hang the parser is stopped after a few seconds and says so; one that asks for more than 5,000 bars or 50,000 notes with its repeats is refused.
 - `--render-mode browser` saves the same player as a file, and `html` returns a small page that loads it.
+
+- **It keeps its place and keeps playing.** A looped passage stays the same passage when you edit or transpose the tune. A new instrument or sound bank joins when it has loaded, without a hole. A recording that does not exist, or never arrives, no longer silences the piece.
+- **A live session cannot be held up by one lost request**, and nothing is logged twice. Very loud patterns no longer clip.
 
 What changed underneath:
 

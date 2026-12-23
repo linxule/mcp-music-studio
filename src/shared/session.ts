@@ -127,7 +127,8 @@ export interface RememberedEntry {
  * instance, so an older snapshot still in flight can't land last and roll the
  * state back (Codex review).
  */
-export type WidgetPost = NewEvent | { t: "rememberState"; list: RememberedEntry[]; seq?: number; client?: string };
+/** `n` counts up in each player. */
+export type WidgetPost = { n?: number } & (NewEvent | { t: "rememberState"; list: RememberedEntry[]; seq?: number; client?: string });
 
 /** Quantize to at most this many cycles ahead. */
 export const SESSION_MAX_QUANTIZE = 32;
@@ -211,6 +212,8 @@ export interface SessionData {
   endedAt?: number | null;
   endedCycle?: number | null;
   /** The piece's remembered state as the widget last sent it — replaced whole, never in the log. */
+  /** The number of the last event taken from each of the last few players. */
+  taken?: Record<string, number>;
   remembered?: {
     at: number;
     list: RememberedEntry[];
@@ -367,11 +370,22 @@ export function coerceRememberState(raw: unknown, max = REMEMBER_STATE_SCAN): Re
   return latestRememberState(raw, max)?.list ?? null;
 }
 
+/** Without the events this player has sent before: it sends again what it had no answer to, and the answer may be all that was lost. */
+function notTaken(data: SessionData, batch: unknown, client: unknown): unknown {
+  const player = text(client, 40);
+  if (!player || !Array.isArray(batch)) return batch;
+  const { [player]: last = 0, ...others } = data.taken ?? {};
+  const numberOf = (e: unknown) => finite((e as { n?: unknown } | null)?.n);
+  data.taken = Object.fromEntries([...Object.entries(others), [player, Math.max(last, ...batch.map((e) => numberOf(e) ?? 0))]].slice(-REMEMBER_SEEN_PLAYERS));
+  return batch.filter((e) => (numberOf(e) ?? Infinity) > last);
+}
+
 /**
  * Store what a widget POSTed: the latest remembered state (replacing the
  * field) and the ring events. Returns the ring events as stored.
  */
-export function ingestWidgetBatch(data: SessionData, raw: unknown, now: number): SessionEvent[] {
+export function ingestWidgetBatch(data: SessionData, batch: unknown, now: number, client?: unknown): SessionEvent[] {
+  const raw = notTaken(data, batch, client);
   const state = latestRememberState(raw);
   const prev = data.remembered;
   // A player's older snapshot, landing after a newer one of the SAME player —

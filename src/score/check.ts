@@ -8,9 +8,10 @@
  */
 import { ZERO, add, compare, equal, format, sub, type Ratio } from "./ratio.js";
 import type { Score, ScoreBar, ScoreVoice } from "./read.js";
+import { DRUMS, KIT } from "../sound/gm.js";
 
 export interface Finding {
-  kind: "drift" | "bar" | "ending" | "mark";
+  kind: "drift" | "bar" | "ending" | "mark" | "drum";
   voice: number;
   bar?: number;
   message: string;
@@ -89,6 +90,15 @@ function checkDrift(score: Score, out: Finding[]): void {
   });
 }
 
+function checkDrums(score: Score, voice: ScoreVoice, v: number, out: Finding[]): void {
+  const absent = (p: number) => p < KIT[0] || p > KIT[1];
+  const note = voice.notes.find((n) => n.program === DRUMS && n.pitches.some(absent));
+  if (note) out.push({
+    kind: "drum", voice: v, bar: note.bar,
+    message: `${name(score, v)}bar ${note.bar + 1} has a drum that is not in the kit (key ${note.pitches.find(absent)}; it goes from ${KIT[0]} to ${KIT[1]}), so it is silent.`,
+  });
+}
+
 function checkMarks(score: Score, voice: ScoreVoice, v: number, out: Finding[]): void {
   const open = new Map<string, number>();
   const pairs: Record<string, string> = { "crescendo": "hairpin", "diminuendo": "hairpin", "<": "hairpin", ">": "hairpin", "~": "slide", "-": "slide" };
@@ -114,6 +124,7 @@ export function checkScore(score: Score): Finding[] {
     if (!voice.overlay) checkBars(score, voice, v, bars);
     out.push(...bars.filter((f) => !drifting.has(`${v}:${f.bar}`)));
     checkMarks(score, voice, v, out);
+    checkDrums(score, voice, v, out);
   });
   return out.sort((a, b) => (a.bar ?? 1e9) - (b.bar ?? 1e9) || a.voice - b.voice);
 }

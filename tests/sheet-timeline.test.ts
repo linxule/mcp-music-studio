@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { arrange } from "../src/score/arrange";
 import { readScore } from "../src/score/read";
 import { soundsOf } from "../src/score/sounds";
-import { headsAt, notesIn, stretchOf } from "../src/sheet/timeline";
+import { headsAt, notesIn, renamed, stretchOf } from "../src/sheet/timeline";
 
 const read = (body: string, head = "") => readScore(`X:1\nM:4/4\nL:1/4\nQ:1/4=60\n${head}K:C\n${body}\n`);
 /** The loop around what is written by `text`. */
@@ -22,6 +22,29 @@ describe("a loop", () => {
   });
   it("holds the last note for all of its own length, whatever the other voice does", () =>
     expect(loop("[V:1] C D E2|\n[V:2] C, D, E, F,|", "C D E2")).toMatchObject({ from: 0, to: 4 }));
+  it("takes in the rests: a bar is a bar, however little of it sounds", () => {
+    expect(loop("CDEF|Gz3|", "Gz3")).toMatchObject({ from: 4, to: 8 });
+    expect(loop("CDEF|z3G|cBAG|", "z3G")).toMatchObject({ from: 4, to: 8 });
+    expect(loop("CDEF|z4|cBAG|", "z4")).toMatchObject({ from: 4, to: 8 });
+  });
+  it("goes with its notes when something is added or taken away before them", () => {
+    fc.assert(fc.property(fc.constantFrom('"Am"', "%%transpose 2\n", "", "C2 "), fc.constantFrom("CDEF", "cBAG", "K:C\n"), (added, before) => {
+      const abc = read("CDEF|GABc|cBAG|FEDC|").abc;
+      const chosen = notesIn(readScore(abc), abc.indexOf("cBAG"), abc.indexOf("cBAG") + 4);
+      const edited = abc.replace(before, added + before);
+      const there = notesIn(readScore(edited), edited.indexOf("cBAG"), edited.indexOf("cBAG") + 4);
+      expect(renamed(chosen, abc, readScore(edited))).toEqual(there);
+      expect(renamed(there, edited, readScore(abc))).toEqual(chosen);
+    }));
+    /** The ABC of what is chosen after "GABc" was, and the bar was edited. */
+    const after = (bar: string) => {
+      const [was, is] = [read("CDEF|GABc|cBAG|"), read(`CDEF|${bar}|cBAG|`)];
+      const at = was.abc.indexOf("GABc");
+      const ids = renamed(notesIn(was, at, at + 4), was.abc, is);
+      return is.voices[0]!.notes.filter((n) => ids.has(n.id)).map((n) => is.abc.slice(n.span.start, n.span.end)).join(" ");
+    };
+    expect([after("^GABc"), after("GABd"), after("G^ABc"), after("GAB"), after('"G"GABc'), after("G2Bc")]).toEqual(["^G A B c", "G A B d", "G ^A B c", "G A B", "G A B c", "G2 B c"]);
+  });
   it("is nothing for a choice of bar lines", () => expect(loop("CDEF | GABc|", " | ")).toBeNull());
 });
 

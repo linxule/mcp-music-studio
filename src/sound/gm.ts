@@ -1,6 +1,8 @@
 /** The folder each General MIDI program's samples are in, in the soundfonts we use. 128 is the drum kit. */
 /** Not one of the 128 programs: the kit on General MIDI's channel 10. */
 export const DRUMS = 128;
+/** The lowest and highest key with a drum on it, in every kit we use. */
+export const KIT = [28, 87] as const;
 
 export const GM_FOLDERS = `
   acoustic_grand_piano bright_acoustic_piano electric_grand_piano honkytonk_piano electric_piano_1 electric_piano_2 harpsichord clavinet

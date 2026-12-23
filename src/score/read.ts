@@ -9,7 +9,7 @@ import { TYPE, UNFINISHED_PAGE, runEngine, units, type Parsed } from "./engine.j
 import { paceIn } from "./metre.js";
 import { ZERO, add, compare, equal, format, ratio, toNumber, type Ratio } from "./ratio.js";
 import { applyEdits, tidy, restWhereLeftOut, withoutSlurs, type Edit, type Source } from "./source.js";
-import { signIn } from "./unroll.js";
+import { howMuch, signIn } from "./unroll.js";
 import { DRUMS } from "../sound/gm.js";
 
 /** Where something is written, as offsets into the ABC the caller passed. */
@@ -101,8 +101,9 @@ const letterOf = (step: number) => LETTERS[(((step - 16) % 7) + 7) % 7]!;
 const metreOf = (written: { top: string; bot?: string }[] | undefined) =>
   written?.map((m) => (m.bot ? `${m.top}/${m.bot}` : m.top)).join("") || "none";
 
-/** More than anybody writes. `Z99999999` is nine characters, and each of its bars would be made. */
-const MOST_BARS = 10_000;
+/** More than anybody writes, repeats and all. `Z99999999` is nine characters, and `|1-99` can stand after a page of notes. */
+const MOST_BARS = 5_000;
+const MOST_NOTES = 50_000;
 /** Nobody reads more than this about one score. */
 const MOST_PROBLEMS = 100;
 
@@ -245,7 +246,6 @@ function parse(abc: string, edits: Edit[], format = "", page?: string[], drawn?:
     onParsed(parsed) {
       let within = true;
       const read = parsed.voices.map((v, i) => readVoice(v, i, parsed, source, () => { within = false; }));
-      if (!within) score.problems.push({ message: `This is longer than ${MOST_BARS.toLocaleString("en")} bars, which is as much as can be read.`, severe: true });
       const tempo = read.flatMap((r) => r.tempo).sort((a, b) => compare(a.at, b.at));
       score.title = parsed.info.T?.split("\n")[0] ?? "";
       score.voices = read.map((r) => r.voice);
@@ -266,6 +266,9 @@ function parse(abc: string, edits: Edit[], format = "", page?: string[], drawn?:
       if (!/^\s*M:|\[M:/m.test(abc)) countBars(score.voices);
       score.tempo = tempo[0]?.at.n === 0n ? tempo : [...score.tempo, ...tempo];
       score.directives = parsed.directives.map((d) => ({ ...d, offset: source.origin(d.offset) }));
+      const { bars, notes } = howMuch(score);
+      if (!within || bars > MOST_BARS || notes > MOST_NOTES)
+        score.problems.push({ message: `This is more than ${MOST_BARS.toLocaleString("en")} bars or ${MOST_NOTES.toLocaleString("en")} notes with its repeats, which is as much as can be played.`, severe: true });
     },
     ...(onNarrow ? { onNarrow } : {}),
     ...(page ? { onSvg: (svg) => void page.push(svg) } : {}),

@@ -26,7 +26,7 @@ import { soundsOf, type Sound } from "./score/sounds";
 import { transposed } from "./score/source";
 import { FROM_SCORE, buildControls } from "./sheet/controls";
 import { editReport } from "./sheet/report";
-import { headsAt, notesIn, stretchOf } from "./sheet/timeline";
+import { headsAt, notesIn, renamed, stretchOf } from "./sheet/timeline";
 import { SheetView } from "./sheet/view";
 import { toMidi } from "./sound/midi";
 import { Player, type PlayerEvent } from "./sound/player";
@@ -119,6 +119,8 @@ async function read(abc: string, mine: number): Promise<Drawing | null> {
 
 /** Make `drawing` the piece: the page, the arrangement and everything that follows them. */
 function adopt(abc: string, drawing: Drawing, position?: number): void {
+  // A passage that is going round goes on going round, wherever its notes have moved to.
+  if (looping?.chosen && piece) looping.chosen = renamed(looping.chosen, piece.abc, drawing.score);
   chosen = new Set();
   view.show(drawing.page);
   drawnWidth = view.width;
@@ -324,16 +326,19 @@ controls.instrument.addEventListener("change", () => {
   void rearrange();
 });
 
-function setSoundFont(name: string): void {
+/** Music that is playing goes on in the old sound until the new one is here. */
+async function setSoundFont(name: string): Promise<void> {
   if (!isSoundFontName(name)) return;
   soundFont = name;
   controls.sound.value = name;
+  if (piece && player.playing) await player.ready(piece.sounds, samples.in(SOUNDFONTS[name])).catch(() => {});
+  if (soundFont !== name || disposed) return;
   samples.font = SOUNDFONTS[name];
+  if (piece) player.preload(player.position + 4).catch(() => {});
 }
 controls.sound.value = soundFont;
 controls.sound.addEventListener("change", () => {
-  setSoundFont(controls.sound.value);
-  if (piece) perform();
+  void setSoundFont(controls.sound.value);
 });
 
 function setRoom(on: boolean): void {
@@ -739,7 +744,7 @@ const studio = createStudioSession({
   },
   apply: async (args, settings, isCancelled, onCommit) => {
     if (isCancelled?.()) throw new Error("The review request changed. Review the current question before applying.");
-    if (typeof settings?.soundFont === "string") setSoundFont(settings.soundFont);
+    if (typeof settings?.soundFont === "string") void setSoundFont(settings.soundFont);
     if (typeof settings?.room === "boolean") setRoom(settings.room);
     // A tempo of its own replaces the listener's.
     player.setRate(typeof args.tempo === "number" ? 1 : Number(settings?.warp ?? 100) / 100);

@@ -1,3 +1,4 @@
+import { ceiling } from "./sound/strike";
 import {
   initLayers, fixLayout, syncVizCanvasSize, getHydraCanvas, adoptHydraCanvas,
   syncHydraCanvasSize, pruneDrawLayers, clearDrawLayers, applyVizVisibility,
@@ -1136,9 +1137,9 @@ function isSchedulerStarted(): boolean {
  * crush/coarse layers drove the gallery's glitch piece to peak 2.36 (hard
  * clipping). Idempotent per output node (superdough rebuilds it on reset).
  */
-const limiters = new WeakMap<object, DynamicsCompressorNode>();
-/** The limiter on the current master, if installed — the recorder taps its output. */
-function currentLimiter(): DynamicsCompressorNode | null {
+const limiters = new WeakMap<object, AudioNode>();
+/** Where the current master leaves its limiter, if it has one: the recorder listens there. */
+function currentLimiter(): AudioNode | null {
   const master = (window as any).getSuperdoughAudioController?.()?.output?.destinationGain;
   return (master && limiters.get(master)) ?? null;
 }
@@ -1147,16 +1148,10 @@ function ensureLimiter(): void {
     const ctx: AudioContext | undefined = (window as any).getAudioContext?.();
     const master: AudioNode | undefined = (window as any).getSuperdoughAudioController?.()?.output?.destinationGain;
     if (!ctx || !master?.connect || limiters.has(master)) return;
-    const limiter = ctx.createDynamicsCompressor();
-    limiter.threshold.value = -2;
-    limiter.knee.value = 0;
-    limiter.ratio.value = 20;
-    limiter.attack.value = 0.002;
-    limiter.release.value = 0.12;
+    const { input, output } = ceiling(ctx);
     master.disconnect(ctx.destination);
-    master.connect(limiter);
-    limiter.connect(ctx.destination);
-    limiters.set(master, limiter);
+    master.connect(input);
+    limiters.set(master, output);
   } catch (err) {
     console.warn("[strudel] master limiter not installed:", err);
   }

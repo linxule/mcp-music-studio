@@ -5,6 +5,7 @@
  * strike each note. Whatever plays, draws or exports the music reads this list, so
  * what lights up is what sounds.
  */
+import { countWhile } from "./search.js";
 import { UNMARKED, type Performance, type PlannedNote, type PlannedVoice } from "./perform.js";
 
 export interface Sound {
@@ -36,6 +37,8 @@ const TRILL = 0.075;
 const CUT = 0.05;
 /** Seconds of trilling or bowing after which anyone would stop. */
 const TIRED = 60;
+/** After this many sounds in one voice, trills and tremolos are played as plain notes. */
+const MOST_SOUNDS = 100_000;
 
 interface Stroke {
   at: number;
@@ -87,9 +90,9 @@ export function strokesOf(note: PlannedNote): Stroke[] {
 const amplitude = (decibels: number) => 10 ** (decibels / 20);
 
 export function levelAt(points: PlannedVoice["loudness"], t: number): number {
-  const i = points.findIndex(([x]) => x > t);
+  const i = countWhile(points, ([x]) => x <= t);
   if (i === 0) return points[0]![1];
-  if (i < 0) return points.at(-1)![1];
+  if (i === points.length) return points.at(-1)![1];
   const [[x0, y0], [x1, y1]] = [points[i - 1]!, points[i]!];
   return y0 + ((y1 - y0) * (t - x0)) / (x1 - x0 || 1);
 }
@@ -97,8 +100,10 @@ export function levelAt(points: PlannedVoice["loudness"], t: number): number {
 export function soundsOf(performance: Performance): Sound[] {
   const sounds = performance.voices.flatMap((voice, v) => {
     const level = (t: number) => amplitude(levelAt(voice.loudness, t) - UNMARKED);
+    let count = 0;
     return voice.notes.flatMap((note) => {
-      const strokes = strokesOf(note);
+      const strokes = strokesOf(count < MOST_SOUNDS ? note : { ...note, tremolo: false, ornament: null });
+      count += strokes.length * note.pitches.length;
       return strokes.flatMap((stroke, i) => {
         const at = note.start + stroke.at;
         const base = (note.volume / ORDINARY) * amplitude(note.accent);

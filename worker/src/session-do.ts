@@ -210,9 +210,9 @@ export class JamSession {
       } catch {
         return json({ error: "bad body" }, 400);
       }
-      const events = (raw as { events?: unknown } | null)?.events;
+      const { events, client } = (raw ?? {}) as { events?: unknown; client?: unknown };
       // Remembered state replaces its field (never the log); the rest are ring events.
-      const added = ingestWidgetBatch(data, events, now);
+      const added = ingestWidgetBatch(data, events, now, client);
       // Asked before waking anyone: was a model there to hear this?
       const heard = this.listening;
       for (const listener of [...this.listeners]) {

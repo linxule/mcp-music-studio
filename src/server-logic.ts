@@ -43,10 +43,11 @@ export function playSheetMusicResult(args: { abcNotation: string; instrument?: s
   const voices = score.voices.filter((v) => !v.overlay);
   const size = `${voices.length > 1 ? `${voices.length} voices, ` : ""}${plural(Math.max(...voices.map((v) => v.bars.length)), "bar")}, ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   const silent = performance.unplayed.filter((mark) => mark.startsWith("!"));
+  const words = performance.unplayed.filter((mark) => mark.startsWith('"'));
   const lost = lostJumps(score);
   const findings = [
     ...checkScore(score).map((f) => f.message), ...score.problems.filter((p) => !p.severe).map(line),
-    ...(silent.length ? [`printed but not played: ${silent.join(" ")}`] : []), ...(lost.length ? [`cannot be followed: ${lost.join("; ")}`] : []),
+    ...(silent.length ? [`printed but not played: ${silent.join(" ")}`] : []), ...(words.length ? [`written where a chord goes, but not chords: ${words.join(" ")}`] : []), ...(lost.length ? [`cannot be followed: ${lost.join("; ")}`] : []),
   ];
   const tunes = args.abcNotation.match(/^\s*X:/gm)?.length ?? 1;
   return { content: [{ type: "text", text: [

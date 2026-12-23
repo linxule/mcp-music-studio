@@ -161,6 +161,17 @@ check(/Looping the selection/.test(await status()), "…and says so", await stat
 const round = await barsLit(3.4 * 2 * BAR * 1000);
 const wraps = round.filter((b, i) => b === 1 && round[i - 1] === 2).length;
 check(wraps >= 2 && round.every((b) => b === 1 || b === 2), `it goes round, and stays inside (${wraps} times: ${round.join(" ")})`);
+// A chord written before the passage moves its notes along the ABC. It is still the same passage.
+await f().fill("#abc-editor", ABC.replace(TOP, `"Am"${TOP}`));
+await until(() => f().evaluate(() => [...document.querySelectorAll("#sheet-music text")].some((t) => t.textContent === "Am")), 4000);
+const litNow = () => f().evaluate(() => [...document.querySelectorAll("[data-note]")].findIndex((e) => e.classList.contains("sounding")));
+const lit = new Set();
+for (const end = Date.now() + 2.2 * 2 * BAR * 1000; Date.now() < end; await sleep(40)) lit.add(await litNow());
+lit.delete(-1);
+check(Math.min(...lit) >= 4 && Math.max(...lit) <= 11 && (await isPlaying()), "a chord added before it leaves the same passage going round", [...lit].join(" "));
+await f().fill("#abc-editor", ABC);
+await until(() => f().evaluate(() => ![...document.querySelectorAll("#sheet-music text")].some((t) => t.textContent === "Am")), 4000);
+await sleep(300);
 const both = await heard(2 * BAR * 1000);
 await f().locator("#parts .part").nth(1).click();
 await sleep(900);
@@ -378,9 +389,31 @@ check(meanwhile.peak > 0.01 && (await isPlaying()), "a new instrument that is sl
 open2();
 await sleep(1500);
 check((await isPlaying()) && (await f().inputValue("#instrument-select")) === "Tuba", "…and joins when it is here");
+let open3;
+const gate3 = new Promise((done) => { open3 = done; });
+await page.route("**/MusyngKite/**", async (route) => { await gate3; await route.continue(); });
+await press("more-toggle");
+await f().selectOption("#soundfont-select", "musyngkite");
+const between = await heard(1500);
+check(between.peak > 0.01 && (await isPlaying()), "another sound bank that is slow to load leaves none either");
+open3();
+await sleep(1500);
+const fresh = await heard(1500);
+check(fresh.peak > 0.01 && (await isPlaying()), "…and the music goes on in it");
+await f().selectOption("#soundfont-select", "default");
+await press("more-toggle");
 await press("loop");
 await press("play");
 await page.unroute("**/tuba-mp3/**");
+await page.unroute("**/MusyngKite/**");
+
+// ── A drum that does not exist ──────────────────────────────────────────────
+({ frame } = await load({ autoplay: false, abcNotation: "X:1\nM:4/4\nL:1/4\nQ:1/4=240\nK:C\nV:1\nCDEF|GABc|\nV:2\n%%MIDI channel 10\nC,,,DCD|C,,,DCD|" }));
+await until(() => f().locator("rect[data-note]").count());
+await resetMeter();
+await press("play");
+check((await playing()) && (await heard(1200)).peak > 0.02, "one drum the kit does not have silences only itself", await status());
+await press("play");
 
 // ── Sounds that cannot be fetched ───────────────────────────────────────────
 const sounds = "**/midi-js-soundfonts/**";

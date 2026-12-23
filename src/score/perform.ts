@@ -6,10 +6,11 @@
  * read it, and nothing here knows which instrument recordings exist. A marking
  * is either realised here or listed in `unplayed`; it is never dropped quietly.
  */
-import { add, compare, mul, ratio, sub, toNumber, type Ratio } from "./ratio.js";
+import { add, compare, equal, mul, ratio, sub, toNumber, type Ratio } from "./ratio.js";
 import { isChord } from "./band.js";
 import { beatOf } from "./metre.js";
 import type { Score, ScoreNote, ScoreVoice } from "./read.js";
+import { countWhile } from "./search.js";
 import { lostJumps, played, signIn, type Played } from "./unroll.js";
 import { DRUMS } from "../sound/gm.js";
 
@@ -72,6 +73,8 @@ export interface Head {
   id: number;
   from: number;
   to: number;
+  /** Nothing sounds, and time passes. */
+  rest?: true;
 }
 
 export interface Performance {
@@ -96,13 +99,7 @@ export function clock(score: Pick<Played, "tempo">): (at: Ratio) => number {
   }
   return (at) => {
     const x = toNumber(at);
-    let [low, high] = [0, changes.length];
-    while (low < high) {
-      const middle = (low + high) >> 1;
-      if (changes[middle]!.at <= x) low = middle + 1;
-      else high = middle;
-    }
-    const change = changes[Math.max(0, low - 1)]!;
+    const change = changes[Math.max(0, countWhile(changes, (c) => c.at <= x) - 1)]!;
     return change.seconds + (x - change.at) * change.pace;
   };
 }
@@ -247,22 +244,29 @@ function ornamentOf(marks: ReadonlySet<string>, note: ScoreNote, spelt: Readonly
 function waitAtFermatas(score: Played): Score["tempo"] {
   const spans = score.voices.flatMap((v) => v.notes.slice(0, -1).filter((n) => n.marks.includes("fermata")).map((n) => ({ from: n.at, to: add(n.at, n.dur) })))
     .sort((a, b) => compare(a.from, b.from));
-  let tempo = score.tempo;
-  let done = ratio(-1);
+  const written = score.tempo;
+  const tempo: Score["tempo"] = [];
+  let [next, pace, done] = [0, written[0]!, ratio(-1)];
+  /** The changes up to `t`, at this many times their length. */
+  const upTo = (t: Ratio, stretch: number) => {
+    for (; next < written.length && compare(written[next]!.at, t) < 0; next++) {
+      pace = written[next]!;
+      tempo.push({ ...pace, secondsPerWhole: pace.secondsPerWhole * stretch });
+    }
+    // One exactly here is the pace from here on.
+    for (; next < written.length && equal(written[next]!.at, t); next++) pace = written[next]!;
+  };
   for (const { from, to } of spans) {
     if (compare(from, done) < 0) continue; // two voices, one fermata
+    if (tempo.length && equal(tempo.at(-1)!.at, from)) tempo.pop(); // straight after another
     done = to;
-    const paceAt = (t: Ratio) => tempo.findLast((c) => compare(c.at, t) <= 0) ?? tempo[0]!;
-    const usual = toNumber(sub(to, from)) * paceAt(from).secondsPerWhole;
-    const stretch = Math.min(FERMATA_STRETCH, 1 + FERMATA_SECONDS / usual);
-    tempo = [
-      ...tempo.filter((c) => compare(c.at, from) < 0),
-      ...[{ ...paceAt(from), at: from }, ...tempo.filter((c) => compare(c.at, from) > 0 && compare(c.at, to) < 0)]
-        .map((c) => ({ ...c, secondsPerWhole: c.secondsPerWhole * stretch })),
-      { ...paceAt(to), at: to },
-      ...tempo.filter((c) => compare(c.at, to) > 0),
-    ];
+    upTo(from, 1);
+    const stretch = Math.min(FERMATA_STRETCH, 1 + FERMATA_SECONDS / (toNumber(sub(to, from)) * pace.secondsPerWhole));
+    tempo.push({ ...pace, at: from, secondsPerWhole: pace.secondsPerWhole * stretch });
+    upTo(to, stretch);
+    tempo.push({ ...pace, at: to });
   }
+  tempo.push(...written.slice(next));
   return tempo;
 }
 
@@ -277,15 +281,7 @@ function sounding(score: Score): Score {
     /** The latest of these commands before a note, in the order they are written. */
     const listen = (...commands: string[]) => {
       const mine = score.directives.filter((d) => (d.voice === null || d.voice === voice.id) && commands.includes(d.command));
-      return (note: ScoreNote) => {
-        let [low, high] = [0, mine.length];
-        while (low < high) {
-          const middle = (low + high) >> 1;
-          if (mine[middle]!.offset < note.id) low = middle + 1;
-          else high = middle;
-        }
-        return mine[low - 1];
-      };
+      return (note: ScoreNote) => mine[countWhile(mine, (d) => d.offset < note.id) - 1];
     };
     const [accents, even, moved] = [listen("beat"), listen("beataccents", "nobeataccents"), listen("transpose")];
     if (!score.directives.length && !voice.bars.length) return voice;
@@ -315,13 +311,17 @@ export function perform(written: Score): Performance {
     ...written.voices.flatMap((v) => v.bars.flatMap((bar) => bar.marks ?? [])).filter((m) => !signIn(m)).map((m) => `!${m}!`),
   ]);
   const heads: Head[] = [];
+  let end = 0;
   const voices = [...score.voices, ...(score.countIn ? [score.countIn] : [])].map((voice): PlannedVoice => {
     const events = voice.notes.map((note, i) => {
       const start = seconds(note.at);
       const held = i === voice.notes.length - 1 && note.marks.includes("fermata") ? FERMATA_SECONDS : 0;
       return { note, start, written: seconds(add(note.at, note.dur)) - start + held };
     });
-    for (const { note, start, written } of events) if (note.id >= 0 && note.pitches.length) heads.push({ id: note.id, from: start, to: start + written });
+    for (const { note, start, written } of events) {
+      end = Math.max(end, start + written);
+      if (note.id >= 0) heads.push({ id: note.id, from: start, to: start + written, ...(note.pitches.length ? {} : { rest: true }) });
+    }
     const spelt = spellingIn(voice.notes);
     let place: Place = "ord";
     let style: Style = "plain";
@@ -368,7 +368,6 @@ export function perform(written: Score): Performance {
     }
     return { name: voice.name || voice.id, ...(voice.band ? { band: voice.band } : {}), notes, loudness: loudness(events) };
   });
-  const end = voices.reduce((last, v) => v.notes.reduce((t, n) => Math.max(t, n.start + n.written), last), 0);
   return {
     voices, heads: heads.sort((a, b) => a.from - b.from), begins: Math.min(0, seconds(score.countIn?.bars[0]?.at ?? ratio(0))), seconds: end, unplayed: [...unplayed].sort(),
     tempo: tempo.map((t) => ({ seconds: seconds(t.at), whole: toNumber(t.at), secondsPerWhole: t.secondsPerWhole })),

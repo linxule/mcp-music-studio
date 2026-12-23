@@ -13,7 +13,7 @@
 // tests/session.test.ts and tests/exhaustive/session-delivery.test.ts drive it with a fake fetch and fake timers.
 // =============================================================================
 
-import { isHumanEvent, SESSION_MAX_EVENTS, type NewEvent, type QueuedPattern, type RememberedEntry, type WidgetPost } from "./shared/session.js";
+import { isHumanEvent, SESSION_MAX_EVENTS, SESSION_POLL_WAIT_MS, type NewEvent, type QueuedPattern, type RememberedEntry, type WidgetPost } from "./shared/session.js";
 
 export interface PlayerClock {
   cycle: number | null;
@@ -56,6 +56,8 @@ export interface SessionClientEnv {
 /** Batch window for ordinary events (taps); reports and answers go at once. */
 export const FLUSH_DELAY_MS = 1500;
 const BACKOFF_MS = [1000, 2000, 5000, 10_000, 30_000];
+/** How long to wait for an answer to a post. */
+const POST_PATIENCE_MS = 20_000;
 /** Comfortably under the 64 KiB keepalive body cap (UTF-8 can be 3 bytes/char). */
 const KEEPALIVE_MAX_CHARS = 20_000;
 /** The server reads this many events of a batch. */
@@ -92,6 +94,8 @@ export class SessionClient {
   /** The request in flight, and any waiting their turn behind it. */
   private sending: Promise<void> = Promise.resolve();
   private lostPosts = 0;
+  /** Every event is numbered, so one that is sent again because only the answer was lost is logged once. */
+  private numbered = 0;
   /** Whether a model was listening when the last Pass reached the server. */
   private passHeard = false;
   /** One open coalescing window for remember events, by author and name. */
@@ -223,7 +227,7 @@ export class SessionClient {
   private drainRemembered(): void {
     if (this.rememberTimer !== null) this.env.clearTimeout(this.rememberTimer);
     this.rememberTimer = null;
-    this.queue.push(...this.rememberPending.values());
+    for (const event of this.rememberPending.values()) this.enqueue(event);
     this.rememberPending.clear();
   }
 
@@ -252,7 +256,7 @@ export class SessionClient {
   private queueState(): void {
     if (!this.statePending) return;
     this.queue = this.queue.filter((e) => e.t !== "rememberState");
-    this.queue.push({ t: "rememberState", list: this.statePending, seq: ++this.stateSeq, client: this.clientId });
+    this.enqueue({ t: "rememberState", list: this.statePending, seq: ++this.stateSeq, client: this.clientId });
     this.statePending = null;
     this.stateSentAt = this.now();
   }
@@ -269,9 +273,13 @@ export class SessionClient {
       if (this.parked) this.unpark();
     }
     this.drainRemembered();
-    this.queue.push(event);
+    this.enqueue(event);
     if (now) void this.flush();
     else this.flushSoon();
+  }
+
+  private enqueue(event: WidgetPost): void {
+    this.queue.push({ ...event, n: ++this.numbered });
   }
 
   private flushSoon(ms = FLUSH_DELAY_MS): void {
@@ -360,12 +368,13 @@ export class SessionClient {
     return this.queue.splice(0, count);
   }
 
-  /** POST a batch. False when the server never took it and should be asked again. */
-  private async post(events: WidgetPost[]): Promise<boolean> {
-    const body = JSON.stringify({ events });
-    let res: Response;
+  /** POST to the session. Null when no answer came, or none in time: a request that never settles would hold up everything after it. */
+  private async ask(path: string, content: object): Promise<{ status: number; ok: boolean; reply: { listening?: boolean } } | null> {
+    const body = JSON.stringify(content);
+    const patience = new AbortController();
+    const timer = this.env.setTimeout(() => patience.abort(), POST_PATIENCE_MS);
     try {
-      res = await this.env.fetch(`${this.base}/events`, {
+      const res = await this.env.fetch(`${this.base}${path}`, {
         method: "POST",
         // text/plain keeps it a "simple" request: no CORS preflight.
         headers: { "content-type": "text/plain;charset=UTF-8" },
@@ -374,18 +383,28 @@ export class SessionClient {
         // keepalive bodies at 64 KiB and THROWS above it — a large code edit
         // would be lost (Kimi review). Only small batches ride it.
         keepalive: body.length < KEEPALIVE_MAX_CHARS,
+        signal: patience.signal,
       });
+      return { status: res.status, ok: res.ok, reply: (res.ok ? await res.json().catch(() => null) : null) ?? {} };
     } catch {
-      return false;
+      return null;
+    } finally {
+      this.env.clearTimeout(timer);
     }
-    if (res.status === 404 || res.status === 410) {
-      this.gone(res.status === 410 ? "ended" : "gone");
+  }
+
+  /** POST a batch. False when the server never took it and should be asked again. */
+  private async post(events: WidgetPost[]): Promise<boolean> {
+    const answer = await this.ask("/events", { client: this.clientId, events });
+    if (!answer) return false;
+    const { status, ok, reply } = answer;
+    if (status === 404 || status === 410) {
+      this.gone(status === 410 ? "ended" : "gone");
       return true;
     }
     // A batch the server refuses as malformed will not get better.
-    if (!res.ok) return res.status < 500 && res.status !== 429;
+    if (!ok) return status < 500 && status !== 429;
     if (!this.stopped && !this.parked) this.env.onStatus?.("live");
-    const reply = ((await res.json().catch(() => null)) ?? {}) as { listening?: boolean };
     if (events.some((e) => e.t === "pass")) this.passHeard = reply.listening === true;
     this.noteListening(reply.listening);
     return true;
@@ -435,18 +454,8 @@ export class SessionClient {
     await this.flush();
     this.close();
     this.queue = [];
-    let ok = false;
-    try {
-      const res = await this.env.fetch(`${this.base}/end`, {
-        method: "POST",
-        headers: { "content-type": "text/plain;charset=UTF-8" },
-        body: JSON.stringify({ cycle }),
-        keepalive: true,
-      });
-      ok = res.ok || res.status === 404 || res.status === 410;
-    } catch {
-      ok = false;
-    }
+    const answer = await this.ask("/end", { cycle });
+    const ok = answer !== null && (answer.ok || answer.status === 404 || answer.status === 410);
     this.env.onStatus?.("ended");
     return ok;
   }
@@ -462,16 +471,20 @@ export class SessionClient {
       const q = new URLSearchParams({ after: String(this.rev), state: clock.state });
       if (clock.cycle !== null) q.set("cycle", String(Math.round(clock.cycle * 1000) / 1000));
       if (clock.cps !== null) q.set("cps", String(clock.cps));
-      this.poll = new AbortController();
+      const poll = (this.poll = new AbortController());
+      // The server answers within SESSION_POLL_WAIT_MS. Long after that, the line is dead.
+      const patience = this.env.setTimeout(() => poll.abort(), SESSION_POLL_WAIT_MS + POST_PATIENCE_MS);
       this.sentState = clock.state;
       let res: Response;
       try {
         res = await this.env.fetch(`${this.base}/next?${q}`, { signal: this.poll.signal, cache: "no-store" });
       } catch {
         if (this.stopped) return;
-        if (this.poll.signal.aborted) continue; // nudged: poll again at once
+        if (poll.signal.aborted) continue; // nudged, or given up: poll again at once
         await this.backoff();
         continue;
+      } finally {
+        this.env.clearTimeout(patience);
       }
       // Parked (or replaced) while the reply was on its way: a queued pattern
       // stays on the server and arrives on rejoin.

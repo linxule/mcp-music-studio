@@ -114,6 +114,16 @@ describe("the rest", () => {
     for (const free of [abc("", "cdef|gf|cdefg|"), abc("M:none\n", "cdef|gfed|")]) expect(readScore(free).voices[0]!.bars[0]!.meter).toBeNull();
   });
 
+  it("the piece lasts as long as it is written, rests at the end and all", () => {
+    for (const [body, seconds] of [["CDEF|Gz3|", 8], ["CDEF|z4|z4|", 12], ["z4|C2 z2|", 8]] as const)
+      expect(play(tune(body, "M:4/4\nL:1/4\nQ:1/4=60")).seconds, body).toBeCloseTo(seconds, 9);
+  });
+
+  it("a drum that is not in the kit is pointed out", () => {
+    expect(checkScore(readScore(tune("%%MIDI channel 10\nC,,D,|C,,,D,|"))).filter((f) => f.kind === "drum").map((f) => f.message)).toEqual(["bar 2 has a drum that is not in the kit (key 24; it goes from 28 to 87), so it is silent."]);
+    expect(checkScore(readScore(tune("C,,,C,,,|"))).filter((f) => f.kind === "drum")).toEqual([]); // on a piano it is only low
+  });
+
   it("L:1 is a whole note", () => {
     expect(readScore("X:1\nM:4/4\nL:1\nK:C\nC|\n")).toMatchObject({ problems: [], voices: [{ notes: [{ dur: { n: 1n, d: 1n } }] }] });
   });

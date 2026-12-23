@@ -6,6 +6,7 @@
  * player, the cursor and the Stage all follow this one list.
  */
 import { ZERO, add, compare, equal, format, sub, type Ratio } from "./ratio.js";
+import { countWhile } from "./search.js";
 import type { Score, ScoreBar, ScoreNote, ScoreVoice } from "./read.js";
 
 export interface Passage {
@@ -198,16 +199,15 @@ export function unroll(score: Score): Passage[] {
   return passages;
 }
 
-/** The first note at or after `t`. A voice's notes are in the order they sound. */
-export function firstFrom(notes: readonly ScoreNote[], t: Ratio): number {
-  let [low, high] = [0, notes.length];
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    if (compare(notes[middle]!.at, t) < 0) low = middle + 1;
-    else high = middle;
-  }
-  return low;
+/** What there is to play once the repeats are written out, without writing them out. */
+export function howMuch(score: Score): { bars: number; notes: number } {
+  let notes = 0;
+  for (const { from, to } of unroll(score)) for (const voice of score.voices) notes += firstFrom(voice.notes, to) - firstFrom(voice.notes, from);
+  return { bars: journey(score, leadingBars(score)).order.length, notes };
 }
+
+/** The first note at or after `t`. A voice's notes are in the order they sound. */
+export const firstFrom = (notes: readonly ScoreNote[], t: Ratio): number => countWhile(notes, (note) => compare(note.at, t) < 0);
 
 /** What is heard: every repeat written out, and time counted from the first sound. */
 export interface Played {

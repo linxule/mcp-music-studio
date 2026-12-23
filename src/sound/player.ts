@@ -98,18 +98,18 @@ export class Player {
   }
 
   /** Resolves when `sounds` could take over from where the music is by then, without a gap. */
-  async ready(sounds: Sound[]): Promise<void> {
+  async ready(sounds: Sound[], samples: Pick<Samples, "get" | "load"> = this.host.samples): Promise<void> {
     for (;;) {
       const at = this.position;
-      const coming = sounds.filter((s) => s.at + s.hold > at && s.at < at + 2 * READY && !this.host.samples.get(s.program, s.pitch));
+      const coming = sounds.filter((s) => s.at + s.hold > at && s.at < at + 2 * READY && !samples.get(s.program, s.pitch));
       if (!coming.length) return;
-      await Promise.all(this.recordings(coming));
+      await Promise.all(this.recordings(coming, samples));
     }
   }
 
-  private recordings(sounds: Sound[]): Promise<void>[] {
+  private recordings(sounds: Sound[], samples: Pick<Samples, "load"> = this.host.samples): Promise<void>[] {
     const needed = new Map(sounds.map((s) => [`${s.program} ${Math.floor(s.pitch)}`, s]));
-    return [...needed.values()].map((s) => this.host.samples.load(s.program, s.pitch));
+    return [...needed.values()].map((s) => samples.load(s.program, s.pitch));
   }
 
   async play(): Promise<void> {

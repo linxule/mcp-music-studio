@@ -1,18 +1,27 @@
 /** What happens when the page drawn is not what is played. No real score does this, so the engine is made to. */
-import { expect, it, vi } from "vitest";
-import { playSheetMusicResult } from "../../src/server-logic.js";
-import { drawScore } from "../../src/score/read.js";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import type * as Engine from "../../src/score/engine.js";
 
-vi.mock("../../src/score/engine.js", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../../src/score/engine.js")>();
-  return {
-    ...real,
-    runEngine: ((source, listener) => {
+// Test files share their modules, so this one loads its own and puts the honest ones back.
+let drawScore: typeof import("../../src/score/read.js").drawScore;
+let playSheetMusicResult: typeof import("../../src/server-logic.js").playSheetMusicResult;
+beforeAll(async () => {
+  vi.resetModules();
+  vi.doMock("../../src/score/engine.js", async (importOriginal) => {
+    const real = await importOriginal<typeof Engine>();
+    const runEngine: typeof real.runEngine = (source, listener) => {
       let notes = 0;
       const { onDrawn } = listener;
       real.runEngine(source, { ...listener, ...(onDrawn ? { onDrawn: (type, start, x) => (type === "note" && ++notes === 3 ? start : onDrawn(type, start, x)) } : {}) });
-    }) satisfies typeof real.runEngine,
-  };
+    };
+    return { ...real, runEngine };
+  });
+  ({ drawScore } = await import("../../src/score/read.js"));
+  ({ playSheetMusicResult } = await import("../../src/server-logic.js"));
+});
+afterAll(() => {
+  vi.doUnmock("../../src/score/engine.js");
+  vi.resetModules();
 });
 
 it("a note missing from the page is reported, with its line, and the music is still there", () => {

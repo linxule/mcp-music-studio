@@ -5,7 +5,7 @@
  * pressed on the Stage. A recording is asked for once; one that failed is asked
  * for again next time.
  */
-import { GM_FOLDERS, HIGHEST, LOWEST, sampleName } from "./gm.js";
+import { DRUMS, GM_FOLDERS, HIGHEST, LOWEST, sampleName } from "./gm.js";
 
 export interface Font {
   url: string;
@@ -38,47 +38,71 @@ const LATE: Record<string, number> = {
 
 /** Enough at once to be quick, few enough to leave the network usable. */
 const AT_ONCE = 12;
+/** A request that has not finished by now never will; the next press of Play asks again. */
+const PATIENCE_MS = 30_000;
+
+/** The recording that is here for a key, and the key it was made at. Null where the bank has none. */
+type Recording = { buffer: AudioBuffer; key: number } | null;
 
 export class Samples {
-  private readonly asked = new Map<string, Promise<AudioBuffer>>();
-  private readonly here = new Map<string, AudioBuffer>();
+  private readonly asked = new Map<string, Promise<Recording>>();
+  private readonly here = new Map<string, Recording>();
   private readonly waiting: (() => void)[] = [];
   private busy = 0;
 
   constructor(
     private readonly context: () => BaseAudioContext,
     public font: Font,
-    private readonly fetcher: (url: string) => Promise<ArrayBuffer> = async (url) => {
-      const response = await fetch(url);
+    /** The file, or null if there is no such file. */
+    private readonly fetcher: (url: string) => Promise<ArrayBuffer | null> = async (url) => {
+      const response = await fetch(url, { signal: AbortSignal.timeout(PATIENCE_MS) });
+      if (response.status === 404) return null;
       if (!response.ok) throw new Error(`${url}: ${response.status}`);
       return response.arrayBuffer();
     },
   ) {}
 
-  private place(program: number, pitch: number) {
+  /** The same recordings in another bank, before anyone hears it. */
+  in(font: Font): Pick<Samples, "get" | "load"> {
+    return { get: (program, pitch) => this.get(program, pitch, font), load: (program, pitch) => this.load(program, pitch, font) };
+  }
+
+  private place(program: number, pitch: number, font: Font) {
+    const light = font.url.endsWith("/abcjs/");
     const folder = GM_FOLDERS[program] ?? GM_FOLDERS[0]!;
+    // The one instrument the banks spell differently.
+    const spelt = folder === "lead_8_bass_lead" && !light ? "lead_8_bass__lead" : folder;
     const near = Math.min(HIGHEST, Math.max(LOWEST, Math.floor(pitch)));
-    return { folder, near, url: `${this.font.url}${folder}-mp3/${sampleName(near)}.mp3` };
+    const url = (key: number) => `${font.url}${spelt}-mp3/${sampleName(key)}.mp3`;
+    return { late: light ? (LATE[folder] ?? 0) / 1000 : 0, near, url, name: url(near) };
   }
 
   /** The recording if it has arrived. */
-  get(program: number, pitch: number): Sample | null {
-    const { folder, near, url } = this.place(program, pitch);
-    const buffer = this.here.get(url);
-    if (!buffer) return null;
-    const late = this.font.url.endsWith("/abcjs/") ? (LATE[folder] ?? 0) / 1000 : 0;
-    return { buffer, detune: (pitch - near) * 100, offset: late, gain: this.font.volumeMultiplier };
+  get(program: number, pitch: number, font = this.font): Sample | null {
+    const { late, name } = this.place(program, pitch, font);
+    const found = this.here.get(name);
+    if (found === undefined) return null;
+    if (!found) return { buffer: this.context().createBuffer(1, 1, 44_100), detune: 0, offset: 0, gain: 0 };
+    return { buffer: found.buffer, detune: (pitch - found.key) * 100, offset: late, gain: font.volumeMultiplier };
   }
 
   /** Ask for it. Resolves when it is here; rejects if it cannot be had. */
-  async load(program: number, pitch: number): Promise<void> {
-    const { url } = this.place(program, pitch);
-    if (this.here.has(url)) return;
-    let asked = this.asked.get(url);
+  async load(program: number, pitch: number, font = this.font): Promise<void> {
+    const { near, url, name } = this.place(program, pitch, font);
+    if (this.here.has(name)) return;
+    let asked = this.asked.get(name);
     if (!asked) {
-      asked = this.turn(async () => this.context().decodeAudioData(await this.fetcher(url)));
-      this.asked.set(url, asked);
-      asked.then((buffer) => this.here.set(url, buffer), () => this.asked.delete(url));
+      asked = this.turn(async () => {
+        // Some instruments stop short of the ends of the piano. The same note an octave
+        // nearer the middle is bent to fit; a drum that is not there is silent.
+        for (let key = near, tries = 0; tries < (program === DRUMS ? 1 : 4); key += near > 60 ? -12 : 12, tries++) {
+          const file = await this.fetcher(url(key));
+          if (file) return { buffer: await this.context().decodeAudioData(file), key };
+        }
+        return null;
+      });
+      this.asked.set(name, asked);
+      asked.then((recording) => this.here.set(name, recording), () => this.asked.delete(name));
     }
     await asked;
   }

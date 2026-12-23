@@ -76,7 +76,7 @@ export class LiveRoom {
   inputFor(ctx: AudioContext): AudioNode {
     let graph = this.graphs.get(ctx);
     if (!graph) {
-      graph = buildRoom(ctx, ceiling(ctx), { enabled: this.enabled, settings: this.settings });
+      graph = buildRoom(ctx, ceiling(ctx).input, { enabled: this.enabled, settings: this.settings });
       this.graphs.set(ctx, graph);
     }
     return graph.input;

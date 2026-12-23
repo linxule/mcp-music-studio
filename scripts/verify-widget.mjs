@@ -69,7 +69,7 @@ async function player(code, { routes = {} } = {}) {
   await p.run(`stack(...Array(16).fill(0).map(() => note("c2*4").s('sawtooth').gain(2)))`);
   await sleep(300);
   const loud = await p.peak(1500);
-  check(loud > 0.2 && loud < 1.5, "a piece far too loud is held near full scale", `peak ${loud.toFixed(2)}`);
+  check(loud > 0.2 && loud < 1.1, "a piece far too loud is held at full scale", `peak ${loud.toFixed(2)}`);
 
   await p.run(`s("bd nosuchsound")`);
   check(await p.until(async () => /sound not found: nosuchsound/.test(await p.told()), 8000), "the model hears that a sound does not exist");

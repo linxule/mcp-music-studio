@@ -85,7 +85,7 @@ interface RecordingHost {
   showPlayingStatus(text: string, type: StatusType): void;
   replAudioContext(): AudioContext | null;
   ensureLimiter(): void;
-  currentLimiter(): DynamicsCompressorNode | null;
+  currentLimiter(): AudioNode | null;
   recordingFileStem(): string;
   /** The stage's canvases bottom to top, its CSS size and background. */
   visualLayers?(): HTMLCanvasElement[];

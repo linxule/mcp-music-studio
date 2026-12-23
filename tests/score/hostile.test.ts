@@ -71,20 +71,23 @@ describe("a broken score", () => {
   });
 
   it("is refused, and quickly, if it asks for more music than anyone writes", () => {
-    for (const abc of ["Z99999999|", "Z9999|".repeat(5000), "C|".repeat(12_000)]) {
+    // The last two are small on the page: 99 times through 8,000 notes, and through 500 short sections.
+    for (const abc of ["Z99999999|", "Z9999|".repeat(5000), "C|".repeat(12_000), `|:${"CDEF".repeat(2000)}|[1-99 C4:|]`, "|:C|[1-99 C4:|]\n".repeat(500), `|:${"Z99|".repeat(20)}|[1-99 C4:|]`]) {
+      const start = performance.now();
       const { voices, problems } = readScore(`X:1\nL:1/8\nM:4/4\nK:C\n${abc}\n`);
-      expect(problems.map((p) => p.message).join()).toMatch(/longer than 10,000 bars/);
-      expect(voices[0]!.bars.length).toBeLessThanOrEqual(10_000);
+      expect(problems.map((p) => p.message).join()).toMatch(/more than 5,000 bars or 50,000 notes with its repeats/);
+      expect(voices[0]!.bars.length).toBeLessThanOrEqual(5_000);
+      expect(performance.now() - start, abc.slice(0, 30)).toBeLessThan(2000);
     }
     expect(soundsOf(perform(readScore("X:1\nL:1/4\nQ:1/4=60\nK:C\n!trill!C99999999|!//!D99999999|\n"))).length).toBeLessThan(2000);
     expect(readScore(`X:1\nK:C\n${")".repeat(20_000)}\n`).problems.length).toBeLessThanOrEqual(101);
   });
 
   // Steps that search the whole tune for every bar took 17 seconds for the third of these.
-  it.each(["C8|", "~C", "|:CDEF GABc|1 c8:|2 C8||\n", '"C"C4"G7"G4|\n%%MIDI program 3\n', "%%MIDI gchord fz\n%%MIDI drum d 36 90\nC8|\n", "!D.C.!|C8", "C-", "{gab}C", "[Q:1/4=90]C8|", "!p!C"])(
+  it.each(["C8|", "~C", "|:CDEF GABc|1 c8:|2 C8||\n", '"C"C4"G7"G4|\n%%MIDI program 3\n', "%%MIDI gchord fz\n%%MIDI drum d 36 90\nC8|\n", "!D.C.!|C8", "C-", "{gab}C", "[Q:1/4=90]C8|", "!p!C", "HC", "!trill!C8|", "HC[Q:1/4=90]", "!f!HC!p!TC"])(
     "is read, checked and played in a moment, however long: %s", (piece) => {
       const start = performance.now();
-      const score = readScore(`X:1\nM:4/4\nL:1/8\nK:C\n${piece.repeat(3000)}\n`);
+      const score = readScore(`X:1\nM:4/4\nL:1/8\nK:C\n${piece.repeat(piece.length < 8 ? 9000 : 2400)}\n`);
       checkScore(score);
       soundsOf(arrange(score, { style: "rock", swing: 60, countIn: 1 }));
       expect(performance.now() - start).toBeLessThan(3000); // a few hundred milliseconds, usually

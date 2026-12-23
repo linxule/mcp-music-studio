@@ -744,7 +744,7 @@ describe("review fixes (live sessions, Kimi)", () => {
         }
         return new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("abort"))));
       },
-      setTimeout: (fn, ms) => setTimeout(fn, Math.min(ms, 5)),
+      setTimeout: (fn, ms) => setTimeout(fn, ms > 10_000 ? ms : Math.min(ms, 5)),
       clearTimeout: (h) => clearTimeout(h as any),
       clock: () => ({ cycle: 0, cps: 0.5, state: "playing" }),
       apply: () => new Promise((resolve) => (release = () => resolve({ ok: true, cycle: 32 }))),
@@ -754,6 +754,42 @@ describe("review fixes (live sessions, Kimi)", () => {
     await vi.waitFor(() => expect(urls.filter((u) => u.includes("after=1"))).toHaveLength(1));
     release();
     client.stop();
+  });
+
+  it("a post that is never answered is given up, sent again, and logged once", async () => {
+    vi.useFakeTimers();
+    try {
+      const data = newSession(ID, 0);
+      const sent: number[] = [];
+      let answers = false;
+      const client = new SessionClient("https://example.test", ID, {
+        fetch: (_url: string, init?: RequestInit) => {
+          const { client: player, events } = JSON.parse(String(init!.body));
+          sent.push(events.length);
+          ingestWidgetBatch(data, events, 0, player); // it arrives either way; only the answer is lost
+          if (answers) return Promise.resolve(new Response("{}"));
+          return new Promise<Response>((_, reject) => init!.signal!.addEventListener("abort", () => reject(new Error("abort"))));
+        },
+        setTimeout: (fn, ms) => setTimeout(fn, ms),
+        clearTimeout: (h) => clearTimeout(h as any),
+        clock: () => ({ cycle: 0, cps: 0.5, state: "playing" }),
+        apply: async () => ({ ok: true, cycle: 0 }),
+      });
+      client.log({ t: "tap", cycle: 1, x: 0.5, y: 0.5 } as never, true);
+      await vi.advanceTimersByTimeAsync(5_000);
+      client.log({ t: "pass", cycle: 2 }, true);
+      expect(sent).toEqual([1]); // still waiting for the first
+      answers = true;
+      await vi.advanceTimersByTimeAsync(40_000);
+      expect(sent).toEqual([1, 2]);
+      expect(data.events.map((e) => e.t)).toEqual(["tap", "pass"]);
+      // Another player starts counting from one, and is not mistaken for the first.
+      ingestWidgetBatch(data, [{ t: "pass", cycle: 3, n: 1 }], 0, "someone-else");
+      ingestWidgetBatch(data, [{ t: "pass", cycle: 4 }], 0); // a player from before the numbers
+      expect(data.events.map((e) => e.t)).toEqual(["tap", "pass", "pass", "pass"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("only small batches use keepalive (the 64 KiB cap throws)", async () => {

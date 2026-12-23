@@ -43,8 +43,8 @@ export function strike(
   return { source, gain, when };
 }
 
-/** Holds the sum of many voices under full scale without anyone noticing. */
-export function ceiling(ctx: BaseAudioContext): AudioNode {
+/** Holds the sum of many voices under full scale without anyone noticing. What leaves `output` is what is heard. */
+export function ceiling(ctx: BaseAudioContext): { input: AudioNode; output: AudioNode } {
   const limiter = ctx.createDynamicsCompressor();
   limiter.threshold.value = -3;
   limiter.knee.value = 0;
@@ -55,5 +55,5 @@ export function ceiling(ctx: BaseAudioContext): AudioNode {
   const level = ctx.createGain();
   level.gain.value = 0.82;
   limiter.connect(level).connect(ctx.destination);
-  return limiter;
+  return { input: limiter, output: level };
 }
