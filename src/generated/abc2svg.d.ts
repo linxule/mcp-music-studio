@@ -11,7 +11,8 @@ export interface AbcSymbol {
   iend: number;
   /** Where it was put on its line. */
   x?: number;
-  notes?: { pit: number; midi: number; tie_ty?: number; a_dd?: { name: string }[] }[];
+  /** `acc`: the accidental written in front of it. 1 sharp, -1 flat, 3 natural. */
+  notes?: { pit: number; acc?: number | number[]; midi: number; tie_ty?: number; a_dd?: { name: string }[] }[];
   a_dd?: { name: string }[];
   a_gch?: { type: string; text: string }[];
   a_ly?: ({ t: string } | undefined)[];

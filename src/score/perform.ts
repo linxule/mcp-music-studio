@@ -62,6 +62,8 @@ export interface PlannedNote {
 
 export interface PlannedVoice {
   name: string;
+  /** For a second line, the voice it belongs to. */
+  over: number | null;
   band?: ScoreVoice["band"];
   notes: PlannedNote[];
   /** [seconds, decibels], ascending; straight lines between points. */
@@ -366,7 +368,8 @@ export function perform(written: Score): Performance {
         });
       }
     }
-    return { name: voice.name || voice.id, ...(voice.band ? { band: voice.band } : {}), notes, loudness: loudness(events) };
+    const { name, id } = voice.over === null ? voice : score.voices[voice.over]!;
+    return { name: name || id, over: voice.over, ...(voice.band ? { band: voice.band } : {}), notes, loudness: loudness(events) };
   });
   return {
     voices, heads: heads.sort((a, b) => a.from - b.from), begins: Math.min(0, seconds(score.countIn?.bars[0]?.at ?? ratio(0))), seconds: end, unplayed: [...unplayed].sort(),

@@ -109,7 +109,7 @@ function showTitle(): void {
   titleEl.hidden = !title() || title() === piece?.drawing.score.title;
 }
 /** What the mute buttons remember a part by, so it stays muted when the band around it changes. */
-const partKey = (performance: Performance, i: number) => performance.voices[i]!.band ?? `voice ${i}`;
+const partKey = ({ voices }: Performance, i: number) => voices[i]!.band ?? `voice ${voices[i]!.over ?? i}`;
 
 /** Read `abc`, and put it on the page if nothing newer has been asked for meanwhile. */
 async function read(abc: string, mine: number): Promise<Drawing | null> {
@@ -356,17 +356,17 @@ controls.room.addEventListener("click", () => {
 // -----------------------------------------------------------------------------
 
 const BAND = { bass: "Bass", chords: "Chords", drums: "Drums" };
-/** The count-in is not a part of its own. */
-const partsOf = ({ voices }: Performance) => voices.filter((v) => v.name !== "count-in");
+/** The voices with a button of their own: not the count-in, nor the second line in a voice, which goes with it. */
+const partsOf = ({ voices }: Performance) => voices.flatMap((voice, i) => (voice.name === "count-in" || voice.over !== null ? [] : [{ voice, i }]));
 
 function showParts(): void {
   if (!piece) return;
   const { performance } = piece;
   const parts = partsOf(performance);
-  controls.showParts(parts.map((voice, i) => ({
-    name: voice.band ? BAND[voice.band] : /^\d*$/.test(voice.name) ? (parts.filter((v) => !v.band).length > 1 ? `Voice ${i + 1}` : "Melody") : voice.name,
+  controls.showParts(parts.map(({ voice, i }, k) => ({
+    name: voice.band ? BAND[voice.band] : /^\d*$/.test(voice.name) ? (parts.filter((p) => !p.voice.band).length > 1 ? `Voice ${k + 1}` : "Melody") : voice.name,
     muted: muted.has(partKey(performance, i)),
-  })), (i) => mutePart(i, !muted.has(partKey(performance, i))));
+  })), (k) => { const { i } = parts[k]!; mutePart(i, !muted.has(partKey(performance, i))); });
 }
 
 function mutePart(i: number, off: boolean): void {

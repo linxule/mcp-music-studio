@@ -84,7 +84,7 @@ describe("a broken score", () => {
   });
 
   // Steps that search the whole tune for every bar took 17 seconds for the third of these.
-  it.each(["C8|", "~C", "|:CDEF GABc|1 c8:|2 C8||\n", '"C"C4"G7"G4|\n%%MIDI program 3\n', "%%MIDI gchord fz\n%%MIDI drum d 36 90\nC8|\n", "!D.C.!|C8", "C-", "{gab}C", "[Q:1/4=90]C8|", "!p!C", "HC", "!trill!C8|", "HC[Q:1/4=90]", "!f!HC!p!TC"])(
+  it.each(["C8|", "~C", "|:CDEF GABc|1 c8:|2 C8||\n", '"C"C4"G7"G4|\n%%MIDI program 3\n', "%%MIDI gchord fz\n%%MIDI drum d 36 90\nC8|\n", "!D.C.!|C8", "C-", "{gab}C", "[Q:1/4=90]C8|", "!p!C", "HC", "!trill!C8|", "HC[Q:1/4=90]", "!f!HC!p!TC", "|:[Q:1/4=90]C[Q:1/4=80]D:|", "|:C|1 D:|2 E|]"])(
     "is read, checked and played in a moment, however long: %s", (piece) => {
       const start = performance.now();
       const score = readScore(`X:1\nM:4/4\nL:1/8\nK:C\n${piece.repeat(piece.length < 8 ? 9000 : 2400)}\n`);

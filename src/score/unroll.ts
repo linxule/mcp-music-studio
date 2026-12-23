@@ -124,6 +124,7 @@ export function playedBars(bars: ScoreBar[], once = false): number[] {
 const SIGNS = /^(d[cs])(al(fine|coda))?$|^(segno|fine|coda|tocoda|dacoda)$/;
 /** `!D.C.alfine!` and "D.C. al Fine" are the same sign; "Fine morning" is not one. */
 export const signIn = (words: string): string | null => {
+  if (words.includes("/")) return null; // D/C is a chord
   const letters = words.toLowerCase().replace(/[^a-z\d]/g, "").replace(/^dacapo/, "dc").replace(/^dalsegno/, "ds");
   return SIGNS.test(letters) ? letters.replace(/^dacoda$/, "tocoda") : null;
 };
@@ -211,7 +212,7 @@ export const firstFrom = (notes: readonly ScoreNote[], t: Ratio): number => coun
 
 /** What is heard: every repeat written out, and time counted from the first sound. */
 export interface Played {
-  voices: { id: string; name: string; band?: ScoreVoice["band"]; notes: ScoreNote[] }[];
+  voices: Omit<ScoreVoice, "bars">[];
   tempo: Score["tempo"];
   countIn?: ScoreVoice;
 }
@@ -220,7 +221,7 @@ export interface Played {
 export function played(score: Score): Played {
   const passages = unroll(score);
   if (passages.length < 2) return score;
-  const voices: Played["voices"] = score.voices.map(({ id, name, band }) => ({ id, name, ...(band ? { band } : {}), notes: [] }));
+  const voices: Played["voices"] = score.voices.map(({ bars: _, ...voice }) => ({ ...voice, notes: [] }));
   const tempo: Score["tempo"] = [];
   const end = endOf(score);
   let at = ZERO;
@@ -238,10 +239,11 @@ export function played(score: Score): Played {
         voices[v]!.notes.push({ ...note, at: moved(note.at), dur: jumps && compare(note.dur, room) > 0 ? room : note.dur });
       }
     });
-    const pace = score.tempo.findLast((t) => compare(t.at, from) <= 0) ?? score.tempo[0]!;
+    const next = countWhile(score.tempo, (t) => compare(t.at, from) <= 0);
     // Going back is a change of tempo only if it is one.
-    for (const t of [{ ...pace, at }, ...score.tempo.filter((t) => compare(t.at, from) > 0 && within(t.at)).map((t) => ({ ...t, at: moved(t.at) }))])
-      if (tempo.at(-1)?.secondsPerWhole !== t.secondsPerWhole) tempo.push(t);
+    const turn = (t: Score["tempo"][number]) => { if (tempo.at(-1)?.secondsPerWhole !== t.secondsPerWhole) tempo.push(t); };
+    turn({ ...score.tempo[Math.max(0, next - 1)]!, at });
+    for (let k = next; k < score.tempo.length && within(score.tempo[k]!.at); k++) turn({ ...score.tempo[k]!, at: moved(score.tempo[k]!.at) });
     at = moved(to);
   });
   return { voices, tempo, ...(score.countIn ? { countIn: score.countIn } : {}) };

@@ -22,7 +22,8 @@ describe("reading any tune", () => {
     fc.assert(fc.property(tune, (abc) => {
       const score = readScore(abc);
       checkScore(score);
-      for (const { bars, notes, overlay } of score.voices) {
+      for (const { bars, notes, over } of score.voices) {
+        const overlay = over !== null;
         for (const note of notes) {
           expect(note.span.start).toBeGreaterThanOrEqual(HEAD.length);
           expect(note.pitches.length).toBe(note.letters.length);

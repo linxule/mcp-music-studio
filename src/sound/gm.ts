@@ -3,6 +3,13 @@
 export const DRUMS = 128;
 /** The lowest and highest key with a drum on it, in every kit we use. */
 export const KIT = [28, 87] as const;
+/** The General MIDI drums, from key 35. */
+export const DRUM_NAMES = `
+  acoustic-bass-drum bass-drum-1 side-stick acoustic-snare hand-clap electric-snare low-floor-tom closed-hi-hat high-floor-tom pedal-hi-hat
+  low-tom open-hi-hat low-mid-tom hi-mid-tom crash-cymbal-1 high-tom ride-cymbal-1 chinese-cymbal ride-bell tambourine splash-cymbal cowbell
+  crash-cymbal-2 vibraslap ride-cymbal-2 hi-bongo low-bongo mute-hi-conga open-hi-conga low-conga high-timbale low-timbale high-agogo low-agogo
+  cabasa maracas short-whistle long-whistle short-guiro long-guiro claves hi-wood-block low-wood-block mute-cuica open-cuica mute-triangle open-triangle
+`.trim().split(/\s+/);
 
 export const GM_FOLDERS = `
   acoustic_grand_piano bright_acoustic_piano electric_grand_piano honkytonk_piano electric_piano_1 electric_piano_2 harpsichord clavinet

@@ -407,6 +407,12 @@ await press("play");
 await page.unroute("**/tuba-mp3/**");
 await page.unroute("**/MusyngKite/**");
 
+// ── Two lines in one voice are one part ─────────────────────────────────────
+({ frame } = await load({ autoplay: false, abcNotation: "X:1\nM:4/4\nL:1/4\nQ:1/4=120\nK:C\nCDEF&E4|GABc&G4|CDEF&E4|" }));
+await until(() => f().locator("rect[data-note]").count());
+const chips = await f().locator("#parts .part").allTextContents();
+check(chips.join() === "" || chips.join() === "Melody", "a second line written with & is not a part of its own", chips.join());
+
 // ── A drum that does not exist ──────────────────────────────────────────────
 ({ frame } = await load({ autoplay: false, abcNotation: "X:1\nM:4/4\nL:1/4\nQ:1/4=240\nK:C\nV:1\nCDEF|GABc|\nV:2\n%%MIDI channel 10\nC,,,DCD|C,,,DCD|" }));
 await until(() => f().locator("rect[data-note]").count());

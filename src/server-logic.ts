@@ -40,7 +40,7 @@ export function playSheetMusicResult(args: { abcNotation: string; instrument?: s
 
   const performance = perform(score);
   const seconds = Math.round(performance.seconds);
-  const voices = score.voices.filter((v) => !v.overlay);
+  const voices = score.voices.filter((v) => v.over === null);
   const size = `${voices.length > 1 ? `${voices.length} voices, ` : ""}${plural(Math.max(...voices.map((v) => v.bars.length)), "bar")}, ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   const silent = performance.unplayed.filter((mark) => mark.startsWith("!"));
   const words = performance.unplayed.filter((mark) => mark.startsWith('"'));

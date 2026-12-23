@@ -289,7 +289,7 @@ function reportLosses(score: Score, voice: ScoreVoice, n: number, voices: ScoreV
   if (notes.some((x) => x.marks.length)) dropped.add("dynamics and ornaments");
   if (notes.some((x) => x.lyrics.length)) dropped.add("lyrics");
   if (notes.some((x) => x.pitches.some((p) => p % 1))) dropped.add("microtonal accidentals (rounded to the nearest semitone)");
-  if (score.voices.some((v) => v.overlay && v.id.replace(/o+$/, "") === voice.id)) dropped.add("the second line written with & in this voice");
+  if (score.voices.some((v) => v.over !== null && score.voices[v.over] === voice)) dropped.add("the second line written with & in this voice");
 
   const rests = score.rests.find((r) => r.voice === voice.id);
   if (rests) dropped.add(`voice ${n} is left out of part of the page (${rests.bars} bar${rests.bars === 1 ? "" : "s"} filled with rests)`);
@@ -315,7 +315,7 @@ export function convertAbcToStrudel(args: AbcToStrudelArgs, score: Score): AbcTo
   const errors = score.problems.filter((p) => p.severe).map((p) => (p.line === undefined ? p.message : `Line ${p.line}: ${p.message}`));
   if (errors.length) return { ok: false, error: `ABC notation has errors:\n${[...new Set(errors)].join("\n")}` };
 
-  const voices = score.voices.filter((v) => !v.overlay);
+  const voices = score.voices.filter((v) => v.over === null);
   const n = Math.max(1, Math.floor(args.voice ?? 1));
   const voice = voices[n - 1];
   if (!voices.length) return { ok: false, error: "No music staves found in that ABC." };

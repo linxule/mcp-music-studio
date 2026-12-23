@@ -2,6 +2,8 @@
  * ABC as people and models write it, which is not always as the standard has it.
  * What should sound here was worked out by hand, from the notation.
  */
+import { readFileSync } from "node:fs";
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { prepareToolInput } from "../../src/music-logic.js";
 import { arrange, type Wishes } from "../../src/score/arrange.js";
@@ -9,6 +11,7 @@ import { voice } from "../../src/score/band.js";
 import { checkScore } from "../../src/score/check.js";
 import { readScore } from "../../src/score/read.js";
 import { soundsOf } from "../../src/score/sounds.js";
+import { signIn } from "../../src/score/unroll.js";
 import { toMidi } from "../../src/sound/midi.js";
 
 const tune = (body: string, head = "M:4/4\nL:1/4") => `X:1\n${head}\nK:C\n${body}\n`;
@@ -27,6 +30,7 @@ describe("a tempo", () => {
 
   it.each([
     ["Q:1/4=120", 120], ["Q:120", 120], ["Q: 100", 100], ["Q:C=100", 100], ['Q:"Swing" 90', 90], ['Q:1/4=90 "Swing"', 90], ["Q:3/8=60", 90],
+    ["Q:120bpm", 120], ["Q:ca. 120", 120], ["Q:♩=120", 120], ["Q:♩.=60", 90], ["Q:♪ = 180", 90], ["Q:c=90", 90], ["Q:1/4=120-132", 120], ["Q:1/4 = ca. 72", 72], ['Q:"Lively" ♩=120', 120], ["Q:1/8 3/8=40", 80], ["Q:120 % quick", 120],
     ['Q:"Allegro"', 126], ['Q:"Allegro ma non troppo"', 126], ['Q:"Allegro moderato"', 120], ['Q:"slowly, with feeling"', 60], ['Q:"Blue"', 180], ['Q:"Allegro" 1/4=100', 100],
   ])("%s", (q, bpm) => {
     expect(pace(q)).toBe(bpm);
@@ -64,6 +68,25 @@ describe("Fine and D.C.", () => {
 describe("words where a chord goes", () => {
   it.each(["Chorus", "Bridge", "Fine", "Dolce", "Allegro", "Coda", "Ending", "A tempo", "Gently", "Bass", "C riff", "Dance", "Em!", "Cblues"])("%s is not a chord", (words) => expect(voice(words)).toBeNull());
 
+  it("no chord is a direction: D/C is not D.C.", () => {
+    const names = JSON.parse(readFileSync(new URL("../fixtures/score/band.json", import.meta.url), "utf8")).chords as Record<string, unknown>;
+    for (const root of ["A", "B", "C", "D", "Eb", "F#"]) for (const quality of Object.keys(names)) for (const bass of ["", "/C", "/C#", "/A"])
+      expect(signIn(`${root}${quality}${bass}`), `${root}${quality}${bass}`).toBeNull();
+    const abc = tune('"G"GBdB|"D/C"ADFA|"G/B"GBdg|"C"e4|]', "M:4/4\nL:1/4\nQ:1/4=60");
+    expect(play(abc).seconds).toBeCloseTo(16, 9);
+    expect(sounds(abc).filter((s) => s.id < 0 && s.at >= 4 && s.at < 4.1).map((s) => s.pitch % 12)).toEqual([0]); // the bass is on C
+  });
+
+  it("whatever a chord name is made of, its notes are notes", () => {
+    const parts = ["maj", "ma", "m", "min", "MIN", "dim", "aug", "sus", "add", "omit", "no", "alt", "M", "△", "ø", "o", "2", "3", "4", "5", "6", "7", "9", "11", "13", "b5", "#9", "+", "-", "(", ")"];
+    fc.assert(fc.property(fc.array(fc.constantFrom(...parts), { maxLength: 6 }), (quality) => {
+      const notes = voice(`F#${quality.join("")}`)?.notes ?? [54]; // `Cb5` would be a fifth on C flat
+      expect(notes.every(Number.isInteger), quality.join("")).toBe(true);
+      expect([...new Set(notes)].toSorted((a, b) => a - b)).toEqual(notes);
+      expect(notes[0]).toBe(54);
+    }), { numRuns: 3000 });
+  });
+
   it("play nothing, leave the last chord ringing, and are mentioned", () => {
     const abc = tune('"G"GABG|"Chorus"GABG|');
     const band = play(abc, { style: "classical" }).voices.filter((v) => v.band === "chords").flatMap((v) => v.notes);
@@ -76,7 +99,7 @@ describe("words where a chord goes", () => {
   const [MAJ7, DOM7, MIN7, DIM7, HALF] = [[0, 4, 7, 11], [0, 4, 7, 10], [0, 3, 7, 10], [0, 3, 6, 9], [0, 3, 6, 10]];
   it.each([
     ["maj7", MAJ7], ["ma7", MAJ7], ["Ma7", MAJ7], ["M7", MAJ7], ["Maj7", MAJ7], ["△7", MAJ7], ["△", MAJ7], ["Δ", MAJ7], ["^7", MAJ7], ["7", DOM7], ["dom7", DOM7], ["m7", MIN7], ["mi7", MIN7], ["min7", MIN7], ["-7", MIN7],
-    ["dim7", DIM7], ["o7", DIM7], ["º7", DIM7], ["°7", DIM7], ["ø7", HALF], ["h7", HALF], ["m7b5", HALF], ["o", [0, 3, 6]], ["madd9", [0, 3, 7, 14]], ["mma7", [0, 3, 7, 11]], ["m(maj7)", [0, 3, 7, 11]], ["minor", [0, 3, 7]], ["major", [0, 4, 7]],
+    ["dim7", DIM7], ["o7", DIM7], ["º7", DIM7], ["°7", DIM7], ["ø7", HALF], ["h7", HALF], ["m7b5", HALF], ["o", [0, 3, 6]], ["madd9", [0, 3, 7, 14]], ["mma7", [0, 3, 7, 11]], ["m(maj7)", [0, 3, 7, 11]], ["minor", [0, 3, 7]], ["MAJ7", MAJ7], ["MIN7", MIN7], ["Min7", MIN7], ["j7", MAJ7], ["7susadd3", [0, 4, 5, 7, 10]], ["sus(add3)", [0, 4, 5, 7]], ["9no5", [0, 4, 10, 14]], ["7no3", [0, 7, 10]], ["major", [0, 4, 7]],
   ])("C%s", (quality, tones) => expect(voice(`C${quality}`)!.notes.map((n) => n - 48)).toEqual(tones));
 });
 
@@ -87,6 +110,19 @@ describe("drums", () => {
     const drums = sounds(abc, { instrument: 40, override: true }).filter((s) => s.program === 128);
     expect(drums.map((s) => s.pitch)).toEqual([36, 50, 36, 50]);
     expect(melody(abc)[0]).toBe(line ? 62 : 60);
+  });
+});
+
+describe("drum maps", () => {
+  const heard = (lines: string, notes = "g^gC,[gC,]") => sounds(tune(`${lines && `${lines}\n`}%%MIDI channel 10\n${notes}|`)).map((s) => s.pitch);
+  it.each([
+    ["%%MIDI drummap g 42\n%%MIDI drummap ^g 46\n%%MIDI drummap C, 36", [42, 46, 36, 36, 42]],
+    ["%%percmap g 42 x\n%%percmap ^g open-hi-hat x\n%%percmap C, acoustic-bass-drum", [42, 46, 35, 35, 42]],
+    ["", [79, 80, 48, 48, 80]], // General MIDI's own keys; the sharp lasts to the end of the bar
+  ])("%j", (lines, keys) => expect(heard(lines)).toEqual(keys));
+  it("say so when there is no such drum, and leave other instruments alone", () => {
+    expect(says(tune("%%percmap g big-gong x\ngggg|"))).toEqual(['%%percmap: there is no drum called "big-gong".']);
+    expect(melody(tune("%%MIDI drummap g 42\ng4|"))).toEqual([79]);
   });
 });
 
@@ -131,7 +167,7 @@ describe("the rest", () => {
   it("two and three lines in one voice share its bars, whatever the voice is called", () => {
     for (const id of ["1", "Tenor", "T1", "solo"]) {
       const score = readScore(`X:1\nM:4/4\nL:1/4\nK:C\nV:${id}\nCDEF|CDEF&E4&G4|c4|CDEF&A4|\n`);
-      expect(score.voices.map((v) => [v.overlay, v.bars.length])).toEqual([[false, 4], [true, 4], [true, 4]]);
+      expect(score.voices.map((v) => [v.over, v.bars.length])).toEqual([[null, 4], [0, 4], [0, 4]]);
       expect(score.voices[1]!.notes.filter((n) => n.pitches.length).map((n) => n.bar)).toEqual([1, 3]);
       expect(checkScore(score)).toEqual([]);
     }

@@ -64,7 +64,7 @@ function checkDrift(score: Score, out: Finding[]): void {
   const lead = score.voices[0]!;
   score.voices.slice(1).forEach((voice, k) => {
     const v = k + 1;
-    if (!voice.bars.length || !lead.bars.length || voice.overlay) return;
+    if (!voice.bars.length || !lead.bars.length || voice.over !== null) return;
     // A voice brought in by a later %%score begins part-way through.
     const skip = Math.max(0, lead.bars.findIndex((bar) => equal(bar.at, voice.bars[0]!.at)));
     const shared = Math.min(lead.bars.length - skip, voice.bars.length);
@@ -121,7 +121,7 @@ export function checkScore(score: Score): Finding[] {
   const drifting = new Set(out.map((f) => `${f.voice}:${f.bar}`));
   score.voices.forEach((voice, v) => {
     const bars: Finding[] = [];
-    if (!voice.overlay) checkBars(score, voice, v, bars);
+    if (voice.over === null) checkBars(score, voice, v, bars);
     out.push(...bars.filter((f) => !drifting.has(`${v}:${f.bar}`)));
     checkMarks(score, voice, v, out);
     checkDrums(score, voice, v, out);

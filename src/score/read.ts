@@ -5,6 +5,7 @@
  * The one reading. Page, sound, checks, Stage and every conversion start from
  * here; nothing else interprets ABC.
  */
+import type { AbcSymbol } from "../generated/abc2svg.js";
 import { TYPE, UNFINISHED_PAGE, runEngine, units, type Parsed } from "./engine.js";
 import { paceIn } from "./metre.js";
 import { ZERO, add, compare, equal, format, ratio, toNumber, type Ratio } from "./ratio.js";
@@ -65,8 +66,8 @@ export interface ScoreBar {
 export interface ScoreVoice {
   id: string;
   name: string;
-  /** Written with `&` inside another voice's bars. */
-  overlay: boolean;
+  /** For a second line, written with `&`: the voice whose bars it is in. */
+  over: number | null;
   /** Set on the parts the band adds; their notes have no notehead, and an `id` of -1. */
   band?: "bass" | "chords" | "drums";
   bars: ScoreBar[];
@@ -98,6 +99,13 @@ const DIVIDED_BY_ZERO = /[A-Ga-gxz\]][,']*\d*\/+0+(?!\d)/;
 const LETTERS = "CDEFGAB";
 /** The engine counts staff steps, with middle C at 16. */
 const letterOf = (step: number) => LETTERS[(((step - 16) % 7) + 7) % 7]!;
+type Written = NonNullable<AbcSymbol["notes"]>[number];
+/** `^g`, `C,`: a note as ABC spells it, with the accidental only if one is written there. */
+function nameOf({ pit, acc }: Written): string {
+  const octave = Math.floor((pit - 16) / 7);
+  const mark = acc === 1 ? "^" : acc === -1 ? "_" : acc === 3 ? "=" : "";
+  return mark + (octave > 0 ? letterOf(pit).toLowerCase() + "'".repeat(octave - 1) : letterOf(pit) + ",".repeat(-octave));
+}
 const metreOf = (written: { top: string; bot?: string }[] | undefined) =>
   written?.map((m) => (m.bot ? `${m.top}/${m.bot}` : m.top)).join("") || "none";
 
@@ -108,10 +116,13 @@ const MOST_NOTES = 50_000;
 const MOST_PROBLEMS = 100;
 
 function readVoice(voice: Parsed["voices"][number], index: number, { times, directives }: Parsed, source: Source, tooLong: () => void) {
-  const out: ScoreVoice = { id: voice.id, name: voice.nm ?? "", overlay: false, bars: [], notes: [] };
+  const out: ScoreVoice = { id: voice.id, name: voice.nm ?? "", over: null, bars: [], notes: [] };
   const tempo: Score["tempo"] = [];
   const programs = directives.filter((d) => d.command === "program" && (d.voice === null || d.voice === voice.id))
     .map((d) => ({ offset: d.offset, program: Number(d.params.at(-1)) })).filter((d) => d.program >= 0 && d.program < 128);
+  const drums = new Map(directives.filter((d) => d.command === "drummap").map((d) => [d.params.slice(0, -1).join(""), Number(d.params.at(-1))]));
+  /** The key it sounds: for a drum, the one its written note stands for. */
+  const keyOf = (note: Written, program: number) => (program === DRUMS && drums.get(nameOf(note))) || note.midi;
   const channels = directives.filter((d) => d.command === "channel" && (d.voice === null || d.voice === voice.id));
   const programAt = (offset: number) =>
     Number(channels.findLast((d) => d.offset < offset)?.params[0]) === 10 ? DRUMS : programs.findLast((d) => d.offset < offset)?.program ?? 0;
@@ -171,7 +182,7 @@ function readVoice(voice: Parsed["voices"][number], index: number, { times, dire
       if (closed && signs.length) closed.marks = [...(closed.marks ?? []), ...signs];
     } else if (s.type === TYPE.GRACE) {
       for (let g = s.extra; g; g = g.next)
-        if (g.type === TYPE.NOTE) grace.push(...(g.notes ?? []).map((n) => n.midi));
+        if (g.type === TYPE.NOTE) grace.push(...(g.notes ?? []).map((n) => keyOf(n, programAt(s.istart))));
     } else if (s.type === TYPE.NOTE || s.type === TYPE.REST || s.type === TYPE.MREST) {
       const notes = s.type === TYPE.NOTE ? s.notes ?? [] : [];
       const annotations = s.a_gch ?? [];
@@ -190,7 +201,7 @@ function readVoice(voice: Parsed["voices"][number], index: number, { times, dire
         barAt ??= start;
         out.notes.push({
           id: span.start, span, voice: index, bar: out.bars.length, at: start, dur: ratio(each.n, each.d),
-          pitches: notes.map((n) => n.midi), letters: notes.map((n) => letterOf(n.pit)), tied: notes.map((n) => Boolean(n.tie_ty)),
+          pitches: notes.map((n) => keyOf(n, programAt(s.istart))), letters: notes.map((n) => letterOf(n.pit)), tied: notes.map((n) => Boolean(n.tie_ty)),
           // Slides hang on a pitch, everything else on the note.
           marks: [...(s.a_dd ?? []), ...notes.flatMap((n) => n.a_dd ?? [])].map((d) => d.name),
           text: annotations.filter((g) => g.type !== "g").map((g) => g.text),
@@ -254,7 +265,7 @@ function parse(abc: string, edits: Edit[], format = "", page?: string[], drawn?:
         const over = parsed.voices.findIndex((v) => v.voice_down === below);
         if (over < 0) return;
         const [voice, { bars }] = [score.voices[i]!, score.voices[over]!];
-        voice.overlay = true;
+        voice.over = score.voices[over]!.over ?? over;
         if (!bars.length) return;
         voice.bars = bars;
         let bar = 0;
@@ -295,7 +306,7 @@ const lengthOf = (voice: ScoreVoice): Ratio => {
 };
 /** Do the voices end together? */
 const together = (score: Score) => {
-  const ends = score.voices.filter((v) => !v.overlay).map(lengthOf);
+  const ends = score.voices.filter((v) => v.over === null).map(lengthOf);
   return ends.every((end) => equal(end, ends[0]!));
 };
 

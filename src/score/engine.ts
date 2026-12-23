@@ -9,6 +9,7 @@
  *   - `%%MIDI` lines, which the engine ignores, are handed on.
  */
 import { Abc, type AbcSymbol, type AbcVoice } from "../generated/abc2svg.js";
+import { DRUM_NAMES } from "../sound/gm.js";
 import { KEY_ENDS } from "./source.js";
 import { ZERO, add, approximate, mul, ratio, toNumber, type Ratio } from "./ratio.js";
 
@@ -187,6 +188,14 @@ export function runEngine(source: string, listener: Listener): void {
       const offset = this.get_parse().istart;
       const voice = firstLabel >= 0 && offset > firstLabel ? this.get_curvoice()?.id ?? null : null;
       directives.push({ voice, offset, command, params });
+      return;
+    }
+    // `%%percmap g closed-hi-hat x` is abcjs's way of saying `%%MIDI drummap g 42`.
+    if (name === "percmap" && command) {
+      const offset = this.get_parse().istart;
+      const drum = Number(params[0]) || DRUM_NAMES.indexOf(params[0]?.toLowerCase() ?? "") + 35;
+      if (drum < 35) return listener.onProblem(`%%percmap: there is no drum called "${params[0] ?? ""}".`, false, offset);
+      directives.push({ voice: null, offset, command: "drummap", params: [command, String(drum)] });
       return;
     }
     // The engine moves what is printed and leaves the pitch it was written at; the reader

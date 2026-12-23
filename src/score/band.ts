@@ -153,10 +153,12 @@ const PITCH: Record<string, number> = { C: 36, D: 38, E: 40, F: 41, G: 43, A: 33
 const NO_CHORD = /^\(?(n\.?c\.?|no chord|tacet|break)\)?$/i;
 const altered = (accidental: string | undefined) => (accidental === "#" ? 1 : accidental === "b" ? -1 : 0);
 
-const DEGREE: Record<number, number> = { 2: 2, 4: 5, 5: 7, 6: 9, 8: 12, 9: 14, 11: 17, 13: 21 };
+const DEGREE: Record<number, number> = { 2: 2, 3: 4, 4: 5, 5: 7, 6: 9, 7: 10, 8: 12, 9: 14, 11: 17, 13: 21 };
 
 /** Everything a chord name is made of, after its root. */
-const QUALITY = /[Mm]a(?!dd|ug)(?:j(?:or)?)?|mi(?:n(?:or)?)?|dim|dom|aug|sus|add|omit|no|alt|[mMΔ∆△°˚ºø^]|[oh](?=\d|$)|([#b+-]?)(13|11|[2-9])|[+-]/g;
+const QUALITY = /ma(?!dd|ug)(?:j(?:or)?)?|mi(?:n(?:or)?)?|dim|dom|aug|sus|add|omit|no|alt|[mMjΔ∆△°˚ºø^]|[oh](?=\d|$)|([#b+-]?)(13|11|[2-9])|[+-]/g;
+/** `MAJ7`, `Min7`: the words in any case. A lone `M` and `m` are not the same. */
+const spelt = (quality: string) => quality.replace(/ma(?!dd|ug)j?|min?|dim|dom|aug|sus|add|omit|alt/gi, (word) => word.toLowerCase());
 
 /**
  * A chord name after its root is a recipe: a triad, then what is added to it or
@@ -169,14 +171,14 @@ export function chordTones(quality: string): number[] {
   let major = false;
   let diminished = false;
   const added = new Set<number>();
-  const words = [...quality.matchAll(QUALITY)];
+  const words = [...spelt(quality).matchAll(QUALITY)];
   let doing = "";
   words.forEach(([word, accidental, digits], i) => {
     const was = doing;
     doing = "";
     if (digits === undefined) {
       if (/^(m|mi|min|minor|-)$/.test(word)) third = 3;
-      else if (/^(ma|maj|major|M|[Δ∆△^])$/i.test(word)) {
+      else if (/^(ma|maj|major|[MjΔ∆△^])$/.test(word)) {
         major = true;
         if (seventh !== null || (/[Δ∆△^]/.test(word) && !words[i + 1])) seventh = 11;
       } else if (/^(dim|o|[°˚º])$/.test(word)) [third, fifth, diminished] = [3, 6, true];
@@ -193,7 +195,7 @@ export function chordTones(quality: string): number[] {
     const shift = leads ? 0 : accidental === "#" || accidental === "+" ? 1 : accidental ? -1 : 0;
     if (was === "sus" && (n === 2 || n === 4)) third = DEGREE[n]! + shift;
     else if (was === "add") added.add(DEGREE[n]! + shift);
-    else if (was === "no") n === 3 ? (third = null) : (fifth = null);
+    else if (was === "no") { if (n === 3) third = null; else if (n === 5) fifth = null; }
     else if (n === 3) return;
     else if (n === 5 && shift) fifth = 7 + shift;
     else if (n === 5) { if (i === 0) third = null; }
@@ -208,7 +210,7 @@ export function chordTones(quality: string): number[] {
       added.add(DEGREE[n]! + shift);
     }
   });
-  return [0, third, fifth, seventh, ...added].filter((x): x is number => x !== null).sort((x, y) => x - y);
+  return [...new Set([0, third, fifth, seventh, ...added])].filter((x): x is number => x !== null).sort((x, y) => x - y);
 }
 
 /** Root position, the root between A1 and G sharp 2, the chord an octave above it. */
@@ -216,7 +218,7 @@ export function voice(symbol: string): Voicing | null {
   const [, letter, accidental, quality, slash, slashAccidental] =
     /^\(?([A-G])([#b]?)(.*?)(?:\/([A-G])([#b]?))?\)?$/.exec(symbol.trim().replace(/♭/g, "b").replace(/♯/g, "#")) ?? [];
   // "Chorus" and "Dolce" begin like chords in C and D, and are words.
-  if (!letter || quality!.replace(QUALITY, "").search(/[^\s(),/*]/) >= 0) return null;
+  if (!letter || spelt(quality!).replace(QUALITY, "").search(/[^\s(),/*]/) >= 0) return null;
   const root = PITCH[letter]! + altered(accidental);
   const tones = chordTones(quality!);
   // The alternating bass is the chord's own fifth, a fourth below the root.
@@ -308,7 +310,7 @@ function countInto(lead: ScoreVoice, count: number, groove: Groove | undefined):
       if (when.n < 0n) notes.push(sounded({ voice: -1, bar: i, at: when, dur: mul(hit.length, whole), pitches: [hit.drum], program: DRUMS, volume: hit.volume }));
     }
   }
-  return { id: "count-in", name: "count-in", overlay: false, band: "drums", bars, notes: notes.sort((a, b) => compare(a.at, b.at)) };
+  return { id: "count-in", name: "count-in", over: null, band: "drums", bars, notes: notes.sort((a, b) => compare(a.at, b.at)) };
 }
 
 const loudnessOf = (volume: number, step: string) => Math.round(volume * (step === "X" ? 1 : step === "x" ? 0.85 : 0.55));
@@ -420,7 +422,7 @@ export function withBand(score: Score, name?: StyleName, count = 0): Score {
   });
 
   const voices = Object.entries(parts).filter(([, notes]) => notes.length)
-    .map(([id, notes]): ScoreVoice => ({ id, name: id, overlay: false, band: id as keyof typeof parts, bars: lead.bars, notes: notes.sort((a, b) => compare(a.at, b.at)) }));
+    .map(([id, notes]): ScoreVoice => ({ id, name: id, over: null, band: id as keyof typeof parts, bars: lead.bars, notes: notes.sort((a, b) => compare(a.at, b.at)) }));
   return {
     ...score, voices: [...score.voices, ...voices],
     ...(count > 0 && lead.bars[0] ? { countIn: countInto(lead, count, grooveFor(style, metreOf(lead.bars[0].signature))) } : {}),

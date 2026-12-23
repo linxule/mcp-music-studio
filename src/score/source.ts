@@ -65,10 +65,31 @@ const LOOSE = new RegExp([
   /(?<=[A-Ga-g][,'\d/]*|\]\d*) +(?=-)/, // A2 -|
   /(?<slur>\)+)-/, // (cB)-B
   /(?<key>\[K:)/,
-  /(?<pace>\[Q:\s*(?=\d+\s*\]))/, // [Q:120]
+  /\[Q:(?<pace>[^\]]*)\]/,
 ].map((r) => r.source).join("|"), "g");
 
 const FIELD = /^\s*(?:%|[A-Za-z]:)/;
+
+const NOTE_SIGNS: Record<string, string> = { "\u{1D15D}": "1/1", "\u{1D15E}": "1/2", "♩": "1/4", "\u{1D15F}": "1/4", "♪": "1/8", "\u{1D160}": "1/8" };
+
+/**
+ * A tempo as people put it, as the engine wants it: `120`, `120bpm`, `ca. 120`, `♩.=60`,
+ * `1/4=120-132`, `C=100` (quarter notes) and `C3=40` (three of the tune's own unit).
+ * Null when it is fine as it is, or says no number.
+ */
+function mendedTempo(said: string, [n, d]: [number, number]): string | null {
+  const text = said.replace(/%.*/, "");
+  if (/^\s*("[^"]*"\s*)?((\d+\/\d+\s+)*\d+\/\d+\s*=\s*\d+(\.\d+)?\s*)?("[^"]*"\s*)?$/.test(text)) return null;
+  const words = text.match(/"[^"]*"/g) ?? [];
+  const bare = text.replace(/"[^"]*"/g, " ");
+  const pace = (/=\D*(\d+(?:\.\d+)?)/.exec(bare) ?? /(?<![\d/])(\d{2,3}(?:\.\d+)?)(?![\d/])/.exec(bare))?.[1];
+  if (!pace) return null;
+  const [, sign, dot] = new RegExp(`(${Object.keys(NOTE_SIGNS).join("|")})\\s*(\\.?)`, "u").exec(bare) ?? [];
+  const [top, bottom] = (sign ? NOTE_SIGNS[sign]! : /\d+\/\d+/.exec(bare)?.[0] ?? "1/4").split("/").map(Number) as [number, number];
+  const units = Number(/C(\d+)\s*=/i.exec(bare)?.[1]);
+  const beat = units ? `${units * n}/${d}` : dot ? `${top * 3}/${bottom * 2}` : `${top}/${bottom}`;
+  return `${words.join(" ")}${beat}=${pace}`;
+}
 
 /** `X:` starts a tune and `K:` ends its header. Without them nothing is read, so they are put where they belong. */
 function frame(abc: string): Edit[] {
@@ -104,13 +125,9 @@ export function tidy(author: string): Edit[] {
     if (/^\s*K:/.test(line) && keyed++) edits.push({ at, remove: 0, insert: `I:${KEY_ENDS}\n` });
     if (PICKS_BY_PATTERN.test(line)) edits.push({ at, remove: 0, insert: "% " });
     else if (indent) edits.push({ at, remove: indent[0].length, insert: "" });
-    // `Q:120` and `Q:C=120` count quarter notes, `Q:C3=40` three of the tune's unit; `L:1` is `L:1/1`.
-    const pace = /^(\s*Q:\s*(?:"[^"]*"\s*)?)(?:C(\d*)\s*=\s*)?(?=\d+\s*(?:$|["%]))/.exec(line);
-    if (pace) {
-      const [all, lead, count] = pace;
-      const beat = count ? `${Number(count) * unit[0]}/${unit[1]}` : "1/4";
-      edits.push({ at: at + lead!.length, remove: all.length - lead!.length, insert: `${beat}=` });
-    }
+    const [tempo, lead, said] = /^(\s*Q:)(.*)$/.exec(line) ?? [];
+    const pace = tempo && mendedTempo(said!, unit);
+    if (pace) edits.push({ at: at + lead!.length, remove: said!.length, insert: pace });
     const length = /^\s*L:\s*(\d+)(?:\s*\/\s*(\d+))?/.exec(line);
     if (length) unit = [Number(length[1]), Number(length[2] ?? 1)];
     if (length && !length[2]) edits.push({ at: at + length[0].length, remove: 0, insert: "/1" });
@@ -123,7 +140,10 @@ export function tidy(author: string): Edit[] {
         if (groups?.chord) for (const space of found.matchAll(/ +/g)) edits.push({ at: start + space.index, remove: space[0].length, insert: "" });
         // "Fine" and "D.C. al Fine" are directions, not chords in F and in D.
         else if (groups?.said) { if (signIn(groups.said)) edits.push({ at: start + 1, remove: 0, insert: "^" }); }
-        else if (groups?.pace) edits.push({ at: start + found.length, remove: 0, insert: "1/4=" });
+        else if (groups?.pace) {
+          const pace = mendedTempo(groups.pace, unit);
+          if (pace) edits.push({ at: start + 3, remove: groups.pace.length, insert: pace });
+        }
         else if (groups?.key) edits.push({ at: start, remove: 0, insert: `[I:${KEY_ENDS}]` });
         else if (groups?.slur) edits.push({ at: start, remove: found.length, insert: `-${groups.slur}` });
         else if (/^ +$/.test(found)) edits.push({ at: start, remove: found.length, insert: "" });
