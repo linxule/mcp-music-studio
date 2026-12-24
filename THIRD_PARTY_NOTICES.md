@@ -53,8 +53,8 @@ Strudel's bundled dependencies retain the notices in that source tree and its pa
 
 - [QuickJS](https://bellard.org/quickjs/), copyright 2017-2021 Fabrice Bellard and Charlie Gordon, as WebAssembly (`dist/quickjs.wasm`) from
   [quickjs-emscripten](https://github.com/justjake/quickjs-emscripten) 0.32.0, copyright 2019-2024 Jake Teton-Landis: both MIT
-  (texts in `dist/THIRD_PARTY_LICENSES.txt`). The servers run patterns in it.
-- [abc2svg 1.23.8](https://chiselapp.com/user/moinejf/repository/abc2svg), copyright 2014-2026 Jean-François Moine: LGPL-3.0-or-later.
+  (texts in `dist/THIRD_PARTY_LICENSES.txt`). The server on your own computer runs patterns in it.
+- [abc2svg 1.23.8](https://chiselapp.com/user/moinejf/repository/abc2svg), copyright 2014-2026 Jean-François Moine: LGPL-3.0-or-later. Its source is in `vendor/abc2svg/` as it was published; the build puts a counter into each of its loops (`scripts/build-engine.mjs`).
   Its unmodified source and licence texts are in [vendor/abc2svg](vendor/abc2svg/README.md); the music font it embeds is under
   the SIL Open Font License 1.1 ([text](vendor/abc2svg/OFL.txt)), and so are the outlines taken from it (`src/page/glyphs.ts`). Our adaptations are in `src/score/engine.ts`.
 - The faces of the pages, embedded in them: cut down by `scripts/build-faces.py` from the [Google Fonts](https://github.com/google/fonts) copies

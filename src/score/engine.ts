@@ -10,7 +10,7 @@
  *   - a line too wide for the page is turned over where `lines.ts` says.
  */
 import { quoted } from "../shared/theirs.js";
-import { Abc, type AbcFont, type AbcSymbol, type AbcSystem, type AbcVoice } from "../generated/abc2svg.js";
+import { Abc, allow, type AbcFont, type AbcSymbol, type AbcSystem, type AbcVoice } from "../generated/abc2svg.js";
 import { DRUM_NAMES } from "../sound/gm.js";
 import { turns, type Piece } from "./lines.js";
 import { KEY_ENDS } from "./source.js";
@@ -322,11 +322,15 @@ function* linked(symbol: AbcSymbol | undefined): Generator<AbcSymbol> {
 export const NARROW = 1.02;
 /** Thrown to leave a page that is going to be. Left to cut the lines itself, the engine loses notes, and on some words it never comes back. */
 const UNWANTED = new Error("This page is not wanted");
-/** With each voice, those that follow a `&` included, every note of the others takes longer. */
-const MOST_VOICES = 500;
 /** Steps above or below, and the width of a `y`: nothing that is music comes near. */
 const FARTHEST = 200, WIDEST = 5000;
-const TOO_MANY = new Error(`This is more than ${MOST_VOICES} voices, which is as much as can be read.`);
+/** Of all loops of the engine together. The pieces of the front page take 80,000, and 50,000 notes in forty voices 22 million. */
+const MOST_TURNS = 60e6;
+/** Those that follow a `&` included. */
+const MOST_VOICES = 500;
+/** With the repeats written out it may be as many again. More than that, and nobody waits for the page. */
+export const MOST_NOTES = 50_000;
+class TooMany extends Error {}
 
 export const UNFINISHED_PAGE = "The page could not be finished";
 
@@ -352,6 +356,7 @@ const ADVICE: [message: RegExp, advice: string][] = [
 ];
 
 export function runEngine(written: string, listener: Listener): void {
+  allow(MOST_TURNS);
   const source = written.replaceAll(THEIRS, " ").replaceAll(OURS, " ");
   const directives: Directive[] = [];
   let times = new Map<AbcSymbol, Timed>();
@@ -394,7 +399,7 @@ export function runEngine(written: string, listener: Listener): void {
 
   // The engine tunes `K:HP` like a set of pipes, a semitone and a half sharp, and one by one
   // out of tune with every other instrument. Here a pipe tune sounds as it is written.
-  const pipes = /^\s*%%\s*temperament/m.test(source) ? -1 : source.search(/^\s*K:\s*H[Pp]|\[K:\s*H[Pp]/m);
+  const pipes = /^[ \t]*%%[ \t]*temperament/m.test(source) ? -1 : source.search(/^[ \t]*K:[ \t]*H[Pp]|\[K:[ \t]*H[Pp]/m);
   const inTune = (voices: AbcVoice[]) => {
     for (const voice of voices)
       for (let s = voice.sym; s; s = s.next)
@@ -407,6 +412,8 @@ export function runEngine(written: string, listener: Listener): void {
   const directive = engine.do_pscom;
   engine.do_pscom = function (text) {
     const [name, command, ...params] = text.trim().split(/\s+/);
+    // It would call whatever the engine has under that name.
+    if (name === "loadjs") return;
     if (name === KEY_ENDS) {
       const { acc, ckey } = this.get_curvoice() ?? {};
       acc?.forEach((sharps, pitch) => { if (sharps === ckey?.k_map?.[pitch % 7]) delete acc[pitch]; });
@@ -465,15 +472,15 @@ export function runEngine(written: string, listener: Listener): void {
 
   // What follows a `&` begins as a copy of its voice, with the sharp that is tied over the bar line there.
   const read = engine.new_note;
-  let known = 0, seen = "";
+  let known = 0, count = 0;
   engine.new_note = function (...parsed) {
+    // Rests and grace notes are among them.
+    if (++count > 2 * MOST_NOTES) throw new TooMany(`This is more than ${MOST_NOTES.toLocaleString("en")} notes, which is as much as can be read.`);
     for (const voices = this.get_voice_tb(); known < voices.length; known++) {
-      if (known >= MOST_VOICES) throw TOO_MANY;
+      if (known >= MOST_VOICES) throw new TooMany(`This is more than ${MOST_VOICES} voices, which is as much as can be read.`);
       if (voices[known]!.second) voices[known]!.acc_tie = null;
     }
-    const parse = this.get_parse(), { line } = parse;
-    // The engine halves a length until it is odd. One of many figures comes to nothing on the way, and is never odd.
-    if (line.buffer !== seen) seen = line.buffer = line.buffer.replace(/(?<=[A-Ga-gxz\]/^_][,']*)\d{8,}/g, (long: string) => "9999999".padStart(long.length, "0"));
+    const parse = this.get_parse();
     if (parse.pq !== told) parse.pq = Object.assign(told, parse.pq);
     const symbol = read.apply(this, parsed);
     // A line is drawn for every step beside the staff, and paper is as wide as somebody asks for.
@@ -490,6 +497,12 @@ export function runEngine(written: string, listener: Listener): void {
     get: (marks, mark) => (String(mark).startsWith("Q") && by.get(mark) === engine.get_curvoice() ? undefined : Reflect.get(marks, mark)),
   });
 
+  // It writes a comma or an apostrophe for each.
+  const words = engine.set_vp;
+  engine.set_vp = function (said) {
+    words.call(this, said.map((word, i) => (said[i - 1] === "octave=" && Math.abs(Number(word)) > 9 ? "0" : word)));
+  };
+
   const adjust = engine.voice_adj;
   engine.voice_adj = function (staffChange) {
     adjust.call(this, staffChange);
@@ -505,7 +518,7 @@ export function runEngine(written: string, listener: Listener): void {
     engine.tosvg("score", source);
   } catch (error) {
     if (error === UNWANTED) return;
-    if (error === TOO_MANY) return listener.onProblem(TOO_MANY.message, true);
+    if (error instanceof TooMany) return listener.onProblem(error.message, true);
     // The engine has bugs of its own. If it fails in layout, what was read before then stands.
     listener.onProblem(parsed ? `${UNFINISHED_PAGE}: something in the notation trips the engraver.` : "The notation could not be read: something in it trips the parser.", !parsed);
     console.debug("abc2svg:", error);

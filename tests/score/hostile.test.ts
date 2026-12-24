@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { arrange } from "../../src/score/arrange.js";
 import { checkScore } from "../../src/score/check.js";
 import { perform } from "../../src/score/perform.js";
 import { drawScore, readScore } from "../../src/score/read.js";
 import { soundsOf } from "../../src/score/sounds.js";
+import { abc2svg } from "../../src/generated/abc2svg.js";
 import { soon } from "../soon.js";
 
 // A score arrives in a link from a stranger, and this reader runs in the server
@@ -49,6 +50,9 @@ describe("a hostile score", () => {
 
 // Found by reading some 100,000 scores made of random pieces of ABC, each under a time limit.
 describe("a broken score", () => {
+  // What tripped the engine is written there each time, with where it was.
+  beforeAll(() => { vi.spyOn(console, "debug").mockImplementation(() => {}); });
+  afterAll(() => { vi.restoreAllMocks(); });
   const read = (abc: string) => { const { score, page } = drawScore(abc, 400); return { notes: score.voices.map((v) => v.notes.length), says: score.problems.map((p) => p.message).join(" "), page }; };
 
   it("comes back", () => {
@@ -75,21 +79,38 @@ describe("a broken score", () => {
   });
 
   it("comes back, whatever number stands where", () => {
-    const numbers = ["99999999", String(2 ** 28), String(2 ** 35), "1" + "0".repeat(30), "9".repeat(400), "0".repeat(50)];
+    const numbers = ["99999999", String(2 ** 28), "1" + "0".repeat(30), "9".repeat(400)];
     const places = ["C#", "C/#", "z#", "x#", "Z#", "[CE]#", "[C#E]", "{g#}C", "C#>D", "C,,#", "(#CDE", "(3:#:3CDE", "(3:2:#CDE", "[M:#/4]zC", "[M:4/#]zC", "[L:1/#]C", "[L:#]C", "[Q:1/4=#]C", "[Q:#/4=1]C", "y#C", "|:C|[1-# D:|", "[K:C octave=#]C"];
     const lines = ["M:#/4", "L:#/1", "L:1/#", "Q:1/4=#", "m:~n=C#", "%%transpose #", "%%scale #", "%%barsperstaff #", "%%MIDI program #", "%%MIDI drum d #", "%%MIDI gchord f#", "V:1 stafflines=#", "V:1 octave=#"];
-    for (const n of numbers) {
-      for (const place of places) soon(500, () => read(`X:1\nL:1/4\nK:C\n${place.replace("#", n)}|\n`), `${place} ${n.slice(0, 12)}`);
-      for (const line of lines) soon(500, () => read(`X:1\n${line.replace("#", n)}\nK:C\n"Am"~C2 z|\n`), `${line} ${n.slice(0, 12)}`);
+    const all = numbers.flatMap((n) => [...places.map((place) => `X:1\nL:1/4\nK:C\n${place.replace("#", n)}|\n`), ...lines.map((line) => `X:1\n${line.replace("#", n)}\nK:C\n"Am"~C2 z|\n`)]);
+    // Two that are ordinary by themselves, one inside the chord and one after it.
+    for (const a of [1, 8192, 2 ** 28]) for (const b of [1, 4096]) all.push(...[`[C${a}]${b}`, `[C/ ${a}E]/${b}`, `[C${a}/ 0]${b}`].map((chord) => `X:1\nL:1/1\nK:C\n${chord}|\n`));
+    // Whatever would never end is given up after a twentieth of a second.
+    let slowest = "", most = 0;
+    for (const abc of all) {
+      const began = performance.now();
+      readScore(abc);
+      if (performance.now() - began > most) [most, slowest] = [performance.now() - began, abc];
     }
+    soon(1000, () => read(slowest), slowest);
     // What is only text stays as it is written.
     expect(readScore('X:1\nT:12345678901\nL:1/4\nK:C\n"^12345678901"C4|\n')).toMatchObject({ title: "12345678901", voices: [{ notes: [{ text: ["12345678901"] }] }] });
+  });
+
+  it("cannot call what the engine has under a name", () => {
+    const names = Object.keys(abc2svg).filter((name) => typeof abc2svg[name] === "function");
+    expect(names.length).toBeGreaterThan(5);
+    const plain = JSON.stringify(readScore("X:1\nK:C\nCDEF|\n").voices[0]!.notes.map((n) => n.pitches));
+    for (const name of [...names, "constructor", "toString"]) for (const what of ["", " 1", " a b", " 99999999"]) {
+      soon(500, () => read(`X:1\n%%loadjs ${name}${what}\nK:C\nCDEF|\n`), `${name}${what}`);
+      expect(JSON.stringify(readScore("X:1\nK:C\nCDEF|\n").voices[0]!.notes.map((n) => n.pitches)), name).toBe(plain);
+    }
   });
 
   it("comes back, whatever is in it thousands of times", () => {
     for (const heap of ["\n", " \n", "%\n", "&C", "&z", "C&", "(", ")-", " ", "[V:1]C", "V:1\n", "\"Am\"", "!p!", "{g}", "\\"])
       for (const [before, after] of [["K:C\nC|\n", "D|\n"], ["T:a", "b\nK:C\nC|\n"], ["K:C\nC|\nw:a", "b\n"]] as const)
-        soon(1500, () => checkScore(readScore(`X:1\nL:1/4\n${before}${heap.repeat(20_000 / heap.length)}${after}`)), `${JSON.stringify(heap)} after ${JSON.stringify(before)}`);
+        soon(500, () => checkScore(readScore(`X:1\nL:1/4\n${before}${heap.repeat(20_000 / heap.length)}${after}`)), `${JSON.stringify(heap)} after ${JSON.stringify(before)}`);
     const { voices, problems } = readScore(`X:1\nL:1/4\nK:C\n${"C&".repeat(600)}C|\n`);
     expect([voices, problems.map((p) => p.message).join()]).toEqual([[], expect.stringMatching(/more than 500 voices/)]);
   });

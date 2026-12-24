@@ -5,6 +5,7 @@
  * edit with a place in the author's text, so every position the engine reports can
  * be turned back into a position the author would recognise.
  */
+import { countWhile } from "./search.js";
 import { signIn } from "./unroll.js";
 
 export interface Edit {
@@ -42,7 +43,7 @@ export function applyEdits(author: string, edits: readonly Edit[]): Source {
   return {
     text,
     origin(offset) {
-      const step = steps.findLast((s) => s.start <= offset);
+      const step = steps[countWhile(steps, (s) => s.start <= offset) - 1];
       return !step ? offset : Number.isNaN(step.shift) ? step.at : offset - step.shift;
     },
   };
@@ -61,9 +62,9 @@ export const KEY_ENDS = "key-ends";
  */
 const LOOSE = new RegExp([
   /(?<said>"[^"]*")|![^!\n]*!/, // left alone
-  /(?<chord>\[(?=[^\]]* )\s*[-=_^A-Ga-g][-=_^A-Ga-gxz,'\d/ ]*\])/, // [D3 A3]
-  /(?<=[A-Ga-g][,'\d/]*|\]\d*) +(?=-)/, // A2 -|
-  /(?<slur>\)+)-/, // (cB)-B
+  /(?<chord>\[(?=[^[\]]* )\s*[-=_^A-Ga-g][-=_^A-Ga-gxz,'\d/ ]*\])/, // [D3 A3]
+  /(?<! ) +(?=-)(?<=(?:[A-Ga-g][,'\d/]*|\]\d*) +)/, // A2 -|
+  /(?<!\))(?<slur>\)+)-/, // (cB)-B
   /(?<key>\[K:)/,
   /\[Q:(?<pace>[^\]]*)\]/,
 ].map((r) => r.source).join("|"), "g");
@@ -96,8 +97,8 @@ function frame(abc: string): Edit[] {
   const edits: Edit[] = [];
   const first = abc.search(/\S/);
   if (first < 0) return edits;
-  if (!/^\s*X:/m.test(abc)) edits.push({ at: abc.lastIndexOf("\n", first) + 1, remove: 0, insert: "X:1\n" });
-  if (!/^\s*K:/m.test(abc)) {
+  if (!/^[ \t]*X:/m.test(abc)) edits.push({ at: abc.lastIndexOf("\n", first) + 1, remove: 0, insert: "X:1\n" });
+  if (!/^[ \t]*K:/m.test(abc)) {
     let at = 0;
     for (const line of abc.split("\n")) {
       if (line.trim() && !FIELD.test(line)) return [...edits, { at, remove: 0, insert: "K:C\n" }];
@@ -108,13 +109,10 @@ function frame(abc: string): Edit[] {
 }
 
 /**
- * Directives that pick tunes or voices by a pattern, which the engine hands to `RegExp`.
- * A pattern with repeats in it can be made to run for hours, and ABC arrives in links;
- * one that merely names something is left alone.
+ * Directives that pick tunes or voices by a pattern. One with repeats in it can be made to run for hours, and
+ * finds nothing here (scripts/build-engine.mjs), so it is left out; one that merely names something is left alone.
  */
-const PICKS_BY_PATTERN = /^\s*(?:%%|I:)\s*(?:select|tune|voice)\b.*[(*+?{\\[]/s;
-/** Another sign than `%%` for the lines after it: nobody needs one, and the line above would not know them. */
-const OTHER_SIGN = /^\s*(?:%%|I:)\s*(?:ss-pref|abcm2ps)\b/;
+const PICKS_BY_PATTERN = /^\s*(?:%%|I:)\s*(?:select|tune|voice)\b.*[(*+?{\\[]/;
 
 export function tidy(author: string): Edit[] {
   const abc = plain(author);
@@ -128,7 +126,7 @@ export function tidy(author: string): Edit[] {
     if (!line.trim() && at > starts && at < ends) edits.push({ at, remove: 0, insert: "%" });
     const indent = /^\s+(?=%%|[A-Za-z]:)/.exec(line);
     if (/^\s*K:/.test(line) && keyed++) edits.push({ at, remove: 0, insert: `I:${KEY_ENDS}\n` });
-    if (PICKS_BY_PATTERN.test(line) || OTHER_SIGN.test(line)) edits.push({ at, remove: 0, insert: "% " });
+    if (PICKS_BY_PATTERN.test(line)) edits.push({ at, remove: 0, insert: "% " });
     else if (indent) edits.push({ at, remove: indent[0].length, insert: "" });
     const [tempo, lead, said] = /^(\s*Q:)(.*)$/.exec(line) ?? [];
     const pace = tempo && mendedTempo(said!, unit);
@@ -213,7 +211,7 @@ function body(abc: string): { from: number; to: number } {
 /** The stretches of the tune body that each `V:` label opens. */
 function parts(abc: string): Part[] {
   const { from, to } = body(abc);
-  const labels = [...abc.matchAll(/^V:[ \t]*([^\s%]+).*$|\[V:[ \t]*([^\s\]]+)[^\]\n]*\]/gm)].filter((m) => m.index >= from && m.index < to);
+  const labels = [...abc.matchAll(/^V:[ \t]*([^\s%]+).*$|\[V:[ \t]*([^\s\]]+)[^[\]\n]*\]/gm)].filter((m) => m.index >= from && m.index < to);
   return labels.map((m, i) => ({ voice: m[1] ?? m[2]!, from: m.index + m[0].length, to: labels[i + 1]?.index ?? to }));
 }
 

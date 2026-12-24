@@ -123,7 +123,7 @@ function checkLyrics(score: Score, voice: ScoreVoice, v: number, out: Finding[])
 
 /** Words that somebody sent instead of a tune, and what gives them away: no line of a header, and more signs that mean nothing than notes. */
 export function notATune(score: Score): string | null {
-  if (/^\s*(?:[A-Z]:|%%)/m.test(score.abc)) return null;
+  if (/^[ \t]*(?:[A-Z]:|%%)/m.test(score.abc)) return null;
   const strange = score.problems.filter((p) => p.offset !== undefined), notes = score.voices.reduce((sum, voice) => sum + voice.notes.length, 0);
   if (!strange.length || strange.length < notes) return null;
   const signs = [...new Set(strange.map((p) => score.abc.charAt(p.offset!)))].slice(0, 4).map((sign) => quoted(sign, 4));

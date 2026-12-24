@@ -80,7 +80,7 @@ export function playSheetMusicResult(args: { abcNotation: string; instrument?: s
     ...checkScore(score).map((f) => oneLine(f.message, 300)), ...score.problems.filter((p) => !p.severe).map(line),
     ...(silent.length ? [`printed but not played: ${oneLine(silent.join(" "), 300)}`] : []), ...(strays.length ? [`written where a chord goes, but not chords: ${oneLine(strays.join(" "), 300)}`] : []), ...(lost.length ? [`cannot be followed: ${oneLine(lost.join("; "), 300)}`] : []),
   ];
-  const tunes = args.abcNotation.match(/^\s*X:/gm)?.length ?? 1;
+  const tunes = args.abcNotation.match(/^[ \t]*X:/gm)?.length ?? 1;
   return { content: [{ type: "text", text: [
     `${PLAY_SHEET_NEUTRAL_TEXT}\n\nRead as ${size}, played by ${players(score, { instrument: INSTRUMENTS[settings.instrument] })}.${band(score, args.style)}${words(score)}${pace(score)}`,
     findings.length ? `\n\nCheck these, which you cannot hear but a listener will:\n${findings.slice(0, MOST_FINDINGS).map((f) => `- ${f}`).join("\n")}${findings.length > MOST_FINDINGS ? `\n- and ${findings.length - MOST_FINDINGS} more` : ""}` : "",

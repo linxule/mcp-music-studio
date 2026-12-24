@@ -104,6 +104,8 @@ export class Abc {
   do_pscom(text: string): void;
   /** Runs once the voices are read, before they are sorted into one time order. */
   new_note(...parsed: unknown[]): AbcSymbol | null | undefined;
+  /** What stands after `V:1` or `K:C`, word by word, and `octave=` is one of them. */
+  set_vp(words: string[]): void;
   voice_adj(staffChange?: boolean): void;
   get_voice_tb(): AbcVoice[];
   get_curvoice(): AbcVoice | undefined;
@@ -112,7 +114,7 @@ export class Abc {
   /** Width and height of words in the font that is set. */
   strwh(text: string): [number, number];
   /** `pq`: when each tempo was that is on the page already, by its mark. */
-  get_parse(): { istart: number; line: { buffer: string }; pq?: Record<string, number> };
+  get_parse(): { istart: number; pq?: Record<string, number> };
   get_tsfirst(): AbcSymbol | undefined;
   /** The width between the margins. */
   get_lwidth(): number;
@@ -124,4 +126,7 @@ export class Abc {
   out_sxsy(x: number, between: string, y: number): void;
   ah(height: number): number;
 }
-export const abc2svg: { version: string };
+export const abc2svg: { version: string; [name: string]: unknown };
+
+/** From here on every loop of the engine together may take so many turns; then it throws. */
+export function allow(turns: number): void;

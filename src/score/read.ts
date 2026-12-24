@@ -6,7 +6,7 @@
  * here; nothing else interprets ABC.
  */
 import type { AbcSymbol } from "../generated/abc2svg.js";
-import { NARROW, TYPE, UNFINISHED_PAGE, runEngine, units, type Parsed } from "./engine.js";
+import { MOST_NOTES, NARROW, TYPE, UNFINISHED_PAGE, runEngine, units, type Parsed } from "./engine.js";
 import { paceIn } from "./metre.js";
 import { programNamed } from "./named.js";
 import { ZERO, add, compare, equal, format, ratio, toNumber, type Ratio } from "./ratio.js";
@@ -134,7 +134,6 @@ const metreOf = (written: { top: string; bot?: string }[] | undefined) =>
 
 /** More than anybody writes, repeats and all. `Z99999999` is nine characters, and `|1-99` can stand after a page of notes. */
 const MOST_BARS = 5_000;
-const MOST_NOTES = 50_000;
 /** Nobody reads more than this about one score. */
 const MOST_PROBLEMS = 100;
 
@@ -304,8 +303,9 @@ function parse(abc: string, edits: Edit[], format = "", page?: string[], drawn?:
   };
   runEngine(source.text, {
     onProblem(message, severe, at) {
+      if (score.problems.length >= MOST_PROBLEMS) return;
       const offset = at === undefined ? undefined : source.origin(at);
-      if (score.problems.length < MOST_PROBLEMS) score.problems.push({ message, severe, ...(offset === undefined ? {} : { offset, line: lineOf(abc, offset) }) });
+      score.problems.push({ message, severe, ...(offset === undefined ? {} : { offset, line: lineOf(abc, offset) }) });
     },
     onParsed(parsed) {
       let within = true;
@@ -351,7 +351,7 @@ function parse(abc: string, edits: Edit[], format = "", page?: string[], drawn?:
           note.bar = bar;
         }
       });
-      if (!/^\s*M:|\[M:/m.test(abc)) countBars(score.voices);
+      if (!/^[ \t]*M:|\[M:/m.test(abc)) countBars(score.voices);
       score.tempo = tempo[0]?.at.n === 0n ? tempo : [...score.tempo, ...tempo];
       score.directives = parsed.directives.map((d) => ({ ...d, offset: source.origin(d.offset) }));
       const { bars, notes } = howMuch(score);
