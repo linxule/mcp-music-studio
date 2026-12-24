@@ -15,6 +15,8 @@ export default defineConfig(({ mode }) => {
       workersDev: true,
       domains: lab ? [] : ["music-studio.linxule.com"],
       observability: { enabled: true },
+      // A third of the usual. Everything here answers in a moment, and whatever does not keeps others waiting in the same process.
+      limits: { cpuMs: 10_000 },
       env: {
         // Monthly ceiling on new voice synthesis; lab has its own budget object.
         VOICE_BUDGET_USD_PER_MONTH: bindings.text(lab ? "2" : "10"),
