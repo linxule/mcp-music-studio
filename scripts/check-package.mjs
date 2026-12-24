@@ -1,19 +1,47 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 
-const [pack] = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--ignore-scripts", "--json"], { encoding: "utf8" }));
+const away = mkdtempSync(join(tmpdir(), "package-"));
+process.on("exit", () => rmSync(away, { recursive: true, force: true }));
+const [pack] = JSON.parse(execFileSync("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", away], { encoding: "utf8" }));
 const files = new Set(pack.files.map(({ path }) => path));
 for (const path of ["LICENSE", "LICENSES/MIT.txt", "SOURCE.md", "THIRD_PARTY_NOTICES.md",
   "dist/THIRD_PARTY_LICENSES.txt", "src/mcp-app.ts", "src/strudel-app.ts", "src/source-info.ts",
-  "src/shared/strudel-validate-child.ts", "vendor/abc2svg/COPYING.LESSER", "vendor/abc2svg/OFL.txt", "vendor/abc2svg/core/parse.js", "scripts/build-engine.mjs", "scripts/build-home.ts", "home.html", "server.ts", "main.ts", "mcp-app.html", "strudel-app.html",
-  "privacy.html", "scripts/sync-version.mjs", "scripts/build.mjs", "scripts/build-stage-runtime.mjs", "scripts/collect-licenses.mjs", "tsconfig.json",
+  "src/shared/strudel-validate-child.ts", "vendor/abc2svg/COPYING.LESSER", "vendor/abc2svg/OFL.txt", "vendor/abc2svg/core/parse.js", "scripts/build-engine.mjs", "scripts/build-sealed.mjs", "dist/strudel-validate-child.js", "dist/sealed.txt", "dist/quickjs.wasm", "scripts/build-home.ts", "home.html", "listen.html", "server.ts", "main.ts", "mcp-app.html", "strudel-app.html",
+  "privacy.html", "scripts/sync-version.mjs", "scripts/build.mjs", "scripts/build-reader.mjs", "scripts/build-hearing.mjs", "scripts/build-strudel.mjs", "scripts/lib/strudel.mjs", "scripts/collect-licenses.mjs", "tsconfig.json",
   "tsconfig.server.json", "vite.config.ts", "bun.lock", "worker/src/index.ts",
   "worker/bun.lock", "worker/cloudflare.config.ts", "worker/wrangler.config.ts", "server.json", "kimi.plugin.json"])
   assert(files.has(path), `Published package is missing ${path}`);
+// The live player asks for this file by its name and its hash, here when our Worker does not answer.
+const [, strudel] = /[`"'/](strudel-[\d.]+-[0-9a-f]{12}\.js)/.exec(readFileSync("dist/strudel-app.html", "utf8")), [integrity] = /sha384-[\w+/=]{64}/.exec(readFileSync("dist/strudel-app.html", "utf8"));
+assert(files.has(`dist/engine/${strudel}`), `Published package is missing dist/engine/${strudel}`);
+for (const folder of ["dist", "worker/static"]) assert.equal(`sha384-${createHash("sha384").update(readFileSync(`${folder}/engine/${strudel}`)).digest("base64")}`, integrity, `${folder}/engine/${strudel} is not the file that the player will accept`);
 assert.equal(JSON.parse(readFileSync("package.json", "utf8")).license, "AGPL-3.0-or-later");
 assert.equal(JSON.parse(readFileSync("kimi.plugin.json", "utf8")).license, "AGPL-3.0-or-later");
 assert.match(readFileSync("LICENSE", "utf8"), /GNU AFFERO GENERAL PUBLIC LICENSE/);
 assert.match(readFileSync("LICENSES/MIT.txt", "utf8"), /Copyright \(c\) 2025 Anthropic, PBC/);
 for (const path of files) assert(!/(^|\/)(\.env(?:\.|$)|\.dev\.vars|node_modules\/|CLAUDE\.md)/.test(path), `Unexpected private input: ${path}`);
+
+// Whoever imports it in TypeScript has no errors from us: alone in an empty project, and beside the SDK, whose types it then has.
+const ours = join(away, "node_modules/mcp-music-studio");
+mkdirSync(ours, { recursive: true });
+execFileSync("tar", ["-xzf", join(away, pack.filename), "-C", ours, "--strip-components", "1"]);
+const imports = 'import { createServer, type ServerOptions } from "mcp-music-studio";\nconst options: ServerOptions = { defaultRenderMode: "html" };\nexport const server = createServer(options);\n';
+const compiles = (code, what, ...more) => {
+  writeFileSync(join(away, "index.ts"), code);
+  for (const [module, resolution] of [["nodenext", "nodenext"], ["esnext", "bundler"]]) try {
+    execFileSync(resolve("node_modules/.bin/tsc"), ["--noEmit", "--strict", "--skipLibCheck", "false", "--target", "es2022", "--module", module, "--moduleResolution", resolution, ...more, "index.ts"], { cwd: away, encoding: "utf8" });
+  } catch (error) { assert.fail(`An import of the package does not compile ${what} (${resolution}):\n${error.stdout || error}`); }
+};
+compiles(imports, "in an empty project");
+// The SDK itself asks for the types of Node.
+for (const peer of [...Object.keys(JSON.parse(readFileSync("package.json", "utf8")).peerDependencies), "@types/node"]) {
+  mkdirSync(join(away, "node_modules", peer, ".."), { recursive: true });
+  symlinkSync(resolve("node_modules", peer), join(away, "node_modules", peer));
+}
+compiles(`${imports}// @ts-expect-error: a server, and not anything\nexport const wrong: number = server;\n`, "beside the SDK", "--types", "node");
 console.log(`Package source and license gate passed (${files.size} files, ${pack.size} packed bytes)`);

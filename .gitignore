@@ -6,6 +6,9 @@ dist/
 # joined from vendor/abc2svg by scripts/build-engine.mjs
 src/generated/abc2svg.js
 src/generated/reader-js.ts
+src/generated/hearing-js.ts
+src/generated/score-js.ts
+src/generated/strudel-file.ts
 .mcpregistry_*
 
 # Claude Code project config
@@ -30,3 +33,11 @@ docs/internal/
 test-results/
 playwright-report/
 .cloudflare/
+
+# Recorded instruments and the sounds of the shelf (scripts/recordings/files.mjs puts them here)
+worker/static/recordings/
+worker/static/sounds/*/*/
+# Built by scripts/build-strudel.mjs
+worker/static/engine/
+# Built from src/strudel/elsewhere.ts
+worker/static/strudel.js

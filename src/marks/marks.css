@@ -1,0 +1,191 @@
+/* Marks: the look of every page of the studio. A sign with a verb does something, a speaker
+   beside a name says that it is heard, an arrow opens a menu, and in a line of text what is
+   underlined can be pressed. Vermilion is what sounds. Violet is what a hand did.
+   There is no other colour and no box. */
+
+:root { color-scheme: light dark; }
+/* A part of the page with the other light has the class `inks` and a `color-scheme` of its own. */
+:root, .inks {
+  /* The page we are printed on: the host's, when it says which. Solids that must hide what is behind them are filled with it. */
+  --ground: var(--color-background-primary, light-dark(#ffffff, #262624));
+  /* In the dark the paper's colour becomes the ink. */
+  --ink: light-dark(#1a1a1a, #e8e4dc);
+  --quiet: light-dark(#555555, #b9b4a9);
+  /* A line that only divides may be faint. One that says "press me" may not: 3:1 on every ground we stand on. */
+  --rule: light-dark(#c8c8c8, #5a5751);
+  --under: light-dark(#8c8a86, #8a867d);
+  --bloom: light-dark(#8b7089, #c9a8c6);
+  --bloom-word: light-dark(#755873, #d3b6d0);
+  --glow: light-dark(rgba(139, 112, 137, 0.3), rgba(201, 168, 198, 0.34));
+  --sound: light-dark(#d5401b, #ff8a60);
+  --sound-word: light-dark(#b23512, #ff9d78);
+  --sound-glow: light-dark(rgba(213, 64, 27, 0.2), rgba(255, 138, 96, 0.26));
+}
+:root {
+  /* Studio Text has no Chinese, Japanese or Korean, and a browser left to itself takes a sans for them. */
+  --east: "Songti SC", "Noto Serif CJK SC", "Noto Serif SC", SimSun;
+  --text: "Studio Text", "Iowan Old Style", Georgia, var(--east), serif;
+  --title: "Studio Title", "Studio Text", "Iowan Old Style", Georgia, var(--east), serif;
+  --mono: "Studio Mono", ui-monospace, Menlo, monospace;
+  /* Everything hangs from one edge; the marks and the names stand in the margin before it. */
+  --margin: 78px;
+}
+/* The same letters are drawn differently in Japan and in Korea. */
+:root[data-script="ja"] { --east: "Hiragino Mincho ProN", "Noto Serif CJK JP", "Yu Mincho"; }
+:root[data-script="ko"] { --east: AppleMyungjo, "Noto Serif CJK KR", Batang; }
+/* A page of our own, with no host around it, is paper. */
+:root[data-paper] { --ground: light-dark(#f4f1eb, #1c1a18); background: var(--ground); }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+@media (max-width: 600px) { :root { --margin: 46px; } }
+
+*, ::before, ::after { box-sizing: border-box; }
+html { font-synthesis: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; background: none; color: var(--ink); font: 400 17px/1.5 var(--text); }
+:is(h1, h2, p, ol, ul, figure, figcaption) { margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 1px solid var(--bloom); outline-offset: 4px; border-radius: 2px; }
+
+h1 { margin-left: var(--margin); font: 300 42px/1.08 var(--title); letter-spacing: -0.005em; text-wrap: balance; overflow-wrap: anywhere; }
+h1 small { display: block; margin-top: 6px; font: italic 400 19px/1.3 var(--text); letter-spacing: 0; }
+@media (max-width: 600px) { h1 { font-size: 31px; } h1 small { font-size: 17px; } }
+.lean { font-style: italic; }
+
+/* ---- What can be pressed ---- */
+
+:is(.verb, .heard, .choice, .press, .play, .end) { position: relative; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: inherit; cursor: pointer; }
+/* A finger needs more than the word. */
+:is(.verb, .heard, .press)::before { content: ""; position: absolute; inset: 50% -4px auto; height: 38px; transform: translateY(-50%); }
+.sign { flex: none; width: 1.1em; height: 1.1em; fill: currentColor; }
+.sign .line { fill: none; stroke: currentColor; stroke-width: 1.8; }
+
+/* A sign that everybody knows, and a word that says what it does. */
+.verb { display: inline-flex; align-items: center; gap: 0.4em; min-height: 38px; line-height: 1; white-space: nowrap; transition: color 0.2s ease; }
+.verb:hover, .heard:hover, .choice:is(:hover, :focus-within), .press:is(:hover, :focus-visible) { color: var(--bloom-word); }
+.verb:disabled { opacity: 0.45; cursor: default; }
+/* It is doing it now. */
+.verb[aria-pressed="true"] { color: var(--bloom-word); }
+.verb[aria-pressed="true"]::after { content: ""; position: absolute; inset: auto 0 4px; height: 2px; background: var(--bloom); }
+
+/* Somebody who is heard. */
+.heard { display: inline-flex; align-items: center; gap: 0.35em; }
+.heard .sign { width: 16px; height: 16px; }
+.heard[data-state="silent"] { color: var(--quiet); }
+.heard[data-state="silent"] > span { text-decoration: line-through; text-decoration-thickness: 1px; }
+.heard[data-state="yours"] { color: var(--bloom-word); }
+
+/* What is chosen, and the arrow of a menu. The real one lies over it, for a finger, a keyboard and the phone's own list. */
+.choice { display: inline-flex; align-items: center; white-space: nowrap; transition: color 0.2s ease; }
+.choice > .sign { width: 0.85em; height: 0.85em; margin-left: 0.15em; }
+.choice select { position: absolute; inset: 50% -4px auto; width: calc(100% + 8px); height: 38px; margin: 0; transform: translateY(-50%); opacity: 0; font-size: 16px; cursor: pointer; }
+.choice:has(select:focus-visible) { outline: 1px solid var(--bloom); outline-offset: 4px; border-radius: 2px; }
+.choice option { color: CanvasText; background: Canvas; }
+
+/* Words that do something, in a line of text. */
+.press { text-decoration: underline; text-decoration-color: var(--under); text-decoration-thickness: 1px; text-underline-offset: 0.22em; transition: color 0.2s ease, text-decoration-color 0.2s ease; }
+.press:is(:hover, :focus-visible) { text-decoration-color: currentColor; }
+/* Nothing underlined is dead. */
+.press:disabled { text-decoration-color: transparent; cursor: default; color: inherit; }
+.mono { font: 400 11.2px/1.6 var(--mono); letter-spacing: 0.05em; color: var(--quiet); }
+.kept { white-space: nowrap; }
+
+/* slower ♩ = 66 faster */
+.dial { display: inline-flex; align-items: center; column-gap: 0.65em; white-space: nowrap; }
+.reads { position: relative; }
+/* 98 takes the room of 102. */
+.reads b { display: inline-block; min-width: 3ch; font-weight: inherit; font-variant-numeric: tabular-nums; }
+/* Changed, the number is what one presses to have it back. */
+.dial.changed output { color: var(--bloom-word); }
+.dial.changed b { text-decoration: underline; text-decoration-color: var(--under); text-decoration-thickness: 1px; text-underline-offset: 0.22em; }
+.reads:hover b { text-decoration-color: currentColor; }
+.reads .press { position: absolute; inset: 50% -4px auto; width: calc(100% + 8px); height: 38px; transform: translateY(-50%); overflow: hidden; opacity: 0; }
+.reads:has(:focus-visible) { outline: 1px solid var(--bloom); outline-offset: 4px; border-radius: 2px; }
+
+/* ---- Play, and the place in the music ---- */
+
+.play { display: grid; place-items: center; width: 44px; height: 44px; color: var(--ink); transition: color 0.2s ease; }
+.play:hover { color: var(--bloom); }
+.play .sign { width: 32px; height: 32px; }
+/* The first sounds are on their way; a wait nobody would notice is not shown. */
+.play[data-loading] .sign, .verb[aria-busy] .sign { animation: breathe 1.5s ease-in-out 0.25s infinite alternate; }
+@keyframes breathe { to { opacity: 0.25; } }
+
+/* A ruler with a stroke for each bar, which fills with ink as the music goes. */
+.ruler { position: relative; height: 44px; --line: 29px; }
+.ruler input { position: absolute; inset: calc(var(--line) - 19px) 0 auto; width: 100%; height: 38px; margin: 0; appearance: none; background: none; cursor: pointer; }
+.ruler input::-webkit-slider-runnable-track { height: 1px; background: linear-gradient(to right, var(--ink) var(--done, 0%), var(--under) 0); }
+.ruler input::-moz-range-track { height: 1px; background: linear-gradient(to right, var(--ink) var(--done, 0%), var(--under) 0); }
+.ruler input::-webkit-slider-thumb { appearance: none; width: 3px; height: 21px; margin-top: -17px; border: 0; border-radius: 0; background: var(--ink); }
+.ruler input::-moz-range-thumb { width: 3px; height: 21px; transform: translateY(-7px); border: 0; border-radius: 0; background: var(--ink); }
+.ruler input:is(:hover, :focus-visible)::-webkit-slider-thumb { background: var(--bloom); }
+.ruler input:is(:hover, :focus-visible)::-moz-range-thumb { background: var(--bloom); }
+.strokes { position: absolute; inset: 0 0 auto; height: var(--line); }
+.strokes i { position: absolute; bottom: 0; height: 5px; border-left: 1px solid var(--under); font-style: normal; line-height: 14px; }
+.strokes .numbered { height: var(--line); padding-left: 4px; border-image: linear-gradient(transparent 55%, var(--under) 0) 1; }
+.clock { font-variant-numeric: tabular-nums; }
+.ruler .voice { position: absolute; top: 0; right: 0; min-height: 0; line-height: 14px; pointer-events: none; }
+.ruler .said { top: auto; bottom: 0; max-width: 100cqw; padding-left: 8px; background: var(--ground); }
+.ruler { container-type: inline-size; }
+
+/* What goes round is marked as with a highlighter, between two ends to take hold of. */
+.stretch { position: absolute; top: 15px; height: calc(var(--line) - 15px); background: var(--glow); pointer-events: none; }
+.end { position: absolute; z-index: 1; width: 30px; height: 38px; cursor: ew-resize; touch-action: none; }
+.end:is([data-side="to"]:not(.outside), [data-side="from"].outside) { transform: translateX(-100%); --line-at: 0 0 0 auto; --word-at: 0 0 auto auto; }
+.end::after { content: ""; position: absolute; inset: var(--line-at, 0 auto 0 0); border-left: 2px solid var(--bloom); }
+.end > .mono { position: absolute; inset: var(--word-at, 0 auto auto 0); min-width: 18px; padding: 0 4px; background: var(--bloom-word); color: light-dark(#fff, #1a1a1a); line-height: 15px; text-align: center; }
+.crowded .clock { visibility: hidden; }
+.ruler > .end { top: 0; height: 40px; }
+.ruler > .end::after { bottom: calc(40px - var(--line) - 5px); }
+
+/* ---- The foot: Play in the margin, the ruler, and what one can do ---- */
+
+.foot.empty > :is(.play, .verbs), .foot.empty :is(.strokes, .clock, input) { visibility: hidden; }
+.foot { position: relative; display: grid; grid-template-columns: var(--margin) minmax(0, 1fr); padding: 6px 0 4px; border-top: 1px solid var(--rule); }
+.foot > .play { grid-row: 1 / 3; align-self: center; justify-self: end; margin-right: 12px; }
+.foot > .verbs { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; column-gap: 30px; }
+.foot .answer { display: flex; flex-wrap: wrap; column-gap: 1.4em; margin-left: auto; line-height: 38px; }
+/* Without room at the end of the row, what is open stands over the strip. */
+@media (max-width: 960px) { .foot .answer { position: absolute; z-index: 1; bottom: 100%; left: 0; right: 0; margin: 0; padding-left: var(--margin); background: var(--ground); } }
+@media (max-width: 600px) {
+  .foot > .play { grid-row: 1; margin-right: 1px; }
+  .foot > .verbs { grid-column: 1 / -1; justify-content: space-between; column-gap: 8px; padding: 0 2px 0 6px; font-size: 15.5px; }
+  .dial { column-gap: 0.5em; }
+}
+/* On the smallest phones the words are enough. */
+@media (max-width: 365px) { .foot .verb > .sign { display: none; } }
+
+/* ---- A place on the page that says something, and now and then what the player has to say ---- */
+
+.voice { position: relative; min-height: 1.6em; text-align: right; }
+.voice > * { transition: opacity 0.3s ease; }
+/* Nothing on the page moves when it speaks. Unseen, it is still read out. */
+.said { position: absolute; right: 0; top: 0; width: max-content; max-width: min(340px, 80vw); overflow-wrap: anywhere; opacity: 0; pointer-events: none; }
+.speaking .said { opacity: 1; }
+.speaking .who { opacity: 0; }
+
+/* ---- The page: a heading over the music, names in the margin, and the last lines ---- */
+
+/* A line of text, and the composer's place at the end of it, or over it if they do not both fit. */
+.heading { position: relative; display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; align-items: baseline; column-gap: 24px; margin: 24px 0 2px var(--margin); }
+.heading .sentence { flex: 1 1 0; min-width: min(100%, 240px); line-height: 38px; }
+.heading .sentence { display: flex; flex-wrap: wrap; column-gap: 1.6em; }
+.heading > .mono { flex: none; max-width: 100%; }
+/* Who plays a line. A silent part stays on the page, as a silent player stays in the room. */
+.name { position: absolute; right: calc(100% + 9px); width: max-content; max-width: calc(var(--margin) - 6px); transform: translateY(-50%); font: italic 16px/1.1 var(--text); text-align: right; }
+.name::before { left: -12px; }
+.figure { margin: 10px 0 0; }
+.figure figcaption { display: flex; flex-wrap: wrap; column-gap: 1.2em; margin-left: var(--margin); line-height: 24px; }
+.last { margin: 20px 0 0 var(--margin); padding: 14px 0 6px; border-top: 1px solid var(--rule); font-size: 16px; line-height: 38px; text-wrap: pretty; }
+.last .mono { line-height: 30px; }
+.last .press { white-space: nowrap; }
+/* What is open lies over the end of the page: a line of it has its room there from the beginning, and nothing moves when it comes. */
+@media (max-width: 960px) { .last { padding-bottom: calc(6px + max(38px, var(--open, 0px))); } }
+@media (max-width: 600px) {
+  .heading { margin-top: 8px; }
+  .name { right: calc(100% + 5px); max-width: calc(var(--margin) - 3px); flex-direction: column; align-items: flex-end; gap: 1px; font-size: 14px; }
+  .name .sign { width: 15px; height: 15px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { transition: none !important; animation: none !important; }
+}

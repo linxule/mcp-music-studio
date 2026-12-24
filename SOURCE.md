@@ -17,7 +17,7 @@ Worker source, and lockfiles alongside the built output. It does not contain sec
 For example, `npm pack mcp-music-studio@VERSION` downloads that version's package.
 
 Upstream dependency source, licenses, and exact pinned Strudel source archives are
-listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The installed dependency
+listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The bundled packages'
 license texts are collected into `dist/THIRD_PARTY_LICENSES.txt` by the build.
 Dependencies are not relicensed by this application's license declaration.
 

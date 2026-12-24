@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.2"
+          bun-version: "1.5.0"
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
@@ -61,6 +61,31 @@ jobs:
         run: node --test tests/mcp.test.mjs
         working-directory: worker
 
+  # What no pattern may do on a server, whatever runs the server there (scripts/lib/sealed-limits.mjs).
+  sealed:
+    name: sealed (${{ matrix.runtime }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: ["node 20", "node 24", "node 26", "bun"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+      - run: bun install --frozen-lockfile
+      - run: bun scripts/build-reader.mjs && bun scripts/build-sealed.mjs --child
+      - if: matrix.runtime != 'bun'
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.runtime == 'node 20' && '20' || matrix.runtime == 'node 24' && '24' || '26' }}
+      - if: matrix.runtime != 'bun'
+        run: node scripts/check-sealed.mjs -v
+      - if: matrix.runtime == 'bun'
+        run: bun scripts/check-sealed.mjs -v
+
   # Real-browser acceptance checks (scripts/verify-*.mjs) against a local Worker
   # (wrangler dev --local: Durable Objects/KV/rate limits in workerd, no
   # Cloudflare account) and the ext-apps dev harness: the plain path, live
@@ -68,18 +93,22 @@ jobs:
   # pages and WebMCP. verify-stage is left out: say() needs Workers AI.
   # Both engines: most field bugs so far came from iPhone Safari (WebKit).
   browser:
-    name: browser (${{ matrix.browser }})
+    name: browser (${{ matrix.browser }}, ${{ matrix.part }})
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium, webkit]
+        browser: [chromium]
+        part: [sound, sheet, stage, rest]
+        include:
+          # Without a loudspeaker WebKit plays nothing that could be measured: scripts/ci-browser.sh has the rest.
+          - { browser: webkit, part: rest }
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.2"
+          bun-version: "1.5.0"
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
@@ -92,11 +121,12 @@ jobs:
         run: scripts/ci-browser.sh
         env:
           BROWSER: ${{ matrix.browser }}
+          PART: ${{ matrix.part }}
           LOGS: ${{ runner.temp }}/ci-browser
       - name: Keep logs
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: browser-acceptance-logs-${{ matrix.browser }}
+          name: browser-acceptance-logs-${{ matrix.browser }}-${{ matrix.part }}
           path: ${{ runner.temp }}/ci-browser/
           retention-days: 7

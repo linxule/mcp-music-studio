@@ -1,14 +1,14 @@
 // Acceptance check for "Record a set as a video" and the watch page, in a real
 // browser, through the real widget (dev harness) and the real Worker:
 //
-//   1. a Hydra pattern recorded for 3 s with "Rec video" downloads a video
+//   1. a Hydra pattern recorded for 3 s with "film" downloads a video
 //      that DECODES to non-black frames, carries audio with level, and reports
 //      a duration within 0.5 s of the wall time (Chromium's WebM gets its
 //      duration written in; WebKit's MP4 has one);
 //   2. a recording keeps running across a live-session swap, and the session's
 //      setlist arrives as a second download naming the swap;
 //   3. /p/<id>?watch and /s/<id>?watch show the stage only — code hidden, no
-//      edit buttons, nothing playing until the one tap, Rec video available.
+//      edit buttons, nothing playing until the one tap, film available.
 //
 //   bun run build
 //   (cd worker && bunx cf dev -- --local --port 8799)
@@ -217,7 +217,7 @@ function checkVideo(label, r, wallMs, expectSize) {
 
 // Can this engine record a canvas at all? The Linux WebKit port that Playwright
 // ships on CI has no canvas.captureStream()/MediaRecorder video, so the widget
-// hides "Rec video" there by the same feature test (canRecordVideo). macOS
+// hides "film" there by the same feature test (canRecordVideo). macOS
 // WebKit records. The skip is keyed on the PLATFORM capability, not on the
 // button, so a button hidden on a capable engine still fails.
 const VIDEO_SUPPORTED = await (async () => {
@@ -230,7 +230,7 @@ const VIDEO_SUPPORTED = await (async () => {
   await ctx.close();
   if (caps.capture && caps.recorder) return true;
   if (BROWSER !== "webkit") throw new Error(`no canvas video recording in ${BROWSER}: ${JSON.stringify(caps)}`);
-  console.log(`skip: this WebKit build has no canvas video recording (${JSON.stringify(caps)}) — sections 1–2 skipped, the widget hides Rec video here by design`);
+  console.log(`skip: this WebKit build has no canvas video recording (${JSON.stringify(caps)}) — sections 1–2 skipped, the widget hides film here by design`);
   return false;
 })();
 
@@ -241,10 +241,10 @@ if (VIDEO_SUPPORTED) {
   const { context, page, frame } = await openWidget(HYDRA);
   const ui = await frame().evaluate(() => {
     const b = document.getElementById("video-btn");
-    const section = document.querySelector(".repl-section");
-    return { hidden: b?.hidden, disabled: b?.disabled, text: b?.textContent, stage: section.getBoundingClientRect().toJSON(), dpr: devicePixelRatio, bg: section.style.getPropertyValue("--viz-stage") };
+    const section = document.querySelector(".picture");
+    return { hidden: b?.hidden, disabled: b?.disabled, text: b?.textContent, stage: section.getBoundingClientRect().toJSON(), dpr: devicePixelRatio, bg: getComputedStyle(section).backgroundColor };
   });
-  !ui.hidden && !ui.disabled ? ok(`"${ui.text}" is offered`) : fail(`Rec video button: ${JSON.stringify(ui)}`);
+  !ui.hidden && !ui.disabled ? ok(`"${ui.text}" is offered`) : fail(`film button: ${JSON.stringify(ui)}`);
   const expectW = Math.min(1280, Math.round(ui.stage.width * ui.dpr));
   await frame().click("#video-btn");
   const t0 = Date.now();
@@ -304,7 +304,7 @@ if (VIDEO_SUPPORTED) {
   const { context, page, frame } = await openWidget(HYDRA, { session: { id, origin: ORIGIN } });
   for (let i = 0; i < 40; i++) {
     const badge = await frame().evaluate(() => document.getElementById("session-badge")?.textContent ?? "");
-    if (badge === "● live") break;
+    if (badge === "live with Claude") break;
     await sleep(250);
   }
   await frame().click("#video-btn");
@@ -319,7 +319,7 @@ if (VIDEO_SUPPORTED) {
     text: document.getElementById("video-btn")?.textContent,
     hydra: !!document.getElementById("hydra-canvas"),
   }));
-  during.text === "Stop Rec" ? ok(`still recording after the swap (button "${during.text}"; Hydra ${during.hydra ? "still up" : "gone"})`) : fail(`recording ended at the swap: ${JSON.stringify(during)}`);
+  /^Stop/.test(during.text) ? ok(`still recording after the swap (button "${during.text}"; Hydra ${during.hydra ? "still up" : "gone"})`) : fail(`recording ended at the swap: ${JSON.stringify(during)}`);
   await sleep(2000);
   await frame().click("#video-btn");
   const wall = Date.now() - t0;
@@ -331,7 +331,7 @@ if (VIDEO_SUPPORTED) {
     fail("no video download after the session take");
   } else {
     fs.writeFileSync(path.join(OUT_DIR, `${BROWSER}-session.${file.uri.split(".").pop()}`), Buffer.from(file.blob, "base64"));
-    const bg = await frame().evaluate(() => document.querySelector(".repl-section").style.getPropertyValue("--viz-stage"));
+    const bg = await frame().evaluate(() => getComputedStyle(document.querySelector(".picture")).backgroundColor);
     const r = await decodeInPage(page, file.blob, file.mimeType, bg);
     checkVideo("session take", r, wall);
     const first = r.frames[0];
@@ -364,7 +364,7 @@ if (VIDEO_SUPPORTED) {
     res.status() === 200 ? ok(`${label} answers 200`) : fail(`${label} answered ${res.status()}`);
     const wf = await (await wp.waitForSelector("#stage iframe")).contentFrame();
     await wf.waitForSelector(".watch-start", { timeout: 30000 }).catch(() => {});
-    await wf.waitForFunction(() => !!document.querySelector("strudel-editor")?.editor, null, { timeout: 30000 }).catch(() => {});
+    await wf.waitForFunction(() => globalThis.__player?.ready, null, { timeout: 30000 }).catch(() => {});
     await sleep(1500);
     const shown = (sel) => {
       const el = document.querySelector(sel);
@@ -377,7 +377,7 @@ if (VIDEO_SUPPORTED) {
       return {
         src: location.search,
         watch: document.documentElement.dataset.watch,
-        stage: document.querySelector(".repl-section")?.classList.contains("stage-on"),
+        stage: document.querySelector(".main")?.classList.contains("stage-on"),
         code: shown(".strudel-container"),
         start: shown(".watch-start"),
         play: shown("#play-btn"),
@@ -385,14 +385,14 @@ if (VIDEO_SUPPORTED) {
         full: shown("#fullscreen-btn"),
         hidden: ["#viz-btn", "#stage-btn", "#send-btn", "#pass-btn", "#end-btn"].filter((s) => shown(s)),
         controls: document.querySelectorAll(".ms-controls").length,
-        started: !!document.querySelector("strudel-editor")?.editor?.repl?.scheduler?.started,
+        started: !!globalThis.__player?.playing,
       };
     }, `(${shown})`);
     before.watch === "true" && before.stage && !before.code
       ? ok(`${label}: stage only (code hidden)`)
       : fail(`${label}: ${JSON.stringify(before)}`);
     before.start && before.play && before.video === VIDEO_SUPPORTED && before.full && before.hidden.length === 0
-      ? ok(`${label}: tap-to-start, Play, ${VIDEO_SUPPORTED ? "Rec video" : "no Rec video (unsupported here)"} and ⛶ shown; no editing buttons`)
+      ? ok(`${label}: tap-to-start, Play, ${VIDEO_SUPPORTED ? "film" : "no film (unsupported here)"} and ⛶ shown; no editing buttons`)
       : fail(`${label}: buttons ${JSON.stringify(before)}`);
     before.controls === 0 ? ok(`${label}: no controls strip for a piece without controls`) : fail(`${label}: controls strip present`);
     !before.started ? ok(`${label}: nothing plays before the tap`) : fail(`${label}: playing before any tap`);
@@ -401,7 +401,7 @@ if (VIDEO_SUPPORTED) {
     for (let i = 0; i < 40; i++) {
       await sleep(250);
       after = await wf.evaluate(() => ({
-        started: !!document.querySelector("strudel-editor")?.editor?.repl?.scheduler?.started,
+        started: !!globalThis.__player?.playing,
         overlay: !!document.querySelector(".watch-start"),
         status: document.getElementById("status")?.textContent,
         hydra: !!document.getElementById("hydra-canvas"),

@@ -1,6 +1,7 @@
 import fc from "fast-check";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Sound } from "../../src/score/sounds.js";
+import { levelOf } from "../../src/sound/level.js";
 import { Player, type PlayerEvent } from "../../src/sound/player.js";
 import type { Samples } from "../../src/sound/samples.js";
 import { FakeAudio } from "./fake-audio.js";
@@ -8,19 +9,20 @@ import { FakeAudio } from "./fake-audio.js";
 const STEP = 0.02;
 
 /** A player with a clock we move by hand. Each sound has a pitch of its own, so what is heard can be named. */
-function studio(sounds: Sound[], { late = new Set<number>(), begins = 0 } = {}) {
+function studio(sounds: Sound[], { late = new Set<number>(), begins = 0, level = undefined as ((gain: number) => void) | undefined } = {}) {
   const audio = new FakeAudio();
   const arrived = new Set<number>();
   const waiting = new Map<number, (() => void)[]>();
   const events: PlayerEvent[] = [];
   const samples = {
+    anew() {},
     get: (_: number, pitch: number) => (arrived.has(pitch) ? { buffer: { pitch }, detune: 0, offset: 0, gain: 1 } : null),
     load: (_: number, pitch: number) => {
       if (!late.has(pitch)) { arrived.add(pitch); return Promise.resolve(); }
       return new Promise<void>((done) => waiting.set(pitch, [...(waiting.get(pitch) ?? []), done]));
     },
   } as unknown as Samples;
-  const player = new Player({ context: () => audio as unknown as AudioContext, output: () => audio.destination, samples, on: (e) => events.push(e) });
+  const player = new Player({ context: () => audio as unknown as AudioContext, output: () => audio.destination, samples, on: (e) => events.push(e), ...(level ? { level } : {}) });
   player.load({ sounds, begins, seconds: Math.max(...sounds.map((s) => s.at + s.hold)) });
   return {
     player, audio, events,
@@ -73,7 +75,11 @@ describe("the player", () => {
         if (p.do === "seek") player.seek((p.x / 100) * total);
         else if (p.do === "rate") player.setRate(0.5 + p.x / 50);
         else if (p.do === "pause") player.pause();
-        else if (p.do === "play") { if (!player.playing) await player.play(); }
+        else if (p.do === "play") {
+          const plays = player.playing;
+          await player.play();
+          if (plays) expect(player.position, "Play while it plays").toBe(was);
+        }
         else if (p.do === "loop") player.setLoop({ from: (p.x / 200) * total, to: (p.x / 200 + 0.4) * total });
         else if (p.do === "unloop") player.setLoop(null);
         else if (p.do === "mute") player.mute(0, p.x % 2 === 0);
@@ -199,6 +205,32 @@ describe("the player", () => {
     expect(player.playing).toBe(false);
   });
 
+  it("finds how loud a piece is to be before it is heard, and nothing moves that while it plays", { timeout: 30_000 }, async () => {
+    const act = fc.oneof({ weight: 2, arbitrary: fc.record({ do: fc.constantFrom("play" as const, "pause" as const), x: fc.constant(0) }) }, { weight: 1, arbitrary: fc.record({ do: fc.constantFrom("mute" as const, "rate" as const, "seek" as const), x: fc.integer({ min: 0, max: 9 }) }) }, { weight: 2, arbitrary: fc.record({ do: fc.constant("load" as const), x: fc.integer({ min: 1, max: 40 }) }) });
+    let [edited, anew] = [0, 0];
+    await fc.assert(fc.asyncProperty(fc.array(fc.oneof({ weight: 6, arbitrary: act.map((it) => [it]) }, { weight: 1, arbitrary: fc.integer({ min: 1, max: 40 }).map((x) => [{ do: "play" as const, x }, { do: "load" as const, x }, { do: "pause" as const, x }, { do: "play" as const, x }]) }), { minLength: 2, maxLength: 8 }).map((all) => all.flat()), async (acts) => {
+      const said: number[] = [], louder = (by: number) => tune(Array.from({ length: 6 }, () => 2.5)).map((s) => ({ ...s, gain: by, fades: by }));
+      const { player, run } = studio(louder(1), { level: (gain) => said.push(gain) });
+      let [playing, now, heard] = [false, 1, 1];
+      const level = (by: number) => levelOf({ sounds: louder(by), begins: 0 });
+      for (const { do: what, x } of acts) {
+        const before = said.length;
+        if (what === "play") { await player.play(); if (!playing && heard !== now) anew++; if (!playing) heard = now; playing = true; }
+        if (what === "pause") { player.pause(); playing = false; }
+        if (what === "mute") player.mute(0, x % 2 === 0);
+        if (what === "rate") player.setRate(0.5 + x / 10);
+        if (what === "seek") player.seek(x);
+        if (what === "load") { player.load({ sounds: louder((now = x)), begins: 0, seconds: 15 }); if (!playing) heard = now; else edited++; }
+        await run(0.1);
+        if (playing && what !== "play") expect(said.length).toBe(before);
+        expect(player.level).toBeCloseTo(level(heard), 9);
+        expect(said.at(-1)).toBeCloseTo(level(heard), 9);
+      }
+      player.dispose();
+    }), { numRuns: 120 });
+    expect(Math.min(edited, anew), `${edited} edits, ${anew} begun again`).toBeGreaterThan(10);
+  });
+
   it("mutes a voice and opens it again, before and during playing", async () => {
     const { player, audio, run } = studio([0, 1, 2, 3].flatMap((i) => [sound(i, i, 1, 0), sound(i, 10 + i, 1, 1)]));
     player.mute(1, true);
@@ -209,6 +241,22 @@ describe("the player", () => {
     player.mute(1, false);
     player.mute(0, true);
     expect([now(0), now(1)]).toEqual([false, true]);
+  });
+
+  it("goes on where it is when it is told to play and plays already, and no timer of it is left when it stops", async () => {
+    const { player, audio, run, events } = studio(tune(Array(20).fill(0.5)));
+    await player.play();
+    await run(1);
+    player.seek(5);
+    const again = player.play();
+    expect(player.position).toBeCloseTo(5, 1);
+    await again;
+    await run(1);
+    expect(player.position).toBeCloseTo(6, 1);
+    expect(audio.heard.map((h) => h.pitch).slice(-3)).toEqual([10, 11, 12]);
+    expect(events).toEqual(["loading", "playing"]);
+    player.pause();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("does not start after all if it was paused while loading", async () => {

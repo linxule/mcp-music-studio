@@ -1,5 +1,4 @@
 /** @file Stage figures: piano — the grand and the stage keyboard (see src/stage/figures.ts for conventions). */
-import "./piano.css";
 import {
   box,
   decal,
@@ -12,10 +11,10 @@ import {
   type Face,
   type Part,
   type Vec3,
-} from "../iso";
+} from "../solids";
 import {
   GRAND_RANGE, STAGE_RANGE, bez, extrude, f2, flatDecal, insetPoly, isBlack, keyboardFigure, keysFocus,
-  lift2, nextSurfId, noteName, pBox, pCyl, pLathe, pRod, svgPath, text, type Figure, type P2, type Pt2 as Pt,
+  lift2, nextSurfId, noteName, pBox, pCyl, pLathe, pRod, svgPath, named, type Figure, type P2, type Pt2 as Pt,
 } from "./common";
 
 // -----------------------------------------------------------------------------
@@ -104,14 +103,13 @@ function pianoKeys(lo: number, hi: number, x0: number, y0: number, z0: number) {
     if (isBlack(p)) continue;
     const x = wx(p), name = noteName(p);
     parts.push(pBox("ivory", x + KGAP, y0, z0, x + KW - KGAP, y0 + KL, zt, {
-      key: `k${p}`, cls: p % 12 === 0 ? "key c" : "key", pri: 1, shadow: false,
-      decals: [flatDecal([x + KW / 2, y0 + KL - 1.7, zt], text(0, 0, 1.35, p % 12 === 0 ? name : name[0]))],
+      key: `k${p}`, decals: [flatDecal([x + KW / 2, y0 + KL - 1.7, zt], named(p % 12 === 0 ? name : name[0]!))],
     }));
   }
   for (let p = lo; p <= hi; p++) {
     if (!isBlack(p)) continue;
     const m = ((p % 12) + 12) % 12, cx = wx(p - m) + BLACK_AT[m] * KW, h = BW / 2, t = 0.17;
-    parts.push(part("ebony", prism([[cx - h, zt], [cx + h, zt], [cx + h - t, zt + BH], [cx - h + t, zt + BH]], "y", y0, y0 + BL), { key: `k${p}`, cls: "key b", pri: 2, shadow: false }));
+    parts.push(part("ebony", prism([[cx - h, zt], [cx + h, zt], [cx + h - t, zt + BH], [cx - h + t, zt + BH]], "y", y0, y0 + BL), { key: `k${p}` }));
   }
   const xOf = (p: number) => {
     let q = Math.max(lo, Math.min(hi, p));
@@ -195,9 +193,9 @@ export function grandPiano(lo: number, hi: number): Figure {
   const parts: Part[] = [];
 
   // --- Case: outer walls with the rim's top, the far inner walls, the soundboard.
-  parts.push(part("body", [...extrude(outline, "z", LEG, RIM, curved, { caps: false }), ...band(outline, inner, RIM)], { sortFaces: true, pri: 5, shadow: "case" }));
-  parts.push(part("body", extrude(inner, "z", RIM - 12, RIM, curved, { inward: true }), { sortFaces: true, pri: 1.5, shadow: false }));
-  parts.push(part("wood", plate(inner.map((p) => lift("z", p, RIM - 12)), [0, 0, 1]), { pri: 1, shadow: false }));
+  parts.push(part("lacquer", [...extrude(outline, "z", LEG, RIM, curved, { caps: false }), ...band(outline, inner, RIM)]));
+  parts.push(part("lacquer", extrude(inner, "z", RIM - 12, RIM, curved, { inward: true })));
+  parts.push(part("iron", plate(inner.map((p) => lift("z", p, RIM - 12)), [0, 0, 1])));
 
   // --- The cast-iron plate: openings between four struts, round holes, bolts, tuning pins, bridges, hitch pins.
   const PZ = RIM - 7;
@@ -227,91 +225,90 @@ export function grandPiano(lo: number, hi: number): Figure {
     [0.17, 0.39, 0.61, 0.83].map((f) => `<circle class="gp-hole" cx="${f2(f * W)}" cy="-37.5" r="2.1"/>`).join("") +
     resample(inset(outline, 7.2), 13).map(([x, y]) => `<circle class="gp-bolt" cx="${f2(x)}" cy="${f2(y)}" r="0.55"/>`).join("") +
     strings.map(({ o }, i) => `<circle class="gp-pin" cx="${f2(o[0])}" cy="-20.5" r="0.42"/><circle class="gp-pin" cx="${f2(o[0] + (i % 2 ? 0.5 : -0.5))}" cy="-23" r="0.42"/>`).join("") +
-    [bridge((s) => !s.bass), bridge((s) => s.bass)].map((b) => `<path class="gp-bridge" d="${pathD(b, false)}"/><path class="gp-bridge-top" d="${pathD(b, false)}"/>`).join("") +
+    [bridge((s) => !s.bass), bridge((s) => s.bass)].map((b) => `<path class="gp-bridge" d="${pathD(b, false)}"/>`).join("") +
     strings.map(({ end }) => `<circle class="gp-hitch" cx="${f2(end[0])}" cy="${f2(end[1])}" r="0.45"/>`).join("");
   parts.push(part("iron", plate(plateOut.map((p) => lift("z", p, PZ)), [0, 0, 1]), {
-    pri: 2, shadow: false,
     decals: [flatDecal([0, 0, PZ], plateSvg, [Math.min(...plateOut.map((p) => p[0])), Math.min(...plateOut.map((p) => p[1])), Math.max(...plateOut.map((p) => p[0])), Math.max(...plateOut.map((p) => p[1]))])],
   }));
   const strokes = (bass: boolean, z: number, cls: string) =>
     strings.filter((s) => s.bass === bass).map(({ o, end }) => ({ pts: [[o[0], o[1], z], [end[0], end[1], z]] as Vec3[], cls }));
-  parts.push(part("metal", [], { pri: 3, shadow: false, strokes: strokes(false, PZ + 1.5, "gp-str") }));
-  parts.push(part("metal", [], { pri: 3.3, shadow: false, strokes: strokes(true, PZ + 2.8, "gp-bass") }));
+  parts.push(part("metal", [], { strokes: strokes(false, PZ + 1.5, "gp-str") }));
+  parts.push(part("metal", [], { strokes: strokes(true, PZ + 2.8, "gp-bass") }));
   const damp = strings.slice(0, 66).map(({ o }) => `<rect class="gp-damp" x="${f2(o[0] - 0.55)}" y="-31.5" width="1.1" height="3.6" rx="0.2"/>`).join("");
-  parts.push(part("felt", [], { pri: 3.6, shadow: false, decals: [flatDecal([0, 0, PZ + 4.5], damp, [4, -32, W - 4, -27])] }));
+  parts.push(part("felt", [], { decals: [flatDecal([0, 0, PZ + 4.5], damp, [4, -32, W - 4, -27])] }));
 
   // --- Keyboard end: keybed (the case part the keys rest on), key slip, cheek arms, fallboard.
-  parts.push(pBox("body", CH, FRONT, LEG, W - CH, 15.3, KEYBED, { pri: 0, shadow: "case" }));
-  parts.push(pBox("body", CH, 15.3, LEG, W - CH, 17, KEYBED + 1.6, { pri: 0, shadow: "case" }));
+  parts.push(pBox("lacquer", CH, FRONT, LEG, W - CH, 15.3, KEYBED));
+  parts.push(pBox("lacquer", CH, 15.3, LEG, W - CH, 17, KEYBED + 1.6));
   const arm: Pt[] = [[FRONT, LEG], [17, LEG], [17, LEG + 10], [16.4, LEG + 11.2], [15, LEG + 11.6], [5, LEG + 11.6]];
   const armCurved = new Set([2, 3, 4]), n0 = arm.length;
   arm.push(...bez([5, LEG + 11.6], [-3, LEG + 11.6], [-12, LEG + 21], [FRONT, RIM], 8));
   for (let i = n0 - 1; i < arm.length - 1; i++) armCurved.add(i);
-  for (const [x0, x1] of [[0, CH], [W - CH, W]]) parts.push(part("body", extrude(arm, "x", x0, x1, (i) => armCurved.has(i)), { pri: 0, shadow: "case", sortFaces: true }));
+  for (const [x0, x1] of [[0, CH], [W - CH, W]]) parts.push(part("lacquer", extrude(arm, "x", x0, x1, (i) => armCurved.has(i))));
   // The fallboard stands open, nearly upright, behind the keys; the key cover closes the gap to the rim.
   const fA: P2 = [1.4, kb.top + 0.2], fD: P2 = [-4.6, RIM - 1.6];
   const fl = Math.hypot(fA[0] - fD[0], fA[1] - fD[1]), fv: Vec3 = [0, (fA[0] - fD[0]) / fl, (fA[1] - fD[1]) / fl], FW = W - 2 * CH;
-  parts.push(part("body", extrude([fA, [-0.2, kb.top + 0.2], [-6.2, RIM - 1.6], fD], "x", CH, W - CH), {
-    pri: 0, shadow: false, cls: "fallboard",
+  parts.push(part("lacquer", extrude([fA, [-0.2, kb.top + 0.2], [-6.2, RIM - 1.6], fD], "x", CH, W - CH), {
+    
     decals: [decal([CH, fD[0], fD[1]], [1, 0, 0], fv, `<path class="gp-trim" d="M0 ${f2(fl * 0.42)}H${f2(FW)}"/><rect class="gp-lock" x="${f2(FW / 2 - 1.2)}" y="2" width="2.4" height="1.1" rx="0.4"/>`)],
   }));
-  parts.push(pBox("body", CH, FRONT, RIM - 1.6, W - CH, -4.6, RIM, { pri: 0, shadow: false }));
+  parts.push(pBox("lacquer", CH, FRONT, RIM - 1.6, W - CH, -4.6, RIM));
 
   // --- Music desk on the rim's front edge: a panel tilted back, on its rest.
   const DX0 = W / 2 - 40, DX1 = W / 2 + 40, tilt = rotation("x", 12, [0, -15, RIM + 1.4]);
-  parts.push(part("wood", rotate(box(DX0, -15.6, RIM + 1.4, DX1, -14.4, RIM + 27), "x", 12, [0, -15, RIM + 1.4]), {
-    pri: 6, shadow: false, cls: "desk",
+  parts.push(part("lacquer", rotate(box(DX0, -15.6, RIM + 1.4, DX1, -14.4, RIM + 27), "x", 12, [0, -15, RIM + 1.4]), {
+    
     decals: [decal(tilt.point([DX0, -14.4, RIM + 27]), tilt.dir([1, 0, 0]), tilt.dir([0, 0, -1]),
       `<rect class="gp-trim" x="2.5" y="2" width="75" height="21" rx="1"/><path class="gp-trim" d="M8 7.5H72M8 12H72"/>`)],
   }));
-  parts.push(part("wood", extrude([[-14.4, RIM], [-11.2, RIM], [-11.2, RIM + 3.2], [-11.9, RIM + 3.2], [-11.9, RIM + 1.4], [-14.4, RIM + 1.4]], "x", DX0 - 1, DX1 + 1), { pri: 6.5, shadow: false }));
+  parts.push(part("lacquer", extrude([[-14.4, RIM], [-11.2, RIM], [-11.2, RIM + 3.2], [-11.9, RIM + 3.2], [-11.9, RIM + 1.4], [-14.4, RIM + 1.4]], "x", DX0 - 1, DX1 + 1)));
 
   // --- The lid on hinges along the spine, the front flap folded back on it, propped on the short stick.
   const lidOut = clip(outline, [0, -1, LID_FRONT]), flapOut = clip(lidOut, [0, 1, -(LID_FRONT - FLAP)]), pivot: Vec3 = [0, 0, RIM];
-  parts.push(part("body", rotate(extrude(lidOut, "z", RIM, RIM + 2.5, (i) => i > 1 && i < lidOut.length - 2), "y", -LID_DEG, pivot), { sortFaces: true, pri: 8, shadow: "case", cls: "lid" }));
-  parts.push(part("body", rotate(extrude(flapOut, "z", RIM + 2.5, RIM + 4.3, (i) => i > 1 && i < flapOut.length - 2), "y", -LID_DEG, pivot), { sortFaces: true, pri: 8.5, shadow: false, cls: "lid" }));
-  for (const y of [-58, -100, -138]) parts.push(pCyl("brass", "y", [-0.8, RIM], 0.8, 0.8, y - 3.5, y + 3.5, 10, { pri: 7.8, shadow: false }));
+  parts.push(part("lacquer", rotate(extrude(lidOut, "z", RIM, RIM + 2.5, (i) => i > 1 && i < lidOut.length - 2), "y", -LID_DEG, pivot)));
+  parts.push(part("lacquer", rotate(extrude(flapOut, "z", RIM + 2.5, RIM + 4.3, (i) => i > 1 && i < flapOut.length - 2), "y", -LID_DEG, pivot)));
+  for (const y of [-58, -100, -138]) parts.push(pCyl("brass", "y", [-0.8, RIM], 0.8, 0.8, y - 3.5, y + 3.5, 10));
   const lidRot = rotation("y", -LID_DEG, pivot), SY = -45, cup: Vec3 = [W - 2, SY, RIM], xu = (W - 12) / Math.cos((LID_DEG * Math.PI) / 180);
-  parts.push(pLathe("brass", "z", [cup[0], cup[1]], [[1.5, RIM], [2.0, RIM + 0.4], [2.0, RIM + 1.4], [1.4, RIM + 1.4]], 14, [1, 2], { pri: 6, shadow: false }));
-  parts.push(pRod("wood", [cup[0], cup[1], RIM + 0.8], lidRot.point([xu, SY, RIM]), 0.9, 0.75, 10, { pri: 7, shadow: false, cls: "stick" }));
-  parts.push(part("wood", rotate(box(xu - 4, SY - 1.6, RIM - 1.4, xu + 1.5, SY + 1.6, RIM), "y", -LID_DEG, pivot), { pri: 7.5, shadow: false }));
+  parts.push(pLathe("brass", "z", [cup[0], cup[1]], [[1.5, RIM], [2.0, RIM + 0.4], [2.0, RIM + 1.4], [1.4, RIM + 1.4]], 14, [1, 2]));
+  parts.push(pRod("wood", [cup[0], cup[1], RIM + 0.8], lidRot.point([xu, SY, RIM]), 0.9, 0.75, 10));
+  parts.push(part("wood", rotate(box(xu - 4, SY - 1.6, RIM - 1.4, xu + 1.5, SY + 1.6, RIM), "y", -LID_DEG, pivot)));
 
   // --- Legs: a block under the case, a tapered leg, a brass caster.
   for (const [x, y] of [[5.5, 3], [W - 5.5, 3], [0.29 * W, -148]] as P2[]) {
     parts.push(
-      pBox("body", x - 5.8, y - 5.8, LEG - 3, x + 5.8, y + 5.8, LEG, { pri: -1, shadow: "case" }),
-      pLathe("body", "z", [x, y], [[2.8, 4.4], [3.3, 5.2], [4.6, LEG - 4.4], [5.2, LEG - 4], [5.2, LEG - 3]], 16, [1, 3], { pri: -1, shadow: "case" }),
-      pLathe("brass", "z", [x, y], [[1.6, 3.2], [2.5, 3.6], [2.5, 4.4]], 14, [1], { pri: -1, shadow: "case" }),
-      pCyl("felt", "x", [y, 1.6], 1.6, 1.6, x - 0.9, x + 0.9, 14, { pri: -1.5, shadow: "case" }),
+      pBox("lacquer", x - 5.8, y - 5.8, LEG - 3, x + 5.8, y + 5.8, LEG),
+      pLathe("lacquer", "z", [x, y], [[2.8, 4.4], [3.3, 5.2], [4.6, LEG - 4.4], [5.2, LEG - 4], [5.2, LEG - 3]], 16, [1, 3]),
+      pLathe("brass", "z", [x, y], [[1.6, 3.2], [2.5, 3.6], [2.5, 4.4]], 14, [1]),
+      pCyl("felt", "x", [y, 1.6], 1.6, 1.6, x - 0.9, x + 0.9, 14),
     );
   }
 
   // --- The lyre under the keybed: two curved arms, the pedal box, three pedals, two braces.
   const LX = W / 2;
-  parts.push(pBox("body", LX - 9, 2, LEG - 2.5, LX + 9, 8, LEG, { pri: -1, shadow: "case" }));
+  parts.push(pBox("lacquer", LX - 9, 2, LEG - 2.5, LX + 9, 8, LEG));
   for (const s of [-1, 1]) {
     const c = [[LX + s * 7.5, LEG - 2.5] as Pt, ...bez([LX + s * 7.5, LEG - 2.5], [LX + s * 11.5, LEG * 0.69], [LX + s * 10.5, LEG * 0.42], [LX + s * 7, 7.5], 8)];
     const outl: Pt[] = [...c.map(([x, z]) => [x - 0.85, z] as Pt), ...c.reverse().map(([x, z]) => [x + 0.85, z] as Pt)];
-    parts.push(part("body", extrude(outl, "y", 4, 6, (i) => i !== c.length - 1 && i !== outl.length - 1), { pri: -1, shadow: "case", sortFaces: true }));
-    parts.push(pRod("brass", [LX + s * 7, 1.4, 5.5], [LX + s * 12, -40, LEG - 0.5], 0.45, 0.45, 10, { pri: -1.2, shadow: false }));
+    parts.push(part("lacquer", extrude(outl, "y", 4, 6, (i) => i !== c.length - 1 && i !== outl.length - 1)));
+    parts.push(pRod("brass", [LX + s * 7, 1.4, 5.5], [LX + s * 12, -40, LEG - 0.5], 0.45, 0.45, 10));
   }
-  parts.push(pBox("body", LX - 11, 2, 3.5, LX + 11, 8, 7.5, { pri: -1, shadow: "case" }));
+  parts.push(pBox("lacquer", LX - 11, 2, 3.5, LX + 11, 8, 7.5));
   for (const x of [LX - 6.5, LX, LX + 6.5])
-    parts.push(part("brass", extrude([[x - 1, 8], [x + 1, 8], [x + 1.6, 16.5], [x + 1.3, 18.6], [x - 1.3, 18.6], [x - 1.6, 16.5]], "z", 4.6, 5.6, (i) => i >= 1 && i <= 4), { pri: -0.8, shadow: "case", cls: "pedal" }));
+    parts.push(part("brass", extrude([[x - 1, 8], [x + 1, 8], [x + 1.6, 16.5], [x + 1.3, 18.6], [x - 1.3, 18.6], [x - 1.6, 16.5]], "z", 4.6, 5.6, (i) => i >= 1 && i <= 4)));
 
   // --- The bench: padded seat on an apron, four tapered legs, stretchers, height knobs.
   const BZ = SEAT, BX = W / 2, BY0 = 37, BY1 = 73;
   parts.push(
-    part("seat", extrude([[BY0, BZ - 2.6], [BY1, BZ - 2.6], [BY1, BZ - 0.8], [BY1 - 0.8, BZ], [BY0 + 0.8, BZ], [BY0, BZ - 0.8]], "x", BX - 38, BX + 38, (i) => i >= 2 && i <= 4), { pri: 1, shadow: "bench", sortFaces: true }),
-    pBox("wood", BX - 36.5, BY0 + 1.5, BZ - 6.6, BX + 36.5, BY1 - 1.5, BZ - 2.6, { pri: 0, shadow: "bench" }),
+    part("seat", extrude([[BY0, BZ - 2.6], [BY1, BZ - 2.6], [BY1, BZ - 0.8], [BY1 - 0.8, BZ], [BY0 + 0.8, BZ], [BY0, BZ - 0.8]], "x", BX - 38, BX + 38, (i) => i >= 2 && i <= 4)),
+    pBox("lacquer", BX - 36.5, BY0 + 1.5, BZ - 6.6, BX + 36.5, BY1 - 1.5, BZ - 2.6),
   );
   for (const x of [BX - 34, BX + 34]) {
-    for (const y of [BY0 + 3.5, BY1 - 3.5]) parts.push(pLathe("wood", "z", [x, y], [[1.25, 0], [1.4, 0.6], [2.0, BZ - 7.6], [2.3, BZ - 6.6]], 12, [1], { pri: -1, shadow: "bench" }));
-    parts.push(pRod("wood", [x, BY0 + 3.5, 10], [x, BY1 - 3.5, 10], 0.7, 0.7, 10, { pri: -1.2, shadow: "bench" }));
+    for (const y of [BY0 + 3.5, BY1 - 3.5]) parts.push(pLathe("lacquer", "z", [x, y], [[1.25, 0], [1.4, 0.6], [2.0, BZ - 7.6], [2.3, BZ - 6.6]], 12, [1]));
+    parts.push(pRod("lacquer", [x, BY0 + 3.5, 10], [x, BY1 - 3.5, 10], 0.7, 0.7, 10));
   }
   for (const s of [-1, 1]) {
     const x0 = BX + s * 36.5;
-    parts.push(pLathe("wood", "x", [(BY0 + BY1) / 2, BZ - 4.6], [[1.0, x0], [1.9, x0 + s * 0.7], [1.9, x0 + s * 2.2], [1.2, x0 + s * 3]], 14, [1, 2], { pri: 0.5, shadow: "bench" }));
+    parts.push(pLathe("lacquer", "x", [(BY0 + BY1) / 2, BZ - 4.6], [[1.0, x0], [1.9, x0 + s * 0.7], [1.9, x0 + s * 2.2], [1.2, x0 + s * 3]], 14, [1, 2]));
   }
 
   parts.push(...kb.parts);
@@ -349,65 +346,66 @@ export function grandPiano(lo: number, hi: number): Figure {
  */
 
 /** A stage keyboard, 61 keys or wider if the music needs it; its close-up frames `lo`..`hi`. */
-export function standKeys(lo: number, hi: number, label: string): Figure {
+export function standKeys(lo: number, hi: number): Figure {
   const ECH = 2.2, WH = 11, PANEL = 11, LIP = 2, Z0 = 70, TRAY = 4.5, DECK = Z0 + 10;
   const from = Math.min(STAGE_RANGE[0], 12 * Math.floor(lo / 12)), to = Math.max(STAGE_RANGE[1], 12 * Math.ceil(hi / 12));
   const kb = pianoKeys(from, to, ECH + WH, PANEL, Z0 + TRAY);
   const KX1 = ECH + WH + kb.width;
   const W = KX1 + 3 + ECH, D = PANEL + KL + LIP;
   const parts: Part[] = [];
-  const sh = "kb";
   // Chassis: the tray under everything, the raised panel deck, the felt strip, the key slip.
-  parts.push(pBox("body", ECH, 0, Z0, W - ECH, D, Z0 + TRAY, { pri: 0, shadow: sh }));
+  parts.push(pBox("body", ECH, 0, Z0, W - ECH, D, Z0 + TRAY));
   parts.push(pBox("body", ECH, 0, Z0 + TRAY, W - ECH, PANEL - 0.6, DECK, {
-    pri: 0, shadow: sh, decals: [flatDecal([ECH + 1.6, 5, DECK], `<rect class="sk-slot" x="0" y="0" width="7.8" height="0.6" rx="0.3"/>`)],
+    decals: [flatDecal([ECH + 1.6, 5, DECK], `<rect class="sk-slot" x="0" y="0" width="7.8" height="0.6" rx="0.3"/>`)],
   }));
-  parts.push(pBox("felt", ECH + WH, PANEL - 0.6, Z0 + TRAY, KX1 + 3, PANEL, Z0 + TRAY + 3.4, { pri: 0, shadow: false }));
-  parts.push(pBox("body", ECH + WH, PANEL + KL, Z0 + TRAY, KX1 + 3, D, Z0 + TRAY + 1.4, { pri: 0, shadow: false }));
-  parts.push(pBox("body", KX1, PANEL - 0.6, Z0 + TRAY, KX1 + 3, PANEL + KL, Z0 + TRAY + 2.2, { pri: 0, shadow: false }));
+  parts.push(pBox("felt", ECH + WH, PANEL - 0.6, Z0 + TRAY, KX1 + 3, PANEL, Z0 + TRAY + 3.4));
+  parts.push(pBox("body", ECH + WH, PANEL + KL, Z0 + TRAY, KX1 + 3, D, Z0 + TRAY + 1.4));
+  parts.push(pBox("body", KX1, PANEL - 0.6, Z0 + TRAY, KX1 + 3, PANEL + KL, Z0 + TRAY + 2.2));
   // The wheel deck at the left, two wheels showing through their slots.
   const WD = Z0 + 7.4, R = 3, wy = PANEL + 7, wz = WD - 1.3, a0 = Math.asin((WD - wz) / R);
   parts.push(pBox("body", ECH, PANEL - 0.6, Z0 + TRAY, ECH + WH, D, WD, {
-    pri: 0, shadow: false,
     decals: [flatDecal([ECH, PANEL, WD], [2.0, 6.2].map((x) => `<rect class="sk-slot" x="${x}" y="3.2" width="2.4" height="7.6" rx="0.5"/>`).join(""), [2, 3.2, 8.6, 10.8])],
   }));
   const cap: Pt[] = Array.from({ length: 11 }, (_, i) => {
     const t = a0 + ((Math.PI - 2 * a0) * i) / 10;
     return [wy + Math.cos(t) * R, wz + Math.sin(t) * R];
   });
-  for (const x of [2.4, 6.6]) parts.push(part("ebony", extrude(cap, "x", ECH + x, ECH + x + 1.6, (i) => i < cap.length - 1), { pri: 1, shadow: false, cls: "wheel" }));
+  for (const x of [2.4, 6.6]) parts.push(part("ebony", extrude(cap, "x", ECH + x, ECH + x + 1.6, (i) => i < cap.length - 1)));
   // End cheeks: full depth, rounded top front and back.
   const cheek: Pt[] = [[0, Z0], [D, Z0], [D, Z0 + 6], ...bez([D, Z0 + 6], [D, Z0 + 8.4], [D - 1.5, Z0 + 9], [D - 4, Z0 + 9], 4), [6, DECK + 1.2], ...bez([6, DECK + 1.2], [3, DECK + 1.6], [0, DECK + 1.6], [0, DECK - 1], 4)];
-  for (const [x0, x1] of [[0, ECH], [W - ECH, W]]) parts.push(part("body", extrude(cheek, "x", x0, x1, (i) => i >= 2 && i !== 6), { pri: 0, shadow: sh, sortFaces: true }));
-  for (const x of [ECH + 4, W - ECH - 4]) for (const y of [3, D - 3]) parts.push(pCyl("felt", "z", [x, y], 1.2, 1.2, Z0 - 0.9, Z0, 10, { pri: -1, shadow: sh }));
-  // The panel: screen with the sound's name, knobs to its left, buttons with LEDs to its right, a volume slider.
+  for (const [x0, x1] of [[0, ECH], [W - ECH, W]]) parts.push(part("body", extrude(cheek, "x", x0, x1, (i) => i >= 2 && i !== 6)));
+  for (const x of [ECH + 4, W - ECH - 4]) for (const y of [3, D - 3]) parts.push(pCyl("felt", "z", [x, y], 1.2, 1.2, Z0 - 0.9, Z0, 10));
+  // The panel: a screen, knobs to its left, buttons with LEDs to its right, a volume slider.
   const SX = W / 2;
-  parts.push(pBox("screen", SX - 11, 2.5, DECK, SX + 11, 8, DECK + 0.4, {
-    pri: 1, shadow: false,
-    decals: [flatDecal([SX, 5.25, DECK + 0.4], text(0, 0.8, Math.min(2.4, 19 / (0.7 * Math.max(1, label.length))), label.toUpperCase(), "lcd"))],
-  }));
+  parts.push(pBox("screen", SX - 11, 2.5, DECK, SX + 11, 8, DECK + 0.4));
   for (let i = 0; i < 5; i++) {
     const x = SX - 16 - i * 6.2, y = 5.4;
     parts.push(pLathe("metal", "z", [x, y], [[1.7, DECK], [1.7, DECK + 0.5], [1.35, DECK + 0.7], [1.25, DECK + 2.0], [1.05, DECK + 2.2]], 14, [1, 2], {
-      pri: 1, shadow: false, decals: [flatDecal([x, y, DECK + 2.2], `<path class="sk-tick" d="M0 0L${f2(-0.7 + i * 0.35)} -0.8"/>`, [-1.1, -1.1, 1.1, 1.1])],
+      decals: [flatDecal([x, y, DECK + 2.2], `<path class="sk-tick" d="M0 0L${f2(-0.7 + i * 0.35)} -0.8"/>`, [-1.1, -1.1, 1.1, 1.1])],
     }));
   }
   for (let i = 0; i < 6; i++) {
     const x = SX + 14 + i * 3.6;
-    parts.push(pBox("body", x, 4.2, DECK, x + 2.4, 6.6, DECK + 0.6, { pri: 1, shadow: false, decals: [flatDecal([x + 1.2, 3.2, DECK], `<circle class="sk-led" r="0.35"/>`)] }));
+    parts.push(pBox("body", x, 4.2, DECK, x + 2.4, 6.6, DECK + 0.6, { decals: [flatDecal([x + 1.2, 3.2, DECK], `<circle class="sk-led" r="0.35"/>`)] }));
   }
-  parts.push(pBox("body", ECH + 4.4, 4.4, DECK, ECH + 6.6, 6.2, DECK + 1.2, { pri: 1, shadow: false }), ...kb.parts);
+  parts.push(pBox("body", ECH + 4.4, 4.4, DECK, ECH + 6.6, 6.2, DECK + 1.2), ...kb.parts);
+  // Two crossed legs at each end, and a bar between them.
+  for (const x of [ECH + 9, W - ECH - 12]) {
+    parts.push(pRod("steel", [x, 1, Z0 - 2], [x + 1.6, D - 1, 2], 1.5), pRod("steel", [x + 3.2, D - 1, Z0 - 2], [x + 1.6, 1, 2], 1.5));
+    parts.push(pRod("steel", [x - 1.4, -3, Z0 - 1.2], [x - 1.4, D + 3, Z0 - 1.2], 1.3), pRod("steel", [x + 1.6, -5, 1.3], [x + 1.6, D + 5, 1.3], 1.3));
+  }
+  parts.push(pRod("steel", [ECH + 10, D / 2, Z0 / 2], [W - ECH - 10, D / 2, Z0 / 2], 1.1));
   // The stool: a round padded seat on a column, a four-star base on glides.
-  const cx = W / 2, cy = D + 30, SZ = 50, ssh = "stool";
+  const cx = W / 2, cy = D + 30, SZ = 50;
   parts.push(
-    pLathe("seat", "z", [cx, cy], [[14, SZ - 4], [15, SZ - 3.2], [15, SZ - 1.2], [14, SZ], [0, SZ]], 22, [1, 2], { pri: 2, shadow: ssh }),
-    pLathe("metal", "z", [cx, cy], [[3, SZ - 6], [11, SZ - 4.6], [11, SZ - 4]], 18, [1], { pri: 1, shadow: ssh }),
-    pCyl("metal", "z", [cx, cy], 2.2, 2.2, 9, SZ - 6, 14, { pri: 0, shadow: ssh }),
-    pLathe("metal", "z", [cx, cy], [[2.2, 30], [3.2, 30.6], [3.2, 33], [2.2, 33.6]], 14, [1, 2], { pri: 0.5, shadow: ssh }),
+    pLathe("seat", "z", [cx, cy], [[14, SZ - 4], [15, SZ - 3.2], [15, SZ - 1.2], [14, SZ], [0, SZ]], 22, [1, 2]),
+    pLathe("metal", "z", [cx, cy], [[3, SZ - 6], [11, SZ - 4.6], [11, SZ - 4]], 18, [1]),
+    pCyl("metal", "z", [cx, cy], 2.2, 2.2, 9, SZ - 6, 14),
+    pLathe("metal", "z", [cx, cy], [[2.2, 30], [3.2, 30.6], [3.2, 33], [2.2, 33.6]], 14, [1, 2]),
   );
   for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
     const fx = cx + dx * 17, fy = cy + dy * 17;
-    parts.push(pRod("metal", [cx, cy, 10], [fx, fy, 2.4], 1.1, 0.8, 10, { pri: -1, shadow: ssh }), pCyl("felt", "z", [fx, fy], 1.4, 1.4, 0, 2.4, 10, { pri: -1, shadow: ssh }));
+    parts.push(pRod("metal", [cx, cy, 10], [fx, fy, 2.4], 1.1, 0.8, 10), pCyl("felt", "z", [fx, fy], 1.4, 1.4, 0, 2.4, 10));
   }
   const size: Vec3 = [W, cy + 20, DECK + 2.4];
   return keyboardFigure("keys", parts, size, from, to, keysFocus(kb, lo, hi, PANEL - 4, D + 3, Z0, Z0 + 14));

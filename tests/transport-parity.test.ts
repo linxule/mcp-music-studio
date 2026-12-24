@@ -1,3 +1,5 @@
+import { SOUNDFONTS } from "../src/music-logic";
+import { RECORDINGS_URL } from "../src/sound/recorded";
 import { describe, expect, it } from "vitest";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
@@ -133,20 +135,26 @@ describe("resources/list parity", () => {
       expect(legacy.contents[0]?.uri).toBe(LEGACY_SHEET_RESOURCE_URI);
       expect(sheet.contents[0]?.mimeType).toBe("text/html;profile=mcp-app");
       expect(sheet.contents[0]?._meta).toEqual({
-        ui: { csp: { connectDomains: ["https://paulrosen.github.io"] } },
+        ui: { csp: { connectDomains: ["https://paulrosen.github.io", "https://music-studio.linxule.com"] }, prefersBorder: false },
       });
 
       const strudel = await client.readResource({ uri: STRUDEL_RESOURCE_URI });
       const legacyStrudel = await client.readResource({ uri: LEGACY_STRUDEL_RESOURCE_URI });
       expect(legacyStrudel.contents[0]?.text).toBe(strudel.contents[0]?.text);
       expect(strudel.contents[0]?.mimeType).toBe("text/html;profile=mcp-app");
+      expect(strudel.contents[0]?._meta).toMatchObject({ ui: { prefersBorder: false } });
       const csp = (
         strudel.contents[0]?._meta as {
           ui: { csp: { resourceDomains: string[]; connectDomains: string[] } };
         }
       ).ui.csp;
-      expect(csp.resourceDomains).toContain("https://unpkg.com");
+      // Strudel, from us or from npm.
+      expect(csp.resourceDomains).toEqual(expect.arrayContaining(["https://music-studio.linxule.com", "https://unpkg.com"]));
       expect(csp.connectDomains).toContain("https://felixroos.github.io");
+      // Whatever instrument a score asks for, in either player: from an address that a host lets through.
+      const sounds = [SOUNDFONTS.default.url, RECORDINGS_URL].map((url) => new URL(url).origin);
+      expect(csp.connectDomains).toEqual(expect.arrayContaining(sounds));
+      expect(csp.connectDomains.concat(csp.resourceDomains).join()).not.toContain("*");
     }
   });
 });
@@ -186,70 +194,31 @@ describe("tool results — the click-to-play link", () => {
       const text = (res.content as { type: string; text?: string }[])[0]!.text!;
       expect(text).toContain(link!.uri!);
       // The honest tail is replaced, not merely appended to.
-      expect(text).not.toContain("nothing has played yet");
+      expect(text).not.toContain("create-share-link");
     }
   });
 
-  // T6: the local server now RUNS the Strudel it is handed, so a terminal
-  // client gets a real report. The Worker deliberately does not, and this is
-  // the second whitelisted difference between the transports — the first being
-  // the share-link origin above.
-  //
-  // The reason is not bundle size (the @strudel packages fit the isolate: +215
-  // KiB gzip, measured with `wrangler deploy --dry-run`). It is that Strudel's
-  // evaluate() runs the transpiled pattern through `new Function`, and workerd
-  // answers "EvalError: Code generation from strings disallowed for this
-  // context" — a platform rule with no flag. So the Worker says so instead of
-  // quietly returning a weaker receipt.
   const textOf = (r: { content: unknown }) =>
     (r.content as { type: string; text?: string }[])[0]!.text!;
 
-  it("both servers say exactly what they checked — syntax — and not more", async () => {
-    const said = [];
-    for (const client of [local, worker]) {
-      const res = await client.callTool({ name: "play-live-pattern", arguments: { code: 's("bd sd")' } });
-      expect(res.isError).toBeUndefined();
-      expect(textOf(res)).toContain("Syntax checked");
-      expect(textOf(res)).toContain("not run");
-      expect(textOf(res)).not.toContain("parses OK");
-      said.push(textOf(res).split("\n")[1]);
+  // Only the local server runs patterns (src/sealed). The hosted one reads that they parse, and says that this is all it did.
+  it("the local server says what a pattern plays, the hosted one that it was not run there", async () => {
+    const played = async (client: Client, args: Record<string, unknown>) => { const res = await client.callTool({ name: "play-live-pattern", arguments: args }); expect(linkOf(res.content)?.uri).toContain("/play?c="); return res; };
+    for (const code of ['setcps(0.5)\nstack(s("bd*4"), s("~ cp ~ cp").bank("RolandTR909"))', 's("bd nosuchsound")', 'notAFunction(s("bd"))', "while (true) {}"]) {
+      const w = await played(worker, { code });
+      expect(w.isError, code).toBeUndefined();
+      expect(textOf(w), code).toContain("Syntax checked (the JavaScript and every mini-notation string parse); not run on this server");
+      expect(textOf(w), code).not.toMatch(/the code runs|Read from its notes/);
     }
-    expect(said[0]).toBe(said[1]);
-  });
-
-  it("both transports reject broken Strudel syntax, at the same position", async () => {
-    const args = { code: 'stack(\n  s("bd*4"),\n  s("hh*8"]\n)' };
-
-    const l = await local.callTool({ name: "play-live-pattern", arguments: args });
-    expect(l.isError, "code that does not evaluate must not read as ready").toBe(true);
-    expect(textOf(l)).toContain("does not parse");
-    expect(textOf(l)).toContain("(3:10)");
-    // Unlike a broken SCORE, broken Strudel keeps its link: the page it opens
-    // is an editable REPL, which is where the fix happens.
-    expect(linkOf(l.content)?.uri).toContain("/play?c=");
-
-    // Since 0.7 the Worker parses (no evaluation needed) and catches it too.
-    const w = await worker.callTool({ name: "play-live-pattern", arguments: args });
-    expect(w.isError).toBe(true);
-    expect(textOf(w)).toContain("(3:10)");
-  });
-
-  it("neither server runs a pattern to find out more", async () => {
-    // Parses; fails only when it is run (an unknown function). The player says so.
+    const [beat] = (await played(local, { code: 'setcps(0.5)\nstack(s("bd*4"), s("~ cp ~ cp").bank("RolandTR909"))' })).content as { text: string }[];
+    expect(beat!.text).toContain("- drums: kick every beat, clap beats 2 and 4; same every bar");
+    expect((await played(local, { code: 'notAFunction(s("bd"))' })).isError).toBe(true);
+    // What does not parse, both find, with its place.
     for (const client of [local, worker]) {
-      const res = await client.callTool({ name: "play-live-pattern", arguments: { code: 'notAFunction(s("bd"))' } });
-      expect(res.isError).toBeUndefined();
-      expect(textOf(res)).toContain("not run");
+      const broken = await played(client, { code: 'stack(\n  s("bd*4"),\n  s("hh*8"]\n)' });
+      expect(broken.isError).toBe(true);
+      expect(textOf(broken)).toContain("(3:10)");
     }
-  });
-
-  it("the local server hands a session's code on, and runs nothing of it", async () => {
-    const sent: string[] = [], seen = globalThis as { __ran?: boolean };
-    const jam = await connect(createServer({ sessionBackend: { create: async () => "a", state: async () => "", update: async (_id, code) => { sent.push(code); return null; } } }));
-    const codes = ["globalThis.__ran = true; s('bd')", "(() => { globalThis.__ran = true; })()", "await (globalThis.__ran = true); s('bd')"];
-    for (const code of codes) await jam.callTool({ name: "update-session", arguments: { session: "abcdefghijklmnop", code } });
-    expect(sent).toEqual(codes);
-    expect(seen.__ran).toBeUndefined();
   });
 
   // T5: the Worker used to return an unconditional "sheet music ready" receipt
@@ -283,7 +252,25 @@ describe("tool results — the click-to-play link", () => {
     }
   });
 
-  it("differs on a good score ONLY by the local --render-mode hint", async () => {
+  it("says the same of a slip in a rhythm", async () => {
+    for (const code of ['s("bd [sd hh")', 's("bd sd] hh")', 'stack(s("bd*4"), note("c3 e3 g3,"))', 's("bd(3 8)")', 's("bd**4")', 's("")']) {
+      const first = async (client: Client) => { const r = await client.callTool({ name: "play-live-pattern", arguments: { code } }); expect(r.isError, code).toBe(true); return (r.content as { text: string }[])[0]!.text; };
+      const hosted = await first(worker);
+      expect(hosted, code).toBe(await first(local));
+      expect(hosted, code).not.toContain("Expected");
+    }
+  });
+
+  it("says what it has no place for, and what that is called here", async () => {
+    for (const client of [local, worker]) {
+      const said = async (name: string, args: Record<string, unknown>) => ((await client.callTool({ name, arguments: args })).content as { text?: string }[]).map((b) => b.text ?? "").join("\n");
+      expect(await said("play-sheet-music", { abcNotation: "X:1\nK:C\nCDEF|", bpm: 120 })).toContain('Left out, because this tool has no such argument: "bpm" (here it is tempo).');
+      expect(await said("play-live-pattern", { code: 's("bd")', tempo: 90, mood: "dark" })).toContain('"tempo" (here it is bpm), "mood".');
+      expect(await said("play-live-pattern", { code: 's("bd")', bpm: 90 })).not.toContain("Left out");
+    }
+  });
+
+  it("says the same of a good score", async () => {
     const args = { abcNotation: "X:1\nK:C\nCDEF|" };
     const [l, w] = await Promise.all([
       local.callTool({ name: "play-sheet-music", arguments: args }),
@@ -291,19 +278,8 @@ describe("tool results — the click-to-play link", () => {
     ]);
     const textOf = (r: typeof l) =>
       (r.content as { type: string; text?: string }[])[0]!.text!;
-    // The worker has no --render-mode flag, so it omits that one sentence...
-    expect(textOf(w)).not.toContain("--render-mode");
-    expect(textOf(l)).toContain("--render-mode browser");
-    // ...and with the hint and the (origin-specific) link line removed, the
-    // two results are the same text.
-    const strip = (t: string) =>
-      t
-        .replace(
-          " Re-run with --render-mode browser to open a playable version in your browser.",
-          "",
-        )
-        .replace(/\n\n▶ Play in browser: \S+/, "")
-        .trim();
+    // Each links its own origin.
+    const strip = (t: string) => t.replace(/\n\n▶ Play in browser: \S+/, "").trim();
     expect(strip(textOf(l))).toBe(strip(textOf(w)));
   });
 

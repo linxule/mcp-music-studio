@@ -47,15 +47,15 @@ function sheet(id: string, css: string): void {
   el.textContent = css;
 }
 
-/** No toolbar, no status: only what the widget draws. */
+/** No title, no words, no code: only what the widget draws. */
 function clean(): void {
-  sheet("screen-clean", `.header, header, .toolbar, #status { display: none !important; }
-    .main { height: 100vh !important; } .repl-section { height: 100vh !important; flex: 1 1 auto !important; }`);
+  sheet("screen-clean", `.main { padding: 0 !important; } .main > *, .over > * { display: none !important; }
+    .main > .over, .over > .picture { display: block !important; position: static !important; height: 100vh !important; }`);
 }
 
 /** Show one visual layer alone (a canvas id: hydra-canvas, test-canvas, roll, beat, rings…), or all with null. */
 function solo(id: string | null): void {
-  sheet("screen-solo", id ? `.repl-section canvas:not(#${id}) { visibility: hidden !important; }` : "");
+  sheet("screen-solo", id ? `.picture canvas:not(#${id}) { visibility: hidden !important; }` : "");
 }
 
 (window as unknown as { __screen: unknown }).__screen = { send, clean, solo, frame };

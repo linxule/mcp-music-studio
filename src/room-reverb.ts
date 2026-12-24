@@ -10,7 +10,7 @@ import {
   impulseResponseChannels,
   type RoomSettings,
 } from "./room-settings";
-import { ceiling } from "./sound/strike";
+import { ceiling } from "./sound/ceiling";
 
 export { ROOM, ROOM_PREF_KEY, impulseResponseChannels, seededRandom, type RoomSettings } from "./room-settings";
 
@@ -61,7 +61,8 @@ export function buildRoom(
  * connected: an idle convolver costs next to nothing.
  */
 export class LiveRoom {
-  private graphs = new WeakMap<BaseAudioContext, RoomGraph>();
+  private graphs = new WeakMap<BaseAudioContext, RoomGraph & { level: AudioParam }>();
+  private level = 1;
   private enabled: boolean;
 
   constructor(enabled = true, private readonly settings: RoomSettings = ROOM) {
@@ -76,10 +77,18 @@ export class LiveRoom {
   inputFor(ctx: AudioContext): AudioNode {
     let graph = this.graphs.get(ctx);
     if (!graph) {
-      graph = buildRoom(ctx, ceiling(ctx).input, { enabled: this.enabled, settings: this.settings });
+      const { input } = ceiling(ctx);
+      input.gain.value = this.level;
+      graph = { ...buildRoom(ctx, input, { enabled: this.enabled, settings: this.settings }), level: input.gain };
       this.graphs.set(ctx, graph);
     }
     return graph.input;
+  }
+
+  /** The level of the piece, for all that sounds in here (src/sound/level.ts). */
+  setLevel(gain: number, ctx?: AudioContext | null): void {
+    this.level = gain;
+    if (ctx) this.graphs.get(ctx)?.level.setTargetAtTime(gain, ctx.currentTime, 0.01);
   }
 
   /** Turn the wet path on or off; `ctx` is the one playing, if any. */

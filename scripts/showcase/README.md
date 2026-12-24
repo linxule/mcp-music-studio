@@ -14,8 +14,8 @@ node scripts/showcase/assemble.mjs      # trims, muxes audio, concatenates → o
 Pass scene ids to `record.mjs` to re-record a subset (`node record.mjs 07-pianoroll`);
 merge its `manifest-<ids>.json` back into `manifest.json` before assembling.
 
-Dependencies (deliberately not in package.json): `playwright` (imported from
-`~/node_modules`, edit the path) and a static ffmpeg with libx264 + drawtext
+Dependencies: `playwright`
+and a static ffmpeg with libx264 + drawtext
 (`bun add ffmpeg-static` in a scratch dir; Homebrew's ffmpeg was ABI-broken
 against x265 at the time).
 

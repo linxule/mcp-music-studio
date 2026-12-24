@@ -1,6 +1,6 @@
 // Render title cards as 1280x800 PNGs with Playwright (ffmpeg drawtext needs
 // fonts we don't want to hunt for; a browser already has them).
-import { chromium } from '/Users/xulelin/node_modules/playwright/index.mjs';
+import { chromium } from 'playwright';
 import fs from 'node:fs';
 
 const OUT = '/tmp/ms-showcase/cards';

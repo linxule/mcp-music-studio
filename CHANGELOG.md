@@ -2,6 +2,97 @@
 
 Notable changes per release, newest first. Every release, including those not listed here, also has notes on [GitHub Releases](https://github.com/linxule/mcp-music-studio/releases).
 
+## 0.16.0 — December 24, 2026
+
+Ask for music in a chat, and a band comes to play it. [See and hear it](https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4).
+
+**You see who plays.** Every part has a player on the Stage, from the strings to saxophones, brass and a harp, drawn in ink, in a room you can turn. What sounds is lit, down to the key and the string. Press a name beside the music, and that player rests.
+
+**There is a seat for you.** Press Play along, and your computer keyboard, a MIDI keyboard, the mouse or a finger plays with the band.
+
+**One look for everything.** The sheet player, the live-coding player, shared pages and the front page are made of the same few marks: ink, a serif, and one red for what sounds. What you need most stands on one line at the foot.
+
+**The live player is new, and so is the engine under it.** Patterns run on our own build of Strudel 1.4.0; it was a ready-made 1.3.0 before.
+
+- **Every line of code has a lane under it** that shows what it plays, and a loudspeaker beside it that lets that player rest.
+- **What you play along can stay.** Press "keep what you played", and it stands in the code as a line of its own, `hand:`, in time, even if your hands were a little loose.
+- **Somebody else can take a part.** The menu beside a name changes the instrument, also in the code.
+- **"take it back" brings back the code as it was**, whoever changed it.
+- **Save gives a sound file** of the piece or of its loop, worked out note by note, so nobody has to play it through. MIDI and sheet music are there too.
+- **Who made the sounds stands under the piece**, and in the WAV files you save.
+- In patterns you have already, three things sound different, and right: two rooms on one `orbit` no longer cut each other off, the echoes of short delay times come when they should, and a chord with `.mode("root")` or `.mode("above")` begins at its anchor or above it, as the word says. It used to begin below: `root` is the same chord an octave higher now, `above` often another inversion. Write `oldroot` or `oldabove` to have the old chord back, note for note. Chords without a mode are as they were.
+
+**Write under the notes.** "Edit the notation" puts the letters of each bar under that bar. Change one, and the staff follows while you type; what sounds is lit in the letters too. Music for several players opens as one text, as before.
+
+**Sounds to write with.** Ten drum kits, four of them computed by us and given away (CC0), and twenty-five instruments, voices, places and rooms, from a staple gun to the solar wind. The recorded players are there for patterns too: `s("violin")`. All are free to use, and some makers ask to be named. [Hear twelve of them](https://music-studio.linxule.com/listen).
+
+**The instruments are real.** Sheet music is played on recordings of real players: piano, guitar, harp, violin, viola, cello and double bass, flute, oboe, clarinet, bassoon, two saxophones, trumpet, trombone, tuba, horn, glockenspiel, marimba, xylophone, timpani and string sections. Most were recorded soft, medium and loud, and the score's dynamics choose between them. The rest of the 128 General MIDI instruments, and the drums, sound as before.
+
+What you will notice:
+
+- **Strings and winds play on the beat.** The old strings spoke about a tenth of a second late and died away in a long note; these hold for as long as the note does.
+- **"pizz." and "arco" are played.** 0.15.0 understood them and did nothing.
+- **One piece is about as loud as the next.** Each is brought to the same loudness (about -16 LUFS) with a single gain for all of it, before you hear it, or within a few seconds of pressing Play. Loud pieces come down, so a fortissimo stands out again instead of being squeezed flat; soft ones come up by 6 dB at most. Muting a part or changing a bar does not move it, not after Stop and Play either, and a saved file is as loud as what you heard. Only a piece that has grown much louder line by line comes down slowly, so that the limiter does not crush it. Another piece that takes over, or a new version from the AI, brings its own. A piece that waits for your hands is weighed as it sounds untouched; one that speaks, sings or listens to the microphone is as loud as before. This goes for old links as well, so a very loud piece sounds softer than it did.
+- **The first note is as loud as the ones after it.** It used to come through muffled, live and in saved files.
+- **Players sit from left to right** in the order of the score. Two violins are heard as two.
+- **The Stage has a figure for each player**, standing where it is heard. A quartet is four people, not a violin, a viola and a cello, and joining the second violin leaves the first one playing. The staves of a piano (`%%score {R L}`) are one piano. Nothing is lit until you press Play.
+- **The Stage is a room, and its instruments are played.** The players sit together on a floor, and you can look at them from every side. Bows draw for as long as a note lasts, sticks and mallets land on the beat, keys go down. The view goes up to whoever plays alone and is back before the others come in. Press an instrument to go up to it yourself, and press its keys, strings or drums there. However you zoom and turn, going out ends at the whole band. It used to leave the picture cut off.
+- **Woodwinds, brass and a harp have their own instruments on the Stage**: soprano, alto, tenor and baritone saxophone, oboe, English horn, bassoon, trumpet, trombone, horn, tuba, and a harp with 47 strings. The keys, the valves and the slide take the fingering of the note. All of these used to be a keyboard with a name on it.
+- **A voice plays the instrument it is called after.** A quartet written as Vln I, Vln II, Vla and Cello used to be four pianos unless each voice also had a `%%MIDI program` line, which still decides where there is one. The AI is told who plays what.
+- **Lines break better on a phone.** The bars of a line that is too wide are shared out evenly, instead of filling each line and leaving one bar over.
+- **Nothing falls off the page.** On narrow screens notes could disappear or be drawn twice under very long words, or after a tempo change beside a repeat sign, and some scores never finished drawing. Of 12,000 random scores made to be hard, 0.15.0 damaged 439 and hung on 17; this one damages 4 and hangs on none.
+- **A second piece does not wait for the first one.** Press another while the first is still fetching its sounds, and the new one's come first. A recording that is broken or never arrives is replaced or given up, and never keeps a piece waiting.
+- **A press on Play stops the wait for sounds**, and shows that it would. The last press wins, whatever was on its way.
+- A line written with `&` plays on its voice's instrument, not on a piano.
+- `%%barsperstaff` is kept to, where that many bars fit.
+- **A saved pattern has what one hears.** Sounds that the code makes itself (`registerSound`) are in the file, and what cannot be in it, a part that plays by MIDI for instance, is named after saving instead of being replaced by another sound. The music no longer stumbles while a file is made.
+- An instrument is found by the word people have for it: "saxophone", "harp", "strings" and "violins" used to play a piano, a harpsichord or something else.
+- Words under a score are printed and not sung, and the AI is told so before it promises a song.
+- **A sound that cannot be fetched is named**, on the page and to the AI. Everything used to light up over a silent part.
+- **Stop in a pattern is silent at once**, long notes, rooms and echoes included, and what plays next begins clean. When a new version takes over at the bar, a held note that it still has rings on, a chord ends as it is written, and a drone that is gone from the code ends there. When another piece takes over, the notes of the one before end. Rooms and echoes ring out as they were, behind their own filter and no louder than before, also when you mute the part that they came from. A key you hold yourself sounds until you let it go.
+- A tempo you write into a pattern yourself is no longer overruled by the one the AI asked for.
+- On the Stage, letters go on playing after you close a view with the keyboard.
+- What a listener did just before a live session's player was closed reaches the AI.
+- In patterns, `sing()` no longer cuts off a short word with another right behind it, and visuals written after a regular expression are seen.
+- Play and Pause do what they say for screen readers too.
+
+**Patterns: the AI is told what it wrote.** The server on your own computer (`npx mcp-music-studio`) now reads every pattern note by note before it answers. The AI learns who plays what under the names in its code, the key and the chords, the form with its bars, and what is likely to go wrong when you listen: a part nobody will hear, a drum line of sixteen steps of which one is played, a tune that got lost on its way, two parts that share one echo and want two. Before, it was told only that the code can be read. The hosted server, as in claude.ai, still says no more than that; what a pattern does there, the player reports once it plays.
+
+**A pattern runs behind a seal before you hear it.** To find out what a pattern plays, a server has to run it, and it is a program that somebody else wrote. 0.15.2 stopped doing that. Now it runs again, inside a second JavaScript (QuickJS) that has no files, no network and nothing else of the computer it is on. Its time and its memory have a limit, and the next pattern finds nothing of the one before. What the pattern itself writes, throws or names stands in quotes in the answer. Where the reader has less than a browser (`Intl`, for one), or a piece replaces a part of the language itself, the answer says that the piece could not be read here, and does not call it a mistake. The hosted server runs no patterns, as before. A piece that would take too long to read to its end is read as far as it goes, and the AI is told how many bars that is.
+
+- **The guides for patterns are written anew**, shorter, with twelve complete pieces in as many styles and four in the gallery that are only music: an orchestra, a whole song, a string quartet cut up under a beat, gongs in a tuning of their own. In a blind comparison of 24 pieces written by the same model on twelve new requests, three readers of the same family preferred those made with the new guide 11 to 1, 11 to 1 and 10 to 2. They read the code; they did not hear it.
+- **Everything in Petri Dish and Two Decks is heard.** The bass and the kalimba of the one, and the bass and the kick of the other, had been under the rest since the day they were written: the bass 25 dB. They have a place of their own now, and the two decks are about as loud as each other.
+- **So is almost everything in First Light, Lossy Terminal and Duet.** The chords in the drop of the first two were held through a pump that a held note hears only the first step of; they are struck now, and pump. The arpeggio in First Light has an octave of its own. A second kick and a second bass that lay under the first ones, where nobody heard them, are gone.
+- **`search-music-docs` answers from Strudel's own reference**, in the version the player has, from our recipes, and from every sound by what it is like ("dusty kick"). It asks nobody else any more: Context7 is gone, and so is its key. What does nothing in this player says so. For a name that the player does not have, such as "moogbass", the answer names what is near it.
+- **`convert-abc-to-strudel` keeps all voices**, each on a line of its own. It calls a tune lossless only when the pattern plays the same notes at the same time as the sheet player, and says which bars do not add up. A tune without a tempo gets the sheet player's, and words that are no tune are told so.
+- **`analyze-harmony` keeps to the key.** Its progressions are called by the numerals that give them back, in minor too: Am F C G is i-VI-III-VII. Where the key is known, the scale over a chord has the notes of the key, and over the V7 of a minor key it is the fifth mode of harmonic minor.
+- What a pattern, a score or a player in a live session writes reaches the AI in quotes and cut short, so it cannot pass for our own words.
+- **Sheet music is answered in full.** The AI is told who plays beside the score, why a style has no drums in this metre, and that a tune without a tempo runs at 180. A mark nobody knows, such as `!dolce!`, no longer refuses the whole tune: it is left out, and said with its line.
+
+- **In a terminal, no piece is a dead end.** A short one comes with a link that plays it, as before. For a longer one the AI now offers to store it for you, and does that once you say yes; it used to say that nothing had played, and leave it there.
+
+What was wrong and is put right:
+
+- **A slash chord converts to code that runs.** `D/F#` became a pattern that failed and took the tune with it; it is a chord and a bass line now. A blues in C is no longer called F major.
+- An AI that sent a score under a misspelt name was told that all was well, and you got Twinkle, Twinkle. It is told now, and sends it again.
+- Two of the ABC guide's templates taught wrong notes: the blues had no blue note and its band no chords, and the rock tune rubbed against its last chord but one.
+
+For those who install it:
+
+- **`npx mcp-music-studio` fetches one package instead of 186**, 19 MB instead of 74. TypeScript projects that import it need `zod` and `@modelcontextprotocol/server` of their own.
+- `--render-mode browser` and `html` give a pattern the whole player too: stage, visuals, controls and recording. The lighter page they used is gone, and an old "Simple player" link opens the full one. That page can join a live session as well, which these two modes used to leave out without a word.
+- The live player is 0.9 MB, and Strudel is a file beside it that browsers keep. It comes from our Worker, or from this release's npm package if that does not answer, and the player runs it only if it is the very file it was built with. If neither answers it says so and offers to try again. A player saved with `--render-mode browser` has it inside.
+- Patterns may fetch sound files from `paulrosen.github.io`, on shared pages too: the General MIDI recordings that sheet music already plays, for a score inside a pattern. The page's security policy names that one address.
+- Audio files never go above -1 dBTP, and begin with their first sound. MIDI files keep the rests at their end.
+- A MIDI file has room for fifteen instruments. What there is no room for shares with a part that rests, or the player says which part it is.
+- A second tempo is no longer skipped when it comes just after a tuplet that has one inside.
+- A tuplet of any length ends exactly when it should, and so does everything after it.
+- A sharp tied over a bar line no longer changes the notes of the next layer (`&`) in that bar.
+- No more clicks at the start of single notes: now and then one sample of the bare recording came through at full level, in the player's files too.
+- `--help` and `--version` say what they should instead of starting a server, and a port that is taken is said to be taken.
+- The local server ends when its client has gone. After it had played a pattern, it used to stay behind.
+- The recordings are served by the hosted Worker, also to local installs. If they cannot be had, the General MIDI instruments play.
+
 ## 0.15.2 — December 23, 2026
 
 **Security: if you run the server on your own computer (`npx mcp-music-studio`), please update.** Versions 0.5.0 to 0.15.1 ran every live pattern once before answering, to tell the AI what it does. The process it ran in did not hold as it should: a pattern written to do harm could reach the computer it ran on. The server does not run patterns any more. It reads them and reports a mistake with its line; only the player runs them. The hosted server never ran patterns and was not affected.

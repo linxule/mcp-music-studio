@@ -25,45 +25,59 @@ describe("play-live-pattern handler", () => {
     expect(result.content[0]?.text).toContain("Strudel pattern ready");
   });
 
-  it("says that the pattern was read, and not run", async () => {
+  it("reports what the pattern actually does", async () => {
     const result = await handlePlayLivePattern({ code: 's("bd sd")' });
 
     expect(result.isError).toBeUndefined();
     expect(result.content[0]?.text).toBe(
-      "Strudel pattern ready.\n" +
-        "Syntax checked (the JavaScript and every mini-notation string parse); not run, so unknown functions and " +
-        "sounds, and what it plays, are unverified here. After it plays, the widget reports runtime errors, missing sounds and silence back to you.\n" +
-        "It plays in the chat's editable player (MCP-app hosts such as Claude Desktop and claude.ai), which reports " +
-        "what happened — playing, an error, silence, a missing sound — into the model context; read it " +
-        "(claude.ai: read_widget_context) before saying the piece played. The server cannot tell whether a player rendered: if the user " +
-        "reports no player, this client can't play it inline and nothing has played yet. " +
-        "A stored browser link can be created with create-share-link only if the user asks to share or store this piece online.",
+      "Strudel pattern ready; the code runs. Read from its notes over 16 bars (1 bar = 1 cycle = 2 s; 120 BPM with four beats to it):\n" +
+        "- drums: kick beat 1, snare beat 3; same every bar\n" +
+        "It all comes back after 1 bar (2 s).\n" +
+        "At most 1 part and 1 note at once; 1 note a second.\n" +
+        "It plays in the chat's editable player (Claude Desktop, claude.ai and other MCP-app hosts), which reports into the " +
+        "model context whether it plays, failed or stays silent; read that (claude.ai: read_widget_context) before saying " +
+        "it played. If the user sees no player (in a terminal, for example), nothing has played yet, and the piece is too long for a link that carries it: " +
+        "offer to store it with create-share-link (30 days, anyone with the link can play it), and do that once they say yes.",
     );
   });
 
-  it("runs nothing of a pattern, whatever it says", async () => {
-    const seen = globalThis as { __ran?: boolean };
-    for (const code of ["globalThis.__ran = true; s('bd')", "await (globalThis.__ran = true); s('bd')", "while (true) {}; s('bd')", "(() => { throw new Error('ran'); })()", "await new Promise(() => {}); s('bd')"]) {
-      const result = await handlePlayLivePattern({ code });
-      expect(result.isError, code).toBeUndefined();
-      expect(seen.__ran, code).toBeUndefined();
-    }
+  it("tells the tempo that will be heard: the code's, or the bpm parameter's over it", async () => {
+    const said = async (args: { code: string; bpm?: number }) => /(\d+) BPM/.exec((await handlePlayLivePattern(args)).content[0]!.text as string)?.[1];
+    expect(await said({ code: 's("bd*4")' })).toBe("120");
+    expect(await said({ code: 'setcps(174/60/4)\ns("bd*4")' })).toBe("174");
+    expect(await said({ code: 'setcpm(35)\ns("bd*4")' })).toBe("140");
+    expect(await said({ code: 'setcps(174/60/4)\ns("bd*4")', bpm: 90 })).toBe("90");
   });
 
-  it("promises no report where no player stands in the chat", async () => {
-    const said = (await handlePlayLivePattern({ code: 's("bd sd")' }, false)).content[0]?.text;
-    expect(said).toContain("not run");
-    expect(said).not.toContain("the widget reports");
+  it("says before anything else what nobody will hear", async () => {
+    const lines = ((await handlePlayLivePattern({ code: 'stack(s("bd*4"), note("c2 e2").s("moogbass"))' })).content[0]!.text as string).split("\n");
+    expect(lines.slice(0, 2)).toEqual([
+      "Strudel pattern ready; the code runs, but not all of it is heard.",
+      expect.stringMatching(/^Silent, because the player has no such sound: "moogbass" \(use sawtooth/),
+    ]);
+    expect(lines[2]).toMatch(/^Read from its notes/);
   });
 
-  it("marks code that does not parse as an error", async () => {
+  it("falls back to the neutral receipt when validation is skipped", async () => {
+    const result = await handlePlayLivePattern({ code: 's("bd sd")' }, false);
+
+    expect(result.content[0]?.text).toBe(
+      "Strudel pattern ready. It plays in the chat's editable player (Claude Desktop, claude.ai and other MCP-app hosts), which reports into the " +
+        "model context whether it plays, failed or stays silent; read that (claude.ai: read_widget_context) before saying " +
+        "it played. If the user sees no player (in a terminal, for example), nothing has played yet, and the piece is too long for a link that carries it: " +
+        "offer to store it with create-share-link (30 days, anyone with the link can play it), and do that once they say yes.",
+    );
+    expect(result.content[0]?.text).not.toContain('"');
+  });
+
+  it("marks code that does not evaluate as an error", async () => {
     const result = await handlePlayLivePattern({ code: 's("bd sd"]' });
 
     expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toContain("does not parse");
-    // Still honest about playback, so attachPlayLink can swap that sentence
-    // for the click-to-play link.
-    expect(result.content[0]?.text).toContain("nothing has played yet");
+    expect(result.content[0]?.text).toContain("failed to evaluate");
+    // What the AI does next is to mend it, and not to hand somebody a link that plays nothing.
+    expect(result.content[0]?.text).toContain("mend it and send it again");
+    expect(result.content[0]?.text).not.toMatch(/link below|create-share-link/);
   });
 });
 
@@ -226,20 +240,19 @@ describe("visuals guide topic", () => {
     }
   });
 
-  it("mentions stage mode so visuals are written to stand alone", () => {
-    expect(text).toContain("## Stage mode");
-    expect(text).toContain("fullscreen");
+  it("says that a picture may be watched alone", () => {
+    expect(text).toContain("## Watched alone");
+    expect(text).toContain("fill the window");
   });
 
   it("warns that plain strings need single quotes (mini-notation gotcha)", () => {
-    for (const topic of [text, STRUDEL_GUIDES.tips]) {
-      expect(topic).toContain("[mini] parse error");
-      expect(topic).toContain("await initHydra({ src: 'https://unpkg.com/hydra-synth@1.4.0' })");
-    }
+    for (const topic of [text, STRUDEL_GUIDES.tips]) expect(topic).toContain("[mini] parse error");
+    expect(text).toContain("await initHydra({ src: 'https://unpkg.com/hydra-synth@1.4.0' })");
+    expect(STRUDEL_GUIDES.tips).toContain("Single quotes for plain text");
   });
 
-  it("advanced topic points at visuals instead of duplicating it", () => {
-    expect(STRUDEL_GUIDES.advanced).toContain('"visuals" topic');
+  it("the other topics leave the draw methods to visuals", () => {
+    expect(STRUDEL_GUIDES.tips).toContain("topic\n'visuals'");
     expect(STRUDEL_GUIDES.advanced).not.toContain("### pianoroll options");
   });
 });

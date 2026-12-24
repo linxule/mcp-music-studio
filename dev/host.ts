@@ -7,10 +7,8 @@
 // own host side (AppBridge + PostMessageTransport) rather than hand-rolled
 // JSON-RPC, so the handshake and schemas are exactly the real ones.
 //
-// ⚠️ This harness does NOT enforce the widget's CSP. The real host applies the
-// `csp` from `_meta.ui` (STRUDEL_CSP / SHEET_CSP in src/shared/tool-defs.ts), so
-// any CDN or fetch origin that works here must still be declared there or it
-// will be blocked in Claude Desktop.
+// The player gets the policy that a host makes of the `csp` in `_meta.ui` (STRUDEL_CSP / SHEET_CSP in
+// src/shared/tool-defs.ts): dev/vite.config.ts sends it. An address that is not declared there is refused here too.
 //
 // The iframe is same-origin and unsandboxed by default, which lets you poke at
 // the widget's globals from DevTools (`__harness.win.strudel`). Tick "sandbox
@@ -38,6 +36,11 @@ const WIDGET_SRC: Record<string, string> = {
   strudel: "/widgets/strudel-app.html",
   abc: "/widgets/mcp-app.html",
 };
+
+/** `?theme=light`, and `?host=Claude` for the widgets as a chat host has them, without the review panel of this one. */
+const query = new URLSearchParams(location.search);
+const theme = query.get("theme") === "light" ? "light" as const : "dark" as const;
+document.documentElement.dataset.host = theme;
 
 let bridge: AppBridge | null = null;
 let iframe: HTMLIFrameElement | null = null;
@@ -75,7 +78,7 @@ function hostContext() {
     ? { height: Math.round(frameWrap.clientHeight), width }
     : { maxHeight: sizingMaxHeight(), width };
   return {
-    theme: "dark" as const,
+    theme,
     displayMode,
     availableDisplayModes: ["inline", "fullscreen"] as DisplayMode[],
     containerDimensions,
@@ -215,7 +218,7 @@ async function mountFrame(): Promise<void> {
   // can never race ahead of our listener.
   const b = new AppBridge(
     null,
-    { name: "MusicStudioDevHost", version: "0.0.0" },
+    { name: query.get("host") ?? "MusicStudioDevHost", version: "0.0.0" },
     {
       openLinks: {},
       downloadFile: {},
@@ -275,6 +278,7 @@ function wireBridge(b: AppBridge): void {
   };
 
   b.onupdatemodelcontext = async ({ content, structuredContent }) => {
+    lastModelContext = { content: content as { text?: string }[] };
     const extra = structuredContent ? ` structured=${JSON.stringify(structuredContent)}` : "";
     log("in", `ui/update-model-context — ${describeContent(content as unknown[])}${extra}`);
     return {};
@@ -320,6 +324,8 @@ function resultTextFor(args: Record<string, unknown>): string {
 
 /** The last ui/download-file contents, for scripts that want the bytes. */
 let lastDownload: unknown[] | null = null;
+/** What the model would read now: a host keeps the last message only. */
+let lastModelContext: { content: { text?: string }[] } | null = null;
 /** Every ui/download-file's contents, oldest first (a video + its setlist arrive as two). */
 const downloads: unknown[][] = [];
 
@@ -423,6 +429,7 @@ void mountFrame();
   send: () => sendToolInput(),
   replay: replayLastCall,
   get lastDownload() { return lastDownload; },
+  get lastModelContext() { return lastModelContext; },
   downloads,
   mount: mountFrame,
   setResultMeta(meta: Record<string, unknown>) {

@@ -2,10 +2,12 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+import { buildHearing } from "./scripts/build-hearing.mjs";
 import { buildReader } from "./scripts/build-reader.mjs";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 await buildReader();
+await buildHearing();
 
 // The Worker imports the built widgets as text (`wrangler.config.ts` -> rules: Text).
 // Vite has its own opinions about .html, so teach the test runner the same rule.
@@ -17,7 +19,7 @@ const htmlAsText = {
   enforce: "pre" as const,
   resolveId(source: string, importer?: string) {
     if (source.startsWith(HTML_PREFIX)) return source;
-    if (!source.endsWith(".html")) return null;
+    if (!/\.(?:html|txt|wasm)$/.test(source)) return null;
     const file =
       importer && source.startsWith(".")
         ? path.resolve(path.dirname(importer), source)
@@ -27,6 +29,8 @@ const htmlAsText = {
   load(id: string) {
     if (!id.startsWith(HTML_PREFIX)) return null;
     const file = id.slice(HTML_PREFIX.length);
+    // There it is a module that has been compiled when the Worker was deployed.
+    if (file.endsWith(".wasm")) return `import { readFileSync } from "node:fs"; export default new WebAssembly.Module(readFileSync(${JSON.stringify(file)}));`;
     const text = existsSync(file)
       ? readFileSync(file, "utf-8")
       : "<!doctype html><!-- dist not built: vitest html stub -->";
@@ -37,6 +41,7 @@ const htmlAsText = {
 const ISOLATED_TESTS = [
   "tests/audio-unlock.test.ts",
   "tests/recording.test.ts",
+  "tests/search-docs.test.ts",
   "tests/strudel-app-modules.test.ts",
   "tests/strudel-validate-isolation.test.ts",
   "tests/studio-review.test.ts",
@@ -46,26 +51,13 @@ const ISOLATED_TESTS = [
 const sharedTest = {
   environment: "node" as const,
   deps: { moduleDirectories: ["/node_modules/", "/node_modules.nosync/"] },
-  server: {
-    deps: {
-      inline: [/@strudel\//, /@kabelsalat\//],
-    },
-  },
+  // Ends what never ends. How fast something is, is asked where it matters, not by every test on a busy machine.
+  setupFiles: ["tests/chance.ts"],
+  testTimeout: 180_000,
 };
 
 export default defineConfig({
   plugins: [htmlAsText],
-  resolve: {
-    alias: [
-      {
-        find: /^@kabelsalat\/web$/,
-        replacement: path.resolve(
-          root,
-          "node_modules/@kabelsalat/web/dist/index.mjs",
-        ),
-      },
-    ],
-  },
   test: {
     ...sharedTest,
     projects: [

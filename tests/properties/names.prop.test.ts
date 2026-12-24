@@ -7,9 +7,8 @@ import { staticCheckStrudel } from "../../src/shared/strudel-static-check";
 
 describe("names that come from outside", () => {
   it("never reach what every object inherits", () => {
-    fc.assert(fc.property(fc.constantFrom(...Object.getOwnPropertyNames(Object.prototype)), fc.constantFrom("", " ", "\t"), (key, pad) => {
-      expect([findInstrument(pad + key + pad), isStyleName(key), isSoundFontName(key)]).toEqual([undefined, false, false]);
-    }));
+    for (const key of Object.getOwnPropertyNames(Object.prototype)) for (const pad of ["", " ", "\t"])
+      expect([findInstrument(pad + key + pad), isStyleName(key), isSoundFontName(key)], key).toEqual([undefined, false, false]);
   });
 });
 

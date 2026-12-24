@@ -186,6 +186,9 @@ All of these are played, not only printed.
 
 ## Lyrics
 w: Twin-kle twin-kle lit-tle star
+Under the line of notes they belong to: a space or a hyphen for each note, _ holds a syllable over
+one more note, * leaves a note out. They are PRINTED, not sung: say so to whoever asked for a song.
+In a pattern, sing() does sing: get-strudel-guide, topic 'interactive'.
 
 ## Multi-Voice
 V:1 name="Melody" clef=treble
@@ -269,9 +272,16 @@ V:3
 %%MIDI program 32
 %%MIDI channel 3
 
-## Panning (stereo positioning)
-There is none: every voice comes out centred. Separate voices by register,
-instrument and volume.`,
+A voice called after an instrument plays on it: V:1 name="Vln I", V:2 name="Cello",
+V:3 name="Bb Clarinet". A program line still decides where there is one.
+
+## Bowed or plucked
+"^pizz." above a note has a violin, viola, cello or double bass pluck from there on;
+"^arco" goes back to the bow.
+
+## Where they sit
+Solo strings, brass and winds sit from left to right in the order of the score. Everyone
+else is in the middle. There is no directive for it.`,
 
   genres: `# Genre Templates
 
@@ -301,12 +311,12 @@ L:1/8
 Q:1/4=100
 K:G
 %%MIDI program 27
-%%MIDI gchord fzfz
+%%MIDI gchord fzczfzcz
 %%MIDI chordprog 27
 %%MIDI bassprog 33
-"G7"G2 B2 d2 B2 | "G7"G2 B2 d2 f2 | "G7"g2 f2 d2 B2 | "G7"G4 z4 |
-"C7"c2 e2 g2 e2 | "C7"c2 e2 g2 e2 | "G7"G2 B2 d2 B2 | "G7"G2 B2 d2 f2 |
-"D7"d2 f2 a2 f2 | "C7"c2 e2 g2 e2 | "G7"G2 B2 d2 B2 | "D7"d4 z4 |]
+"G7"G2 _B=B d2 =f2 | "G7"d2 _B=B G4 | "G7"G2 _B=B d2 =f2 | "G7"g2 =fd _B=B G2 |
+"C7"c2 _e=e g2 _b2 | "C7"g2 _e=e c4 | "G7"G2 _B=B d2 =f2 | "G7"d2 _B=B G4 |
+"D7"d2 fa c'2 a2 | "C7"g2 _e=e c2 _B2 | "G7"G2 _B=B d2 =f2 | "D7"d4 z4 |]
 
 ## Folk Song
 X:1
@@ -344,7 +354,7 @@ Q:1/4=130
 K:Em
 %%MIDI program 29
 "Em"e2 e2 e2 fg | "Em"e2 d2 B2 A2 | "C"c2 c2 c2 de | "D"d2 c2 B2 A2 |
-"Em"e2 e2 g2 e2 | "Am"a2 g2 e2 d2 | "B7"B2 d2 f2 d2 | "Em"e4 z4 |]
+"Em"e2 e2 g2 e2 | "Am"a2 g2 e2 d2 | "B7"B2 ^d2 f2 d2 | "Em"e4 z4 |]
 
 ## Bossa Nova
 X:1
@@ -457,12 +467,3 @@ All four integers are required; n is not used, write 1.
 %%MIDI chordvol 70
 %%MIDI bassvol 80`,
 };
-
-export const DEFAULT_ABC_NOTATION = `X:1
-T:Twinkle, Twinkle Little Star
-M:4/4
-L:1/4
-K:C
-C C G G | A A G2 | F F E E | D D C2 |
-G G F F | E E D2 | G G F F | E E D2 |
-C C G G | A A G2 | F F E E | D D C2 |`;

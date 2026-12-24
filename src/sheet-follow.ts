@@ -64,3 +64,22 @@ export function followScrollTarget(input: FollowInput): number | null {
   const target = Math.min(maxScroll, Math.max(0, Math.round(systemTop - FOLLOW_MARGIN_PX)));
   return Math.abs(target - scrollTop) < 2 ? null : target;
 }
+
+/** A voice named in the margin: silent, or silent because the listener plays it. */
+export interface Heard { voice: string; muted: boolean; yours: boolean }
+/**
+ * Which staves of a system, counted from 0, somebody has to see where there is no room for all of them: those of
+ * the part they play themselves, or else of whoever is left when others are silenced. Null: nobody in particular.
+ */
+export function stavesToSee(staves: readonly { voices: readonly string[] }[], names: readonly Heard[]): [first: number, last: number] | null {
+  const mine = names.filter((n) => n.yours), heard = names.filter((n) => !n.muted);
+  const wanted = mine.length ? mine : heard.length < names.length ? heard : [];
+  const at = staves.flatMap((staff, i) => (wanted.some((n) => staff.voices.includes(n.voice)) ? [i] : []));
+  return at.length ? [at[0]!, at.at(-1)!] : null;
+}
+
+/** By how much to move so that all from `top` to `bottom` is between `from` and `to`: 0 if it is, and never further than it takes. Of what is taller than that, the top is seen. */
+export function moveToSee(top: number, bottom: number, from: number, to: number): number {
+  if (top < from || bottom - top > to - from) return top - from;
+  return Math.max(0, bottom - to);
+}

@@ -345,7 +345,7 @@ const emptySchema = z.object({}).strict();
 const getSchema = z.object({ mode: modeSchema.optional() }).strict();
 const instanceSchema = z.string().uuid().describe("Widget instanceId from get-studio-state; changes when the widget is remounted.");
 const patternSchema = playLiveInputSchema.omit({ autoplay: true }).extend({ code: playLiveInputSchema.shape.code.min(1), expectedRevision: revisionSchema, instanceId: instanceSchema }).strict();
-const scoreSchema = playSheetInputSchema.extend({ abcNotation: playSheetInputSchema.shape.abcNotation.removeDefault().min(1), expectedRevision: revisionSchema, instanceId: instanceSchema }).strict();
+const scoreSchema = playSheetInputSchema.extend({ abcNotation: playSheetInputSchema.shape.abcNotation.min(1), expectedRevision: revisionSchema, instanceId: instanceSchema }).strict();
 const swapSchema = z.object({
   code: playLiveInputSchema.shape.code.min(1),
   quantize: z.number().int().min(0).max(32).optional().describe("Cycles per phrase to land on (0–32, default 4)."),

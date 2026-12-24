@@ -6,8 +6,7 @@
 // Unicode-escaping those three characters keeps the literal inert while parsing
 // to exactly the same value.
 //
-// Dependency-free so both the Node browser-fallback generators and any future
-// worker-side HTML emitter can share it.
+// Dependency-free: the Node server, the Worker and the players share it.
 // =============================================================================
 
 export function safeJsonForScript(value: unknown): string {

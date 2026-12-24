@@ -70,9 +70,32 @@ describe("the ABC guide's examples", () => {
     expect(heard("", `${row.split("%")[0]} c |`).map((s) => s.pitch)).toEqual([60, 62, 64, 65, 67, 69, 71, 72]);
   });
 
-  it("does not teach what does not exist", () => {
-    const all = Object.values(ABC_GUIDES).join("\n");
-    expect(all).not.toMatch(/^\s*%%MIDI\s+drumintro\b/im); // it is the drumIntro parameter
-    expect(all).not.toContain("applies panning automatically");
+  const all = Object.values(ABC_GUIDES).join("\n");
+  /** What is heard. A note's id is only its place in the text. */
+  const same = (sounds: ReturnType<typeof heard>) => JSON.stringify(sounds.map(({ id: _, ...sound }) => sound));
+  const PARAMS = ["", "2", "10", "40", "fcfc", "dd 36 38 90 90", "120 60 30 1"];
+
+  it("names no directive that makes no difference", () => {
+    const named = new Set([...all.matchAll(/%%MIDI ([a-z]+)/g)].map((m) => m[1]!));
+    named.delete("lines"); // "your own %%MIDI lines"
+    expect(named.size).toBeGreaterThanOrEqual(15);
+    const drum = "%%MIDI drum dddd 36 38 36 38 90 90 90 90";
+    const sounds = (...lines: string[]) => same(heard(lines.join("\n"), '"C"C D E F | "G"G A B c |'));
+    const idle = [...named].filter((name) => ![[], ["%%MIDI gchordoff"], ["%%MIDI nobeataccents"], [drum], [drum, "%%MIDI drumon"], [drum, "%%MIDI drumoff"]].some((before) =>
+      PARAMS.some((params) => sounds(...before, `%%MIDI ${name} ${params}`) !== sounds(...before))));
+    expect(idle).toEqual([]);
   });
+
+  it("the tune's own lines win over the style, above K: and below it", () => {
+    const commands = all.match(/Your own %%MIDI lines win over the style, wherever you write them: ([^.]+)\./)![1]!.split(/,\s+/);
+    expect(commands.length).toBeGreaterThanOrEqual(8);
+    const rock = (above: string, below: string) => same(soundsOf(arrange(readScore(`X:1\nM:4/4\nL:1/4\n${above}K:C\n${below}"C"C D E F | "G"G A B c |\n`), { style: "rock" })));
+    for (const command of commands) {
+      const answers = PARAMS.map((params) => { const line = `%%MIDI ${command} ${params}\n`; return [rock(line, ""), rock("", line)]; });
+      for (const [above, below] of answers) expect(above, command).toBe(below);
+      expect(answers.some(([above]) => above !== rock("", "")), command).toBe(true);
+    }
+  });
+
+  it("does not promise panning", () => expect(all).not.toContain("applies panning automatically"));
 });

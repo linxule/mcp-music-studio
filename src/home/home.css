@@ -1,90 +1,101 @@
-/* The home page is set like the first page of a printed score: whose words top
-   left, whose music top right, the title between them, and the band where the
-   staves would be. Colours are the Stage's own (src/stage/stage.css): paper, ink,
-   and one accent that only ever means "sounding". */
-@font-face { font-family: "C059"; src: url("./C059-Roman.woff2") format("woff2"); font-display: swap; }
-@font-face { font-family: "C059"; src: url("./C059-Italic.woff2") format("woff2"); font-style: italic; font-display: swap; }
+/* The front page: a printed page of music, in the inks and faces of src/marks. What one would
+   ask for is set to the music that answers it, and everything hangs from the margin where Play stands. */
+html { background: var(--ground); scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+main, footer { max-width: 1010px; margin: 0 auto; padding: 0 28px; }
+main { --margin: 62px; padding-top: clamp(28px, 6vw, 84px); }
+h1 { margin-left: var(--margin); font-size: clamp(46px, 7.4vw, 80px); line-height: 1; letter-spacing: -0.012em; }
+.top h1 { width: max-content; max-width: 100%; }
+h2 { margin: 0 0 6px var(--margin); font: 300 34px/1.15 var(--title); text-wrap: balance; }
+ol { list-style: none; }
+.lead { max-width: 27em; margin: 22px 0 0 var(--margin); font-size: 19px; line-height: 1.55; text-wrap: pretty; }
+h2 + .lead { margin-top: 0; }
+section { margin-top: clamp(44px, 7vw, 76px); }
 
-:root {
-  --paper: #f7f6f2; --ink: #1c1b19; --soft: #55524c; --rule: #cdc8bd; --accent: #c2410c; --field: #efede6;
-  --score: "C059", "Century Schoolbook", Georgia, serif;
-  --label: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-@media (prefers-color-scheme: dark) {
-  :root { --paper: #18181a; --ink: #ededef; --soft: #a3a3a9; --rule: #38383e; --accent: #ffa94d; --field: #232327; }
-}
-* { box-sizing: border-box; }
-html { background: var(--paper); color: var(--ink); -webkit-text-size-adjust: 100%; }
-body { margin: 0; font: 1.0625rem/1.5 var(--score); }
-main { max-width: 68rem; margin: 0 auto; padding: clamp(1.5rem, 4vw, 3.25rem) clamp(1rem, 4vw, 2.5rem) 0; }
-p, h1, h2, h3, ol { margin: 0; padding: 0; }
-a { color: inherit; text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
-a:hover { color: var(--accent); }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+/* ---- The title, and the band beside it ---- */
+.top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; column-gap: 28px; }
+.top > div { min-width: 0; }
+#stage > .stage { --margin: 0px; --stage-h: 250px; }
+#stage .stage-caption { min-height: 0; }
 
-.title { display: grid; grid-template-columns: 1fr auto 1fr; align-items: baseline; column-gap: 1.5rem; }
-.title h1 { font-size: clamp(2.5rem, 6.2vw, 4.5rem); font-weight: 400; line-height: 1.02; letter-spacing: -0.015em; text-align: center; }
-.poet, .composer { font-style: italic; font-size: clamp(1rem, 1.7vw, 1.25rem); }
-.composer { text-align: right; }
-.sub { grid-column: 1 / -1; justify-self: center; max-width: 36rem; margin-top: 0.75rem; text-align: center; color: var(--soft); text-wrap: balance; }
+/* ---- Lines of music ---- */
+.credit { display: flex; justify-content: space-between; margin-left: var(--margin); font-style: italic; }
+.lines { margin-top: 14px; }
+.line { position: relative; margin-left: var(--margin); padding-bottom: calc(1.5em - 15px); }
+.line + .line { margin-top: 12px; }
+.line .play, .sound .play { position: absolute; left: -48px; }
+.line .play { top: var(--middle, 20px); transform: translateY(-50%); }
+.line .open { position: absolute; right: 0; bottom: 4px; }
+.page svg { cursor: pointer; }
+/* Over the music and over a wave lies the same for a keyboard. */
+.places { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
+:is(.line, .wave):has(> .places:focus-visible) { outline: 1px solid var(--bloom); outline-offset: 4px; border-radius: 2px; }
+/* When no sound came, it is said where one pressed, and nothing moves for it. */
+.trouble { color: var(--ink); }
+.line > .trouble { position: absolute; left: 0; bottom: 2px; line-height: 20px; }
+@media (min-width: 761px) { #lines .trouble { bottom: -12px; } }
 
-.system { margin-top: clamp(1.25rem, 3vw, 2.25rem); scroll-margin-top: 0.75rem; }
-.direction { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 1rem; min-height: 3.25rem; }
-.ask { font-style: italic; font-size: clamp(1.125rem, 2.3vw, 1.5rem); line-height: 1.25; }
-.tempo { color: var(--soft); white-space: nowrap; }
-#play {
-  display: inline-flex; align-items: center; justify-content: center; gap: 0.6rem; min-width: 7rem; min-height: 3rem; padding: 0 1.25rem;
-  font: 1.125rem/1 var(--score); color: var(--paper); background: var(--ink); border: 0; border-radius: 999px; cursor: pointer;
-}
-#play:hover { background: var(--soft); }
-.glyph { width: 0; height: 0; border-style: solid; border-width: 0.44rem 0 0.44rem 0.74rem; border-color: transparent transparent transparent currentColor; }
-.playing .glyph { width: 0.78rem; height: 0.78rem; border: 0; background: currentColor; }
+/* ---- Code, and what it plays ---- */
+#code { margin-top: 18px; }
+#code .line { padding-bottom: 34px; }
+#code .play { top: 58px; }
+#code h3 { margin: 0 0 8px; font: 400 21px/1.25 var(--text); }
+.code { padding: 2px 0 8px 9px; border-left: 4px solid var(--ink); font: 400 14px/1.75 var(--mono); }
+.code pre { margin: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.code .lane { padding: 4px 0 12px; }
+.code .lane > .name { position: absolute; right: calc(100% + 24px); top: calc(50% - 8px); font: italic 16px/1 var(--text); overflow-wrap: anywhere; }
 
-#stage { margin-top: 0.75rem; border-block: 1px solid var(--rule); }
-#stage > .stage { --stage-h: clamp(250px, min(50vh, 72vw), 520px); --paper: transparent; }
-/* The page says these things itself; the close-up's own buttons (top right) stay. */
-#stage .stage-cap.tl, #stage .stage-cap.bl { display: none; }
-.press { margin-top: 0.6rem; font-size: 0.9375rem; color: var(--soft); }
+/* ---- Sounds ---- */
+.sounds { margin-top: 18px; }
+.sound { position: relative; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr) auto; align-items: center; column-gap: 28px; margin-left: var(--margin); padding: 13px 0; border-top: 1px solid var(--rule); }
+.sound:last-child { border-bottom: 1px solid var(--rule); }
+.sound .play { top: 50%; transform: translateY(-50%); }
+.sound h3 { margin: 0; font: 400 21px/1.25 var(--text); }
+.says > p:first-child { color: var(--quiet); font-size: 16px; line-height: 1.35; text-wrap: pretty; }
+.says { display: grid; align-items: center; }
+.says > * { grid-area: 1 / 1; }
+.says:has(.trouble:not(:empty)) > p:first-child { visibility: hidden; }
+.wave { position: relative; }
+.outline { display: block; width: 100%; height: 44px; cursor: pointer; }
+.outline path { fill: none; stroke: var(--ink); stroke-width: 1.4; vector-effect: non-scaling-stroke; }
+.outline .past { stroke: var(--sound); }
 
-@media (hover: none) { .with-keys { display: none; } }
+/* ---- Where to get it, and who made it ---- */
+dl { margin: 14px 0 0 var(--margin); border-top: 1px solid var(--rule); }
+dl > div { display: grid; grid-template-columns: 11em minmax(0, 1fr) auto; align-items: baseline; column-gap: 20px; padding: 12px 0; border-bottom: 1px solid var(--rule); }
+/* What a maker calls a work may have an address in it, and that is as long as it is. */
+dd { margin: 0; overflow-wrap: anywhere; }
+code { font: 400 14px/1.6 var(--mono); overflow-wrap: anywhere; }
+dd small { display: block; color: var(--quiet); font-size: 15px; }
+.credits > dl > div { grid-template-columns: 11em minmax(0, 1fr); }
+.credits dt { font-style: italic; }
+.credits p + p { margin-top: 6px; }
+footer { display: flex; flex-wrap: wrap; column-gap: 1.8em; margin-top: 56px; padding-bottom: 28px; line-height: 38px; }
+footer { padding-left: 90px; }
 
-h2 { font-size: 1.5rem; font-weight: 400; line-height: 1.2; }
-.asks, .connect { margin-top: clamp(2.5rem, 6vw, 4.5rem); }
-#movements { list-style: none; margin-top: 0.75rem; border-top: 1px solid var(--rule); counter-reset: movement; }
-#movements li { border-bottom: 1px solid var(--rule); counter-increment: movement; }
-#movements button {
-  display: grid; grid-template-columns: 2.75rem 1fr auto; align-items: baseline; gap: 0 0.5rem; width: 100%; padding: 0.95rem 0.25rem;
-  font: inherit; text-align: left; color: inherit; background: none; border: 0; cursor: pointer;
-}
-#movements button::before { content: counter(movement, upper-roman) "."; color: var(--soft); }
-#movements button:hover .m-ask, #movements button[aria-pressed="true"] .m-ask { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.25em; }
-#movements button[aria-pressed="true"]::before { color: var(--accent); }
-.m-ask { font-size: 1.25rem; line-height: 1.3; }
-.m-band { color: var(--soft); font-style: italic; }
-.code { margin-top: 1rem; }
+/* ---- A page of text ---- */
+.prose { --margin: 0px; max-width: 700px; padding-bottom: 56px; }
+.prose h1 { font-size: 46px; }
+.prose h2 { margin-top: 40px; font-size: 27px; }
+.prose p { margin-top: 12px; }
+.prose a { text-decoration-color: var(--under); text-underline-offset: 0.2em; }
+a { color: inherit; }
 
-.connect { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem 2.5rem; }
-.connect h2 { grid-column: 1 / -1; }
-.connect .way:first-of-type { grid-column: 1 / -1; }
-.way h3 { font-size: 1.0625rem; font-weight: 400; font-style: italic; }
-.way p { color: var(--soft); text-wrap: pretty; }
-.line { display: flex; align-items: stretch; margin-top: 0.45rem; background: var(--field); border-radius: 6px; overflow: hidden; }
-.line code { flex: 1; min-width: 0; padding: 0.75rem 0.9rem; font: 0.875rem/1.5 var(--label); overflow-x: auto; white-space: nowrap; }
-.line button { min-width: 5.25rem; min-height: 2.75rem; padding: 0 1rem; font: 1rem/1 var(--score); color: inherit; background: none; border: 0; border-left: 1px solid var(--rule); cursor: pointer; }
-.line button:hover { color: var(--accent); }
-
-footer { display: flex; justify-content: space-between; align-items: center; gap: 1rem; max-width: 68rem; margin: clamp(3rem, 7vw, 5rem) auto 0; padding: 1.25rem clamp(1rem, 4vw, 2.5rem) 2rem; font-size: 0.9375rem; color: var(--soft); }
-
-footer a { display: inline-flex; align-items: center; min-height: 2.75rem; }
-
-@media (max-width: 40rem) {
-  .title { grid-template-columns: 1fr 1fr; row-gap: 0.35rem; }
-  .title h1 { grid-column: 1 / -1; grid-row: 1; }
-  .poet, .composer { grid-row: 2; }
-  .sub { grid-row: 3; }
-  .direction { grid-template-columns: auto 1fr; }
-  .tempo { display: none; }
-  #movements button { grid-template-columns: 2.25rem 1fr; }
-  .m-band { grid-column: 2; }
-  .connect { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 760px) {
+  main:not(.prose) { --margin: 46px; }
+  main { padding-inline: 14px 16px; }
+  footer { padding-inline: 60px 16px; }
+  .line .play, .sound .play { left: -44px; }
+  .top { grid-template-columns: minmax(0, 1fr); row-gap: 20px; }
+  #stage > .stage { --stage-h: 190px; }
+  .lead { font-size: 18px; }
+  .line { padding-bottom: 1.4em; }
+  .top h1 { max-width: calc(100% - var(--margin)); }
+  h2 { font-size: 29px; }
+  .sound { grid-template-columns: minmax(0, 1fr) auto; row-gap: 6px; }
+  .sound .wave { grid-column: 1 / -1; grid-row: 2; }
+  .sound .play { top: 34px; }
+  dl > div { grid-template-columns: minmax(0, 1fr) auto; }
+  dt { grid-column: 1 / -1; }
+  .credits > dl > div { grid-template-columns: minmax(0, 1fr); }
 }

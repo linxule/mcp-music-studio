@@ -69,7 +69,7 @@ await sleep(1000);
 await w.click(".cm-content");
 // R4: a stray, trusted Ctrl+Enter OUTSIDE the editor must not arm a press that a
 // later programmatic evaluation (this tool play, the swaps below) could claim.
-await w.click("#status");
+await w.click("#pattern-title");
 await page.keyboard.press("Control+Enter");
 s = await read();
 r = await call("play-current-music", { mode: "live", instanceId: s.instanceId, expectedRevision: s.revision });
@@ -100,7 +100,7 @@ const boundary = swap?.cycle;
 Number.isInteger(boundary) && boundary % QUANTIZE === 0 ? ok(`the boundary is a multiple of ${QUANTIZE}`) : fail(`boundary ${boundary}`);
 r.state?.revision > s.revision && r.state?.canUndo ? ok(`revision ${s.revision} → ${r.state.revision}, undoable`) : fail(`revision/undo: ${r.state?.revision} ${r.state?.canUndo}`);
 for (let i = 0; i < 100; i++) {
-  const c = await w.evaluate(() => (typeof cycle === "function" ? cycle() : NaN));
+  const c = await w.evaluate(() => (globalThis.__player ? globalThis.__player.cycle() : NaN));
   if (c > boundary + 1.2) break;
   await sleep(100);
 }
@@ -143,7 +143,7 @@ for (let i = 0; i < 40 && !editOutcome; i++) {
 editOutcome && !editOutcome.ok && /edited before the bar/.test(editOutcome.error ?? "")
   ? ok(`an edit during the wait is not swapped in: ${editOutcome.error}`)
   : fail(`edit during wait: ${JSON.stringify(editOutcome ?? e).slice(0, 240)}`);
-const afterEdit = await w.evaluate(() => document.querySelector("strudel-editor")?.editor?.code ?? "");
+const afterEdit = await w.evaluate(() => globalThis.__player?.code ?? "");
 afterEdit.includes("// edited") ? ok("the person's edit stays in the editor") : fail(`editor after: ${afterEdit}`);
 
 // F4: a long quantize answers "queued" inside the answer window and stays readable until it lands.

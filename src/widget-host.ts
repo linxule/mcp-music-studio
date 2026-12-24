@@ -112,8 +112,8 @@ export function createModelContextSender(
 }
 
 /**
- * Run an async button action while disabling the button and optionally swapping
- * its label, restoring both in `finally`.
+ * Run a button's action, one at a time, and optionally swap its label for as
+ * long as it takes.
  */
 export async function runBusyButton(
   button: HTMLButtonElement,
@@ -122,15 +122,28 @@ export async function runBusyButton(
   onError?: (err: unknown) => void,
 ): Promise<void> {
   const idleLabel = button.textContent;
-  button.disabled = true;
-  if (busyLabel !== null) button.textContent = busyLabel;
+  await whileBusy(button, async () => {
+    if (busyLabel !== null) button.textContent = busyLabel;
+    try {
+      await action();
+    } catch (err) {
+      onError?.(err);
+    } finally {
+      if (busyLabel !== null) button.textContent = idleLabel;
+    }
+  });
+}
+
+/** Another press waits for the end of this one. The button is not disabled for that: whoever is on it with the keyboard would lose their place. */
+export async function whileBusy(button: HTMLButtonElement, action: () => Promise<void>): Promise<void> {
+  if (button.getAttribute("aria-busy") === "true") return;
+  button.setAttribute("aria-busy", "true");
+  button.setAttribute("aria-disabled", "true");
   try {
     await action();
-  } catch (err) {
-    onError?.(err);
   } finally {
-    button.disabled = false;
-    if (busyLabel !== null) button.textContent = idleLabel;
+    button.removeAttribute("aria-busy");
+    button.removeAttribute("aria-disabled");
   }
 }
 

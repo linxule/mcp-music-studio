@@ -19,7 +19,7 @@ import { playLiveInputSchema } from "./play-live-schema.js";
 import { playSheetInputSchema } from "./play-sheet-schema.js";
 export { MAX_SOURCE_CHARS, playLiveInputSchema, playSheetInputSchema };
 import { ResourceTemplate, type CallToolResult } from "@modelcontextprotocol/server";
-import { analyzeHarmonyResult, HARMONY_TASKS } from "./harmony.js";
+import { analyzeHarmonyResult, HARMONY_TASKS, irealChordSymbol } from "./harmony.js";
 import {
   convertAbcToStrudel,
   DEFAULT_STRUDEL_SOUND,
@@ -29,6 +29,9 @@ import type { Score } from "../score/read.js";
 import { ABC_GUIDE_TOPICS, ABC_GUIDES } from "../abc-guide.js";
 import { STRUDEL_GUIDE_TOPICS, STRUDEL_GUIDES } from "../strudel-guide.js";
 import { GALLERY_IDS, STRUDEL_GALLERY } from "../strudel-gallery.js";
+import { held, oneLine, quoted, several, theirs, thrown } from "./theirs.js";
+import { STRUDEL_STYLES, STYLE_IDS } from "../strudel-styles.js";
+import { searchStrudel } from "./strudel-search.js";
 import {
   CREATE_SHARE_ANNOTATIONS,
   CREATE_SHARE_DESCRIPTION,
@@ -36,12 +39,9 @@ import {
   createShareResult,
 } from "./share-tool.js";
 import type { SharePayload } from "./share-url.js";
-// Type-only: the validator itself (and the ~200 KiB of Strudel behind it) is
-// imported by each transport's handler, not by this module. The shape comes
-// from the types leaf rather than from strudel-validate.ts on purpose: this
-// module is shared with the Cloudflare Worker, which typechecks against
-// @cloudflare/workers-types, and the validator reaches node:child_process and
-// node:vm (see strudel-validate-host.ts) — neither of which exists in workerd.
+// Type-only: each transport's handler has its own reader of patterns, and this module
+// is shared by both. The local one starts a child process (strudel-validate-host.ts),
+// which workerd does not have.
 import type { StrudelValidation } from "./strudel-validation-types.js";
 import { VERSION } from "../version.js";
 
@@ -110,7 +110,7 @@ export const SERVER_INSTRUCTIONS =
   "a spoken duet, a drum grid for two ('gallery'); and live " +
   "sessions for jamming back and forth (play-live-pattern session: true, then update-session / get-session). " +
   "Playback stores nothing (a live session keeps its log until 2 hours idle). " +
-  "create-share-link uploads a piece for 30 days, only when the user asks to share it.";
+  "create-share-link uploads a piece for 30 days, only when the user asks for that or agrees to it.";
 
 // -----------------------------------------------------------------------------
 // Server identity — icon + website (emitted verbatim in serverInfo by both
@@ -198,8 +198,8 @@ export const GUIDE_TOOL_ANNOTATIONS = {
 export const SEARCH_TOOL_ANNOTATIONS = {
   readOnlyHint: true,
   destructiveHint: false,
-  idempotentHint: false,
-  openWorldHint: true, // hits an external API (context7.com)
+  idempotentHint: true,
+  openWorldHint: false,
 } as const;
 
 // -----------------------------------------------------------------------------
@@ -207,11 +207,13 @@ export const SEARCH_TOOL_ANNOTATIONS = {
 // -----------------------------------------------------------------------------
 
 export const SHEET_CSP: { connectDomains: string[] } = {
-  connectDomains: ["https://paulrosen.github.io"],
+  // The General MIDI banks, and the recordings of real instruments (src/sound/recorded.ts).
+  connectDomains: ["https://paulrosen.github.io", WEBSITE_URL],
 };
 
 export const STRUDEL_CSP: { resourceDomains: string[]; connectDomains: string[] } = {
-  resourceDomains: ["https://unpkg.com", "https://cdn.jsdelivr.net"],
+  // Strudel itself, a script of ours: from our Worker, and from our npm package if that does not answer. Hydra too is at unpkg.
+  resourceDomains: [WEBSITE_URL, "https://unpkg.com", "https://cdn.jsdelivr.net"],
   connectDomains: [
     "https://unpkg.com",
     "https://raw.githubusercontent.com",
@@ -223,9 +225,11 @@ export const STRUDEL_CSP: { resourceDomains: string[]; connectDomains: string[] 
     // the sound is never registered (silent layer, no error).
     "https://shabda.ndre.gr",
     "https://cdn.freesound.org",
+    // score() plays what sheet music is played with: our recordings, and these where we have none.
+    ...SHEET_CSP.connectDomains.filter((domain) => domain !== WEBSITE_URL),
     // say(): spoken lines rendered by our own Worker (GET /tts) and loaded as
     // samples. Our origin only — no third-party TTS is reachable from the widget.
-    "https://music-studio.linxule.com",
+    WEBSITE_URL,
   ],
 };
 
@@ -274,18 +278,16 @@ export const PLAY_SHEET_FALLBACK_SUFFIX =
 // The honest tail — and the click-to-play link that can now replace it
 // -----------------------------------------------------------------------------
 //
-// Neither transport can tell whether the caller renders ext-apps widgets (the
-// SDK strips inbound capabilities.extensions, and the stateless worker never
-// replays `initialize`), so both play tools end on a sentence that refuses to
-// claim playback. When a hosted player URL is available that sentence changes
-// from a dead end into an instruction — see `attachPlayLink`.
+// Neither transport can tell whether the user sees a player, so both play tools
+// end on what to do if not: hand over the link where one fits (`attachPlayLink`),
+// and else offer to store the piece. Storing needs the user's yes.
 
 export const NO_INLINE_PLAYER_TAIL =
-  "The server cannot tell whether a player rendered: if the user reports no player, this client can't play it inline and nothing has played yet. " +
-  "A stored browser link can be created with create-share-link only if the user asks to share or store this piece online.";
+  "If the user sees no player (in a terminal, for example), nothing has played yet, and the piece is too long for a link that carries it: " +
+  "offer to store it with create-share-link (30 days, anyone with the link can play it), and do that once they say yes.";
 
 export const NO_INLINE_PLAYER_TAIL_WITH_LINK =
-  "The server cannot tell whether a player rendered: if the user reports no player, this client can't play it inline — give them the link below to play it in the browser.";
+  "If the user sees no player (in a terminal, for example), nothing has played yet: give them the link below, which plays it in the browser.";
 
 /** Prefix of the line carrying the hosted player URL. */
 export const PLAY_LINK_PREFIX = "\u25b6 Play in browser: ";
@@ -298,9 +300,8 @@ export const PLAY_LINK_NAME = "Play in browser";
  * Deliberately does NOT assert that anything played — a terminal client sees only this
  * text (no widget), so claiming playback would mislead the agent.
  */
-export const PLAY_SHEET_NEUTRAL_TEXT =
-  "Sheet music ready. It renders as an interactive, playable score in MCP-app hosts " +
-  `(e.g. Claude Desktop, claude.ai). ${NO_INLINE_PLAYER_TAIL}`;
+const PLAY_SHEET_TAIL = `It renders as an interactive, playable score in MCP-app hosts (e.g. Claude Desktop, claude.ai). ${NO_INLINE_PLAYER_TAIL}`;
+export const PLAY_SHEET_NEUTRAL_TEXT = `Sheet music ready. ${PLAY_SHEET_TAIL}`;
 
 /**
  * Stamp a play result with a fresh `_meta.viewUUID` — the ext-apps SDK's
@@ -334,12 +335,8 @@ export function withViewId(
  * broken ABC renders as a broken score, but broken Strudel lands in an EDITABLE
  * REPL, so the link is where the user goes to fix it.
  *
- * Not every result ends on the honest tail — `createPlaySheetMusicResult`'s
- * "parsed with warnings" branch does not — and when the swap finds nowhere to
- * land, the `resource_link` used to be appended alone: a bare link block that no
- * prose in the result mentions or explains. So when nothing was swapped, the
- * link line is appended as its own text block first, and the `resource_link`
- * always has something introducing it.
+ * A result without the tail (a pattern that fails) gets the link line as a text
+ * block of its own, so that the `resource_link` always has something introducing it.
  */
 export function attachPlayLink(
   result: CallToolResult,
@@ -352,8 +349,7 @@ export function attachPlayLink(
 
   let linked = false;
   const content = result.content.map((block) => {
-    // The tail is not always final — the local server appends a --render-mode
-    // hint after it — so swap it in place and put the link at the very end.
+    // The tail is not always final, so swap it in place and put the link at the very end.
     if (linked || block.type !== "text" || !block.text.includes(NO_INLINE_PLAYER_TAIL)) {
       return block;
     }
@@ -373,7 +369,7 @@ export function attachPlayLink(
       // text before handing over a link block on its own.
       ...(linked
         ? []
-        : [{ type: "text" as const, text: `${PLAY_LINK_PREFIX}${url}` }]),
+        : [{ type: "text" as const, text: `${result.isError ? "The code as it is, to mend by hand: " : PLAY_LINK_PREFIX}${url}` }]),
       {
         type: "resource_link" as const,
         uri: url,
@@ -403,7 +399,7 @@ export const MAX_HARMONY_ITEMS = 64;
 
 export const PLAY_LIVE_BASE_DESCRIPTION =
   "Live-code music in Strudel (TidalCycles mini-notation in JavaScript) and play it in a player the user can edit. " +
-  "Layer drums, bass and melody with stack(): 71 drum-machine banks, 128 GM instruments, synths and a full effects chain. " +
+  "Layer parts with stack(): synths, 71 drum machines, recorded players (violin, horn, upright bass), 128 GM instruments, effects. " +
   "Add .pianoroll() for a live piano roll (or .punchcard()/.scope()/.spectrum(), one per pattern), " +
   "pass `visuals` for a ready-made animation and `theme` for the editor colours. " +
   "Each call creates a NEW player. " +
@@ -422,52 +418,40 @@ export const PLAY_LIVE_FALLBACK_SUFFIX =
   "\n\nThe Strudel REPL is delivered as HTML or opened in the browser.";
 
 
-/** What a server knows of a pattern: it was read, not run. Its code runs in the player and nowhere else. */
-export const PLAY_LIVE_PARSED =
-  "Syntax checked (the JavaScript and every mini-notation string parse); not run, so unknown functions and " +
-  "sounds, and what it plays, are unverified here.";
-/** …and where the player stands in the chat, it reports. */
-export const PLAY_LIVE_PARSED_AND_HEARD =
-  `${PLAY_LIVE_PARSED} After it plays, the widget reports runtime errors, missing sounds and silence back to you.`;
+/** The hosted server answers everybody from one place, and runs nobody's pattern there. */
+export const PLAY_LIVE_UNVALIDATED_REMOTE =
+  "Syntax checked (the JavaScript and every mini-notation string parse); not run on this server, so unknown functions and " +
+  "sounds, and what it plays, are unverified here. " +
+  "After it plays, the widget reports runtime errors, missing sounds and silence back to you.";
 
 /** Where the pattern actually plays — the one sentence every branch ends on. */
 const PLAY_LIVE_PLAYBACK_TAIL =
-  "It plays in the chat's editable player (MCP-app hosts such as Claude Desktop and claude.ai), which reports " +
-  "what happened — playing, an error, silence, a missing sound — into the model context; read it " +
-  `(claude.ai: read_widget_context) before saying the piece played. ${NO_INLINE_PLAYER_TAIL}`;
+  "It plays in the chat's editable player (Claude Desktop, claude.ai and other MCP-app hosts), which reports into the " +
+  "model context whether it plays, failed or stays silent; read that (claude.ai: read_widget_context) before saying " +
+  `it played. ${NO_INLINE_PLAYER_TAIL}`;
 
-/** Trim float noise off a cps computed as e.g. 120/60/4. */
-const showCps = (cps: number) => String(Math.round(cps * 1000) / 1000);
+/** An answer without what only holds where the player is in the chat: --render-mode browser and html hand it over themselves. */
+export const outOfChat = (result: CallToolResult): CallToolResult => ({
+  ...result,
+  content: result.content.map((block) => (block.type === "text" ? { ...block, text: [PLAY_LIVE_PLAYBACK_TAIL, PLAY_SHEET_TAIL].reduce((left, says) => left.replace(says, ""), block.text).trim() } : block)),
+});
 
-/** The "parses OK: ..." clause — what the server can actually vouch for. */
-function summariseValidation(v: StrudelValidation): string {
-  const parts: string[] = [];
-  if (v.layers) parts.push(`${v.layers} layers`);
-  if (v.eventsPerCycle !== undefined) parts.push(`${v.eventsPerCycle} events/cycle`);
-  if (v.cps !== undefined) parts.push(`cps ${showCps(v.cps)}`);
-  if (v.sounds?.length) {
-    // A samples() call registers names this server cannot see, so "unknown"
-    // there means unverifiable, not wrong — say so rather than crying wolf.
-    const qualifier = v.sampleUrls?.length
-      ? " (custom samples loaded — names not checked)"
-      : v.unregistered?.length
-        ? ""
-        : " (all registered)";
-    parts.push(`sounds: ${v.sounds.join(" ")}${qualifier}`);
-  } else if (v.usesNotes) {
-    parts.push("notes with no sound named (plays on the default triangle synth)");
-  }
-  if (v.usesHydra) parts.push("Hydra background: yes (parse-checked only — shader calls and a.fft are not executed here)");
-  if (v.visuals?.length) parts.push(`visuals: ${v.visuals.join(", ")}`);
-  return parts.join(", ");
-}
+/** What a model calls something that has another name here. The two play tools differ in the tempo. */
+const MEANT: Record<string, string> = { bpm: "tempo", tempo: "bpm", instruments: "instrument" };
+/** A play tool that says what it has no place for. Dropped in silence, a tempo under another name plays at the wrong one. */
+export const answering = <S extends z.ZodObject>(schema: S, handler: (args: z.infer<S>) => Promise<CallToolResult>) => async (given: Record<string, unknown>): Promise<CallToolResult> => {
+  const has = (name: string) => Object.hasOwn(schema.shape, name), strays = Object.keys(given).filter((name) => !has(name)).slice(0, 4);
+  const result = await handler(Object.fromEntries(Object.entries(given).filter(([name]) => has(name))) as z.infer<S>);
+  if (!strays.length) return result;
+  const says = strays.map((name) => { const meant = Object.hasOwn(MEANT, name) ? MEANT[name]! : ""; return `${quoted(name, 40)}${has(meant) ? ` (here it is ${meant})` : ""}`; });
+  return { ...result, content: [...result.content, { type: "text", text: `Left out, because this tool has no such argument: ${says.join(", ")}.` }] };
+};
 
 /**
  * What the `visuals` / `theme` parameters will do. The preset is folded into
  * the code by the WIDGET (applyVisualPreset), after validation, so nothing in
- * the validation summary can vouch for it — say so, or a terminal client that
- * passed visuals: "hydra-kaleid" reads "parses OK: 3 layers" and cannot tell
- * whether the parameter did anything.
+ * the reading can vouch for it — say so, or a terminal client that passed
+ * visuals: "hydra-kaleid" cannot tell whether the parameter did anything.
  */
 function presetNotes(args: { visuals?: string; theme?: string }): string[] {
   const notes: string[] = [];
@@ -481,26 +465,42 @@ function presetNotes(args: { visuals?: string; theme?: string }): string[] {
   return notes;
 }
 
-/** Lines that qualify an otherwise-OK result. */
-function validationWarnings(v: StrudelValidation): string[] {
+/** Characters. Whatever a pattern contains, an answer about it ends here. */
+const MOST_ANSWER = 7000;
+
+/** What is known to be silent, or not to run, in a pattern that evaluates. */
+export function validationWarnings(v: StrudelValidation): string[] {
   const warnings: string[] = [];
-  if (v.eventsPerCycle === 0) {
+  // With a reading it only begins later, and the form says when.
+  if (!v.unread && v.eventsPerCycle === 0 && !v.reading?.startsWith("Read from")) {
     warnings.push(
-      "This pattern produces no events over the cycles queried — it evaluates, " +
-        "but nothing will be heard.",
+      "Silent: nothing begins in the first 4 cycles. The LAST expression is what plays, so the pattern goes after setcps(), all() and declarations.",
     );
-  }
-  for (const warning of v.warnings ?? []) {
-    warnings.push(`${warning} — the music still plays, but that visual or reaction won't.`);
   }
   if (v.unregistered?.length) {
-    warnings.push(
-      `Sounds not in the default banks: ${v.unregistered.join(", ")} — they will be ` +
-        "silent unless samples() loads them.",
-    );
+    const says = v.unregistered.map((name) => (v.instead?.[name] ? `${theirs(name, 40)} (use ${v.instead[name]})` : theirs(name, 40)));
+    warnings.push(`Silent, because the player has no such sound: ${several(says)}. Only samples() can add one.`);
   }
+  if (v.unknownChords?.length) {
+    const says = v.unknownChords.map((name) => { const known = irealChordSymbol(name); return known && known !== name ? `${theirs(name, 24)} (write ${theirs(known, 24)})` : theirs(name, 24); });
+    warnings.push(`Silent, because Strudel does not know the chord: ${several(says)}.`);
+  }
+  if (v.idleSum) {
+    warnings.push('No effect: a bare number added to, or multiplied with, a pattern of notes or sounds, as in note("c3").add(12). Name what it is for: .add(note(12)), .add(n(2)), .mul(gain(.5)).');
+  }
+  for (const warning of (v.warnings ?? []).slice(0, 8).map((w) => oneLine(w, 300))) {
+    // What a score has wrong is said in full where it was read (src/score/check.ts).
+    warnings.push(warning.startsWith("score(") ? warning : `${warning} — the music still plays, but that visual or reaction won't.`);
+  }
+  if (v.sampleUrls?.length) warnings.push("samples() loads sounds of its own: their names are not checked here.");
+  if (v.missed && !v.unread) warnings.push(`It asked for ${quoted(v.missed, 60)}, which a browser has and this reader has not: in the player it may play something else than what is said here.`);
+  if (v.usesHydra) warnings.push("The Hydra shader is not run here, so a mistake in it only shows in the player.");
   return warnings;
 }
+
+/** For a pattern that nothing is known to be wrong with, and that could not be read. */
+const unreadNote = (why: string): string =>
+  `It could not be read here: ${why}. So nothing is known yet of whether it runs and what it plays. After it plays, the widget reports errors, missing sounds and silence back to you.`;
 
 /**
  * Build the play-live-pattern tool result.
@@ -520,7 +520,7 @@ export function buildPlayLiveResult(
    */
   unvalidatedNote?: string,
 ): CallToolResult {
-  const label = args.title ? `"${args.title}" — ` : "";
+  const label = args.title ? `${quoted(args.title, 120)} — ` : "";
 
   if (!validation) {
     const text = unvalidatedNote
@@ -532,7 +532,7 @@ export function buildPlayLiveResult(
   }
 
   if (!validation.ok) {
-    const { message = "unknown error", line, column } = validation.error ?? {};
+    const { message = "unknown error", line, column, ours } = validation.error ?? {};
     // Acorn puts the position on the error object; V8 puts it in the message.
     // Append it only when it isn't already there.
     const at =
@@ -545,29 +545,21 @@ export function buildPlayLiveResult(
         {
           type: "text",
           text:
-            `${label}Strudel pattern does not parse: ${message}${at}. ` +
-            `Nothing will play until it is fixed — the code is loaded in the REPL, ` +
-            `where you can edit and re-run it. ${NO_INLINE_PLAYER_TAIL}`,
+            `${label}Strudel pattern failed to evaluate: ${thrown({ message, ours })}${at}. ` +
+            "Nothing will play until it is fixed: mend it and send it again.",
         },
       ],
     };
   }
 
-  const summary = summariseValidation(validation);
-  const head = summary
-    ? `${label}Strudel pattern ready — parses OK: ${summary}.`
-    : `${label}Strudel pattern ready — parses OK.`;
-
-  return {
-    content: [
-      {
-        type: "text",
-        text: [head, ...presetNotes(args), ...validationWarnings(validation), PLAY_LIVE_PLAYBACK_TAIL].join(
-          "\n",
-        ),
-      },
-    ],
-  };
+  // What nobody will hear comes first: after "the code runs" it would be read past.
+  const warnings = validationWarnings(validation), silent = warnings.filter((w) => w.startsWith("Silent")), others = warnings.filter((w) => !w.startsWith("Silent"));
+  const runs = `${label}Strudel pattern ready; the code runs${silent.length ? `, but ${silent.some((w) => w.startsWith("Silent:")) ? "nothing" : "not all"} of it is heard.\n${silent.join("\n")}\n` : ". "}${validation.reading ?? ""}`.trim();
+  const text = [
+    held([validation.unread ? [`${label}Strudel pattern ready.`, unreadNote(validation.unread), ...silent].join("\n") : runs, ...others, ...presetNotes(args)].join("\n"), MOST_ANSWER),
+    PLAY_LIVE_PLAYBACK_TAIL,
+  ].join("\n");
+  return { content: [{ type: "text", text }] };
 }
 
 // -----------------------------------------------------------------------------
@@ -584,29 +576,28 @@ export const GET_MUSIC_GUIDE_TOPIC_DESCRIPTION =
   "Reference topic. Start with 'genres' for complete examples, 'styles' to understand presets, or 'instruments' for the full instrument list.";
 
 export const GET_STRUDEL_GUIDE_DESCRIPTION =
-  "Reference and recipes for Strudel live coding. " +
-  "Music: genres (complete templates: techno, house, dnb, ambient, jazz, lofi, synthwave), mini-notation, " +
-  "sounds (synths, 71 drum banks, 128 GM instruments, vcsl samples), effects, patterns, tips (tempo, common mistakes), " +
-  "advanced (samples, wavetables, signals, chord voicings). " +
+  "How to make good music with Strudel. " +
+  "Music: genres (20 styles, 12 with a whole piece), craft (groove, tune, build-up, form, mix), " +
+  "patterns (what to reach for), sounds (synth recipes, recorded players, drum machines), effects, mini-notation, " +
+  "tips (what fails silently, tempo), advanced (samples, wavetables, voicings). " +
   "Visuals: visuals (draw methods, presets, themes), hydra (shader backgrounds, H(pattern), the audio-reactive a.fft). " +
   "Optional modules — the code is real browser JavaScript: stage (your own canvases, onFrame/onEvent/onTap, say), " +
   "film (scenes on bars, text, narration), interactive (taps into notes, faders/pads/xy, tilt/mic, " +
-  "remember() for controls you draw, live sessions), craft (what makes a piece land), " +
-  "debugging (what the player reports back), gallery (complete pieces; fetch one with `piece`).";
+  "remember() for controls you draw, live sessions), " +
+  "debugging (what the player reports back), gallery (complete pieces, mostly to watch or play with).";
 
 export const GET_STRUDEL_GUIDE_TOPIC_DESCRIPTION =
-  "Reference topic. Start with 'genres' for working templates, " +
-  "'sounds' for instruments, 'visuals' for draw methods and presets, 'hydra' for shader backgrounds, " +
-  "'advanced' for sample loading. For a music video or film: 'craft', 'stage', 'film', then gallery piece " +
+  "Start with 'genres', then its `piece` nearest to what was asked; 'craft' before anything longer than a loop. " +
+  "'visuals' for draw methods and presets, 'hydra' for shader backgrounds. For a music video or film: 'craft', 'stage', 'film', then gallery piece " +
   "'first-light'. For taps, controls, a drawn grid or a jam: 'interactive' alone (take only the sections you need), " +
   "then gallery piece 'weather-machine' or 'trade-a-beat'.";
 
 export const getStrudelGuideInputSchema = z.object({
   topic: z.enum(STRUDEL_GUIDE_TOPICS).describe(GET_STRUDEL_GUIDE_TOPIC_DESCRIPTION),
   piece: z
-    .enum(GALLERY_IDS)
+    .enum([...STYLE_IDS, ...GALLERY_IDS] as [string, ...string[]])
     .optional()
-    .describe("With topic 'gallery': the complete code of one piece (the index lists them)."),
+    .describe("The complete code of one piece: a style from topic 'genres', or one that topic 'gallery' lists."),
 });
 
 /** get-strudel-guide, both transports. */
@@ -614,6 +605,8 @@ export function buildStrudelGuideResult({
   topic,
   piece,
 }: z.infer<typeof getStrudelGuideInputSchema>): CallToolResult {
+  const style = STRUDEL_STYLES.find((s) => s.id === piece);
+  if (style) return { content: [{ type: "text", text: `# ${style.title}: a whole piece\n\nIt runs as it is. Take over how it is built, and write your own notes.\n\n${style.code}` }] };
   if (piece) {
     const found = STRUDEL_GALLERY.find((p) => p.id === piece)!;
     const text =
@@ -625,222 +618,25 @@ export function buildStrudelGuideResult({
 }
 
 // -----------------------------------------------------------------------------
-// search-music-docs — shared core (cache + key are injected per transport)
+// search-music-docs
 // -----------------------------------------------------------------------------
 
 export const SEARCH_DOCS_DESCRIPTION =
-  "Search the Strudel documentation (strudel.cc) by meaning. Returns code examples and " +
-  "explanations. Use it when get-strudel-guide doesn't cover what you need: a specific " +
-  "function, an advanced technique, or syntax you're unsure of. For ABC notation use " +
-  "get-music-guide, which says exactly what this player plays.";
+  "Search Strudel's whole function reference, in the version this player has, and our how-tos. Ask by name " +
+  "(duckorbit) or by what should happen (the kick pushes the bass down): what it takes, code that runs, and " +
+  "whether it does anything here. For ABC notation use get-music-guide, which says exactly what this player plays.";
 
-/** Max query length accepted (code points) — bounds KV-key cardinality and upstream cost. */
+/** Max query length accepted (code points). */
 export const SEARCH_DOCS_MAX_QUERY = 500;
-
-/**
- * Hard cap on how much of the upstream response body is read, in bytes.
- *
- * `res.text()` buffers whatever context7.com sends before the result is
- * truncated to SEARCH_DOCS_MAX_CHARS — an upstream that answers with 200 MB
- * would be faithfully held in memory first (and on the Worker, that is the
- * isolate's memory). The reader stops here instead; the payload is truncated
- * for the model anyway.
- */
-export const SEARCH_DOCS_MAX_BODY_BYTES = 256 * 1024;
-
-/** How long to wait on context7.com before giving up. */
-export const SEARCH_DOCS_TIMEOUT_MS = 15_000;
 
 export const searchDocsInputSchema = z.object({
   query: z
     .string()
     .max(SEARCH_DOCS_MAX_QUERY)
-    .describe(
-      "What you want to know. Be specific. " +
-        "Good: 'how to use FM synthesis with envelope' or 'chop and slice sample manipulation'. " +
-        "Bad: 'effects' or 'help'.",
-    ),
+    .describe("What you want to know, in English. Good: 'arpeggiate a chord', 'swingBy arguments'. Bad: 'effects', 'help'."),
 });
 
-const CONTEXT7_LIBRARY_ID = "/websites/strudel_cc";
-
-/** Max chars of upstream docs returned before truncation (avoids flooding context). */
-export const SEARCH_DOCS_MAX_CHARS = 12000;
-
-export interface SearchDocsDeps {
-  /** Optional Context7 API key; used to retry once with Bearer auth on HTTP 429. */
-  apiKey?: string;
-  /** Optional cache read (e.g. Cloudflare KV). Returns cached text or null. */
-  cacheGet?: (key: string) => Promise<string | null>;
-  /** Optional cache write (e.g. Cloudflare KV, 24h TTL). */
-  cachePut?: (key: string, value: string) => Promise<void>;
-  /** Truncation cap; defaults to SEARCH_DOCS_MAX_CHARS. */
-  maxChars?: number;
-}
-
-/**
- * Cache key for a (library, query) pair.
- *
- * Workers KV caps keys at 512 BYTES, but the query is capped at 500 CODE POINTS.
- * A 500-character CJK or emoji query is 1500-2000 UTF-8 bytes, so the literal
- * key `ctx7:<library>:<query>` overflowed the limit and every KV read/write
- * threw — silently disabling the cache for exactly the queries most likely to
- * repeat. Hashing gives a fixed 77-byte ASCII key regardless of the input.
- */
-export async function buildSearchCacheKey(query: string): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(query),
-  );
-  const hex = Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-  return `ctx7:strudel:${hex}`;
-}
-
-/**
- * Truncate to `maxCodePoints` Unicode code points.
- *
- * Code points, not UTF-16 units, so an astral character straddling the cap
- * can't be split into a broken surrogate half. Walked with an index rather than
- * `Array.from(query)`, which materialised an array of every code point in the
- * input *before* applying the cap — the one allocation the cap exists to avoid.
- */
-export function truncateCodePoints(
-  value: string,
-  maxCodePoints: number,
-): string {
-  let count = 0;
-  for (let i = 0; i < value.length; ) {
-    if (count === maxCodePoints) return value.slice(0, i);
-    // A surrogate pair is one code point but two UTF-16 units.
-    i += value.codePointAt(i)! > 0xffff ? 2 : 1;
-    count++;
-  }
-  return value;
-}
-
-/**
- * Read at most `maxBytes` of a response body, then hang up.
- *
- * Falls back to `.text()` only when the runtime gave us no stream to read
- * (some fetch mocks), where the body is already in memory anyway.
- */
-async function readCappedText(
-  res: Response,
-  maxBytes: number,
-): Promise<string> {
-  const body = res.body;
-  if (!body?.getReader) return (await res.text()).slice(0, maxBytes);
-
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let text = "";
-  let total = 0;
-  try {
-    while (total < maxBytes) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value) continue;
-      const room = maxBytes - total;
-      const chunk = value.byteLength > room ? value.subarray(0, room) : value;
-      total += chunk.byteLength;
-      text += decoder.decode(chunk, { stream: true });
-    }
-    text += decoder.decode();
-  } finally {
-    // Signals the upstream we're done; the remaining bytes are never buffered.
-    await reader.cancel().catch(() => {});
-  }
-  return text;
-}
-
-export async function searchMusicDocs(
-  query: string,
-  deps: SearchDocsDeps = {},
-): Promise<CallToolResult> {
-  const maxChars = deps.maxChars ?? SEARCH_DOCS_MAX_CHARS;
-  const q = truncateCodePoints(query, SEARCH_DOCS_MAX_QUERY);
-  const cacheKey = await buildSearchCacheKey(q);
-
-  if (deps.cacheGet) {
-    try {
-      const cached = await deps.cacheGet(cacheKey);
-      if (cached) return { content: [{ type: "text", text: cached }] };
-    } catch {
-      /* cache miss/unavailable — fall through to fetch */
-    }
-  }
-
-  const params = new URLSearchParams({ libraryId: CONTEXT7_LIBRARY_ID, query: q, type: "txt" });
-  const url = `https://context7.com/api/v2/context?${params}`;
-  const apiKey = deps.apiKey ?? "";
-
-  try {
-    // Without a deadline a hung upstream pins the tool call open indefinitely
-    // (and, on the Worker, holds the request alive until the platform kills it).
-    let res = await fetch(url, {
-      signal: AbortSignal.timeout(SEARCH_DOCS_TIMEOUT_MS),
-    });
-    if (res.status === 429 && apiKey && apiKey.startsWith("ctx7sk")) {
-      res = await fetch(url, {
-        headers: { Authorization: `Bearer ${apiKey}` },
-        signal: AbortSignal.timeout(SEARCH_DOCS_TIMEOUT_MS),
-      });
-    }
-
-    if (!res.ok) {
-      return {
-        isError: true,
-        content: [
-          {
-            type: "text",
-            text: `Documentation search failed (${res.status}). Try the curated guides (get-strudel-guide, get-music-guide) instead.`,
-          },
-        ],
-      };
-    }
-
-    const raw = await readCappedText(res, SEARCH_DOCS_MAX_BODY_BYTES);
-    if (!raw || raw.trim().length === 0) {
-      return {
-        content: [
-          {
-            type: "text",
-            text: `No results found for "${q}" in the Strudel docs. Try rephrasing or use the curated guides.`,
-          },
-        ],
-      };
-    }
-
-    let text = raw;
-    if (text.length > maxChars) {
-      text =
-        text.slice(0, maxChars) +
-        `\n\n…[results truncated at ${maxChars} chars — refine your query for more specific snippets]`;
-    }
-
-    if (deps.cachePut) {
-      try {
-        await deps.cachePut(cacheKey, text);
-      } catch {
-        /* cache write best-effort */
-      }
-    }
-
-    return { content: [{ type: "text", text }] };
-  } catch (err) {
-    return {
-      isError: true,
-      content: [
-        {
-          type: "text",
-          text: `Documentation search error: ${(err as Error).message}. Use get-strudel-guide or get-music-guide as fallback.`,
-        },
-      ],
-    };
-  }
-}
+export const searchMusicDocs = (query: string): CallToolResult => ({ content: [{ type: "text", text: searchStrudel(query) }] });
 
 // -----------------------------------------------------------------------------
 // analyze-harmony — music theory helper (no UI, pure computation)
@@ -918,15 +714,10 @@ export const CONVERT_ABC_ANNOTATIONS = {
 } as const;
 
 export const CONVERT_ABC_DESCRIPTION =
-  "Turn an ABC melody into Strudel mini-notation so a scored piece can be remixed live. " +
-  "Returns runnable code — setcps() from the Q: tempo, one [...] bar group per bar inside " +
-  "note(\"<...>\"), with a chord(\"<...>\").voicing() layer stacked alongside it when the ABC " +
-  "has chord symbols (one stack(), because Strudel plays only the last expression) — " +
-  "then pass it to play-live-pattern. Durations become @ weights, rests become ~, " +
-  "triplets nest, the key signature is folded into the note names, and %%MIDI program " +
-  "picks the sound. Lists what was lost (grace notes, dynamics, repeats, lyrics, other " +
-  "voices, inline tempo changes, a short final bar, ABC's own gchord/drum accompaniment). " +
-  "Pick a single voice with `voice`; re-run per voice and stack() them for a full arrangement.";
+  "Turn an ABC tune into Strudel so a scored piece can be remixed live: every voice on a line of its own, with the " +
+  "instrument it has in the score, and the chord symbols as a layer below. Returns code that runs, for play-live-pattern: " +
+  "one [...] per bar inside note(\"<...>\"), setcps() from Q:, @ weights for lengths, ~ for rests. Lists what was lost " +
+  "(grace notes, dynamics, repeats, lyrics, tempo changes, a short last bar, ABC's own accompaniment).";
 
 export const convertAbcInputSchema = z.object({
   abcNotation: z
@@ -939,14 +730,13 @@ export const convertAbcInputSchema = z.object({
     .min(1)
     .optional()
     .describe(
-      "Which voice to convert, 1-based, counted across all staves (default 1). " +
-        "Multi-voice tunes report how many voices there are.",
+      "Only this voice, counted from 1 across all staves. Leave it out for the whole tune.",
     ),
   sound: z
     .string()
     .optional()
     .describe(
-      `Strudel sound for the melody (defaults to the tune's %%MIDI program, else "${DEFAULT_STRUDEL_SOUND}"). ` +
+      `Strudel sound for the first line (defaults to the tune's %%MIDI program, else "${DEFAULT_STRUDEL_SOUND}"). ` +
         "Use a GM soundfont name like gm_flute or gm_epiano1 — see get-strudel-guide topic 'sounds'.",
     ),
 });
@@ -1110,11 +900,6 @@ export interface SharedCapabilityServer {
 
 export interface SharedCapabilityHooks {
   createShare: (payload: SharePayload) => Promise<string>;
-  context7ApiKey?: string;
-  searchCache?: {
-    get: (key: string) => Promise<string | null>;
-    put: (key: string, value: string) => Promise<void>;
-  };
   /** The one reading of ABC. Where a hang would cost more than a request, it comes with a time limit. */
   readAbc: (abc: string) => Score | Promise<Score>;
   readSheetHtml: () => Promise<string> | string;
@@ -1184,11 +969,7 @@ export function registerSharedCapabilities(
       annotations: SEARCH_TOOL_ANNOTATIONS,
     },
     async ({ query }: z.infer<typeof searchDocsInputSchema>) =>
-      searchMusicDocs(query, {
-        apiKey: hooks.context7ApiKey,
-        cacheGet: hooks.searchCache?.get,
-        cachePut: hooks.searchCache?.put,
-      }),
+      searchMusicDocs(query),
   );
 
   server.registerTool(
@@ -1239,9 +1020,10 @@ export function registerSharedCapabilities(
     );
   }
 
-  const sheetMeta = () => ({ ui: { csp: { ...SHEET_CSP } } });
+  // The players stand on the conversation itself: no box around them.
+  const sheetMeta = () => ({ ui: { csp: { ...SHEET_CSP }, prefersBorder: false } });
   const strudelCsp = hooks.strudelCsp ?? STRUDEL_CSP;
-  const strudelMeta = () => ({ ui: { csp: { ...strudelCsp } } });
+  const strudelMeta = () => ({ ui: { csp: { ...strudelCsp }, prefersBorder: false } });
 
   server.registerResource(
     "sheet-music-any-version",

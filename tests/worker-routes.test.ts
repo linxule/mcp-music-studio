@@ -5,6 +5,7 @@ import { Client, InMemoryTransport, type CallToolResult } from "@modelcontextpro
 import worker, { WIDGET_BUILD, createMusicServer } from "../worker/src/index";
 import { createServer } from "../server";
 import { VERSION } from "../src/version";
+import { STRUDEL_FILE } from "../src/generated/strudel-file";
 import { encodeShareParam } from "../src/shared/share-url";
 import { readScore } from "../src/score/read";
 import { playSheetMusicResult } from "../src/server-logic";
@@ -14,11 +15,10 @@ import {
   NO_INLINE_PLAYER_TAIL_WITH_LINK,
   PLAY_LINK_NAME,
   PLAY_LINK_PREFIX,
-  SEARCH_DOCS_MAX_QUERY,
   SERVER_ICONS,
+  STRUDEL_RESOURCE_URI,
   WEBSITE_URL,
   attachPlayLink,
-  buildSearchCacheKey,
   uiToolMeta,
 } from "../src/shared/tool-defs";
 import {
@@ -54,6 +54,7 @@ describe("/health and /healthz", () => {
     expect(body.widgets).toEqual({
       abc: WIDGET_BUILD.abc,
       strudel: WIDGET_BUILD.strudel,
+      engine: STRUDEL_FILE,
     });
     for (const fp of [body.widgets.abc, body.widgets.strudel]) {
       expect(fp).toMatch(/^[0-9a-f]{8}-\d+$/);
@@ -95,41 +96,17 @@ describe("/health and /healthz", () => {
 });
 
 describe("/icon.png", () => {
-  it("proxies the upstream PNG as direct bytes (no redirect)", async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(
-        new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), { status: 200 }),
-      );
-
-    const res = await get("/icon.png");
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toBe("image/png");
-    expect(res.headers.get("access-control-allow-origin")).toBe("*");
-    expect(res.headers.get("cache-control")).toContain("max-age=86400");
-    expect(new Uint8Array(await res.arrayBuffer())).toEqual(
-      new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
-    );
-    expect(String(fetchSpy.mock.calls[0]?.[0])).toContain(
-      "assets/icons/logo-256.png",
-    );
+  // Cloudflare serves it before the Worker is asked, whatever stands behind a "?": worker/tests/mcp.test.mjs has it from there.
+  it("is the picture itself, among the files", () => {
+    const read = (path: string) => readFileSync(new URL(path, import.meta.url));
+    expect(read("../worker/static/icon.png").equals(read("../assets/icons/logo-256.png"))).toBe(true);
+    expect(read("../worker/static/_headers").toString()).toMatch(/^\/icon\.png\n  Access-Control-Allow-Origin: \*\n  Cache-Control: public, max-age=86400$/m);
   });
 
-  it("502s rather than relaying a non-OK upstream body as image/png", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-      new Response("<html>404 not found</html>", { status: 404 }),
-    );
-    const res = await get("/icon.png");
-    expect(res.status).toBe(502);
-    expect(res.headers.get("content-type")).not.toContain("image/png");
-    expect(await res.text()).toBe("icon unavailable");
-  });
-
-  it("502s instead of crashing when the upstream fetch throws", async () => {
-    vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new Error("DNS failure"));
-    const res = await get("/icon.png");
-    expect(res.status).toBe(502);
-    expect(await res.text()).toBe("icon unavailable");
+  it("is fetched from nowhere", async () => {
+    const fetched = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("elsewhere"));
+    for (const path of ["/icon.png", "/icon.png?a=1", "/icon.png?a=2"]) await get(path);
+    expect(fetched).not.toHaveBeenCalled();
   });
 });
 
@@ -181,18 +158,15 @@ describe("GET /play", () => {
     expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
 
     const html = await res.text();
-    const init = strudelInit(html) as { code: string; widget?: string; classic?: string };
+    const init = strudelInit(html) as { code: string; widget?: string };
     // The whole point: the pattern arrives byte for byte, quotes/newlines/& and all.
     expect(init.code).toBe(CODE);
     expect(init.widget).toBe("/widget/strudel");
-    expect(init.classic).toMatch(/^\/play\?.*classic=1/);
     expect(html).not.toContain("__SHARE_INIT__");
   });
 
-  it("keeps the standalone page behind ?classic=1", async () => {
-    const html = await (await get(`/play?${playQuery(CODE)}&classic=1`)).text();
-    expect(html).toContain("<strudel-editor");
-    expect(strudelInit(html).code).toBe(CODE);
+  it("opens the same player from an old ?classic=1 link", async () => {
+    expect(await (await get(`/play?${playQuery(CODE)}&classic=1`)).text()).toBe(await (await get(`/play?${playQuery(CODE)}`)).text());
   });
 
   it("serves the widget for the full player, framable only by this origin", async () => {
@@ -203,6 +177,18 @@ describe("GET /play", () => {
     expect(csp).toContain("https://unpkg.com");
     expect(csp).toMatch(/script-src[^;]*data:/);
     expect(await res.text()).toContain("strudel");
+  });
+
+  it("hands out a player that fetches Strudel from the Worker it came from: a lab has the file of its own build", async () => {
+    const built = (await (await get("/widget/strudel")).text()).includes(`${WEBSITE_URL}/engine/`);
+    const lab = "https://lab.example.workers.dev", server = createMusicServer({} as never, lab), client = new Client({ name: "t", version: "0" });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([client.connect(a), server.connect(b)]);
+    const { contents: [player] } = await client.readResource({ uri: STRUDEL_RESOURCE_URI });
+    if (built) expect(player.text).toContain(`${lab}/engine/`);
+    expect(player.text).not.toContain(`${WEBSITE_URL}/engine/`);
+    expect((player._meta as { ui: { csp: { resourceDomains: string[] } } }).ui.csp.resourceDomains).toContain(lab);
+    await client.close();
   });
 
   it("applies bpm through the shared tempo policy", async () => {
@@ -217,14 +203,6 @@ describe("GET /play", () => {
     for (const q of [playQuery('s("bd")'), playQuery('s("bd")', { autoplay: "1" })]) {
       expect((strudelInit(await (await get(`/play?${q}`)).text()) as Record<string, unknown>).autoplay).toBeUndefined();
     }
-    const on = await get(`/play?${playQuery('s("bd")')}&classic=1`);
-    const off = await get(`/play?${playQuery('s("bd")', { autoplay: "0" })}&classic=1`);
-    for (const response of [on, off]) {
-      const html = await response.text();
-      expect(strudelInit(html).autoplay).toBeUndefined();
-      expect(html).not.toContain("document.addEventListener('click'");
-      expect(html).toContain("Click Play to start");
-    }
   });
 
   it("the full player page frames only our widget and loads nothing else", async () => {
@@ -235,16 +213,13 @@ describe("GET /play", () => {
     expect(csp).not.toContain("unpkg");
   });
 
-  it("carries a CSP that names the same origins the widget declares", async () => {
-    const csp = (await get(`/play?${playQuery('s("bd")')}&classic=1`)).headers.get(
-      "content-security-policy",
-    )!;
+  it("gives the player it frames a CSP that names the same origins the widget declares", async () => {
+    const csp = (await get("/widget/strudel")).headers.get("content-security-policy")!;
     expect(csp).toBeTruthy();
     expect(csp).toContain("default-src 'none'");
     // Script CDN and soundfont host — without both the page is silent.
     expect(csp).toContain("https://unpkg.com");
     expect(csp).toContain("https://felixroos.github.io");
-    expect(csp).toContain("frame-ancestors 'none'");
     // superdough's AudioWorklets load from a data: URL; without this the
     // worklet synths (supersaw, pulse, crush…) are silent on this page.
     expect(csp).toMatch(/script-src[^;]*data:/);
@@ -288,7 +263,7 @@ describe("GET /score", () => {
     expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
     const html = await res.text();
     const init = strudelInit(html) as unknown as {
-      kind?: string; code?: string; title?: string; widget?: string; classic?: string; score?: Record<string, unknown>;
+      kind?: string; code?: string; title?: string; widget?: string; score?: Record<string, unknown>;
     };
     expect(init.kind).toBe("score");
     expect(init.widget).toBe("/widget/sheet");
@@ -296,7 +271,6 @@ describe("GET /score", () => {
     expect(init.score).toEqual({ abcNotation: ABC, style: "jazz", tempo: 132, transpose: -2 });
     expect(init.title).toBe("Shared tune");
     expect(init.code).toBeUndefined();
-    expect(init.classic).toBeUndefined();
     expect(html).not.toContain("__SHARE_INIT__");
     // Never autoplay: the host sends the widget autoplay: false (tests/share-player.test.ts).
     expect((init as Record<string, unknown>).autoplay).toBeUndefined();
@@ -319,8 +293,9 @@ describe("GET /score", () => {
     const csp = res.headers.get("content-security-policy")!;
     expect(csp).toContain("frame-ancestors 'self'");
     expect(csp).toContain("default-src 'none'");
-    // Soundfonts: the one origin SHEET_CSP declares.
+    // Where its sounds come from, as SHEET_CSP declares.
     expect(csp).toMatch(/connect-src[^;]*https:\/\/paulrosen\.github\.io/);
+    expect(csp).toMatch(/connect-src[^;]*https:\/\/music-studio\.linxule\.com/);
     expect(csp).not.toContain("jsdelivr");
     expect(csp).not.toMatch(/script-src[^;]*data:/);
     expect(res.headers.get("x-robots-tag")).toContain("noindex");
@@ -630,7 +605,7 @@ describe("unknown routes", () => {
   });
 });
 
-describe("/privacy, serverInfo icons, KV cache keys & attachPlayLink", () => {
+describe("/privacy, serverInfo icons & attachPlayLink", () => {
   it("serves the privacy policy without touching bindings", async () => {
     const response = await get("/privacy");
     expect(response.status).toBe(200);
@@ -638,7 +613,8 @@ describe("/privacy, serverInfo icons, KV cache keys & attachPlayLink", () => {
     const html = await response.text();
     expect(html).toContain("Privacy policy");
     expect(html).toContain("create-share-link");
-    expect(html).toContain("Context7");
+    expect(html).toContain("not passed on to anyone");
+    expect(html).not.toContain("Context7");
   });
 
   it("advertises logo icon + website in serverInfo and committed 256px SERVER_ICONS", async () => {
@@ -662,23 +638,7 @@ describe("/privacy, serverInfo icons, KV cache keys & attachPlayLink", () => {
     }
   });
 
-  it("buildSearchCacheKey produces deterministic fixed-length <=512B ASCII keys and uiToolMeta returns fresh objects", async () => {
-    const bytes = (s: string) => new TextEncoder().encode(s).byteLength;
-    const key = await buildSearchCacheKey("fm synthesis");
-    expect(key).toMatch(/^ctx7:strudel:[0-9a-f]{64}$/);
-    expect(bytes(key)).toBe(key.length);
-    for (const filler of ["q", "音", "🎹", "é"]) {
-      const k = await buildSearchCacheKey(filler.repeat(SEARCH_DOCS_MAX_QUERY));
-      expect(bytes(k)).toBeLessThanOrEqual(512);
-      expect(bytes(k)).toBe(bytes(await buildSearchCacheKey("x")));
-    }
-    const rev = await buildSearchCacheKey("reverb");
-    expect(await buildSearchCacheKey("reverb")).toBe(rev);
-    expect(await buildSearchCacheKey("delay")).not.toBe(rev);
-    expect(await buildSearchCacheKey("swing 音")).not.toBe(
-      await buildSearchCacheKey("swing 韻"),
-    );
-
+  it("uiToolMeta returns fresh objects", () => {
     const a = uiToolMeta("ui://x/y.html");
     const b = uiToolMeta("ui://x/y.html");
     expect(a).toEqual({ ui: { resourceUri: "ui://x/y.html" }, "ui/resourceUri": "ui://x/y.html" });

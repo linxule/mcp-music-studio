@@ -4,13 +4,13 @@
 
 [![npm](https://img.shields.io/npm/v/mcp-music-studio)](https://www.npmjs.com/package/mcp-music-studio) [![CI](https://github.com/linxule/mcp-music-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/linxule/mcp-music-studio/actions/workflows/ci.yml) [![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg)](https://github.com/linxule/mcp-music-studio/blob/main/LICENSE)
 
-Make music with an AI assistant, inside the chat. Ask for a song and get sheet music you can play and edit. Ask for a beat and get a live-coding player with visuals. Then edit the piece together, move its controls while it plays, or take turns with the AI.
+Ask for music in a chat, and a band comes to play it. You see who plays, you can change the music while it runs, and there is a seat for you.
 
-Music Studio is an MCP server. MCP is a standard way to give an AI assistant extra tools; you need a chat app that supports it, such as Claude. In Claude, claude.ai and other apps that support MCP Apps, the player appears in the chat. In Claude Code and other terminal apps, you get a link that opens the player in your browser.
+<a href="https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4"><img src="https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/everybody-loud.jpg" alt="Thirty-three instruments seen from above on a bright red floor: strings and winds in a wide ring, and inside it a grand piano, drums, a double bass, a guitar and a vibraphone. Across them, in large white letters: Everybody. Loud." width="800"></a>
 
-<a href="https://github.com/linxule/mcp-music-studio/releases/download/v0.5.3/mcp-music-studio-v0.5-live-set-1080p60.mp4"><img src="https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/live-set-stage.gif" alt="A Strudel pattern with its piano roll fed into a Hydra shader, then Stage mode taking the whole frame" width="720"></a>
+[Watch the film, with sound](https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4). The instruments and their sounds are the player's own. For the film we chose the seats and moved the camera ourselves.
 
-*One live set in the player. Every section is a change made while the music plays. [Watch the full video](https://github.com/linxule/mcp-music-studio/releases/download/v0.5.3/mcp-music-studio-v0.5-live-set-1080p60.mp4).*
+Music Studio is an MCP server. MCP is a standard way to give an AI assistant extra tools; you need a chat app that supports it, such as Claude. In Claude, claude.ai and other apps that support MCP Apps, the player appears in the chat. In Claude Code and other terminal apps, you get a link that opens the player in your browser; for a longer piece, the AI asks first, because that link stores the piece online.
 
 ## Quick start
 
@@ -23,15 +23,32 @@ https://music-studio.linxule.com/mcp
 - **Claude and claude.ai:** open Settings, then Connectors, add a custom connector, and paste the URL.
 - **Claude Code:** run `claude mcp add --transport http music-studio https://music-studio.linxule.com/mcp`
 
-Then ask for a song, a beat or a music video. No account is needed. Your browser may hold back sound until you tap Play in the player once.
+Then ask for music in your own words, for example:
+
+- "Something slow for strings, the day is done."
+- "Something to wash up to."
+- "A blues. Leave room for me."
+
+You do not need an account. Your browser may hold back sound until you tap Play in the player once.
 
 ## What you can make
 
-- **Sheet music.** Scores in ABC notation, drawn as sheet music and played with any of the 128 General MIDI instruments. Add a style (rock, jazz, bossa and others) for drums, bass and chords. Edit the score in place, transpose it, and download WAV or MIDI. [More about sheet music](https://github.com/linxule/mcp-music-studio/blob/main/docs/sheet-music.md)
-- **Live coding.** Patterns in [Strudel](https://strudel.cc), the JavaScript version of TidalCycles, in an editor you can change while it plays: drum machines, synths, effects, piano rolls and Hydra shader visuals that follow the music. [More about live coding](https://github.com/linxule/mcp-music-studio/blob/main/docs/live-coding.md)
+- **Sheet music.** Scores in ABC notation, drawn as sheet music and played on recordings of real strings, woodwinds, brass, piano, guitar, harp and percussion, soft or loud as the score asks. General MIDI sounds play the rest of its 128 instruments. Add a style, such as rock, jazz or bossa, and a band joins in. [More about sheet music](https://github.com/linxule/mcp-music-studio/blob/main/docs/sheet-music.md)
+- **The band.** The Stage shows an instrument for every part, and what sounds is lit, down to the key and the string. Press a name beside the music, and that player rests. You can turn the room and go up to anyone.
+- **A seat for you.** Press Play along and take over a part, with your computer keyboard, a finger, the mouse or a MIDI keyboard. Slow the music down or repeat a few bars while you learn it.
+- **Live coding.** Patterns in [Strudel](https://strudel.cc), the JavaScript version of TidalCycles, in an editor you can change while they play. Under each line of code you see the notes it makes. Effects, piano rolls and Hydra shader visuals follow the music. [More about live coding](https://github.com/linxule/mcp-music-studio/blob/main/docs/live-coding.md)
+- **Sounds to write with.** Ten drum kits and twenty-five instruments, voices, places and rooms, from a staple gun to the solar wind. All are free to use in your own music, and some ask that you name their maker. [Hear twelve short examples](https://music-studio.linxule.com/listen)
 - **Music videos and stage pieces.** Pattern code can draw, react to every note, respond to taps and speak lines in time with the music. The guide's gallery has a short film, a spoken duet and a Game of Life that composes.
 - **Play together.** A live session keeps one player open. The AI reads what you did and puts its reply on the same player, starting at the next bar. Faders, pads and your phone's motion become controls. [More about playing together](https://github.com/linxule/mcp-music-studio/blob/main/docs/playing-together.md)
-- **Share.** When a score or pattern is small enough to fit in a link, the reply includes a link that opens the full player. For a larger piece, ask for a stored link, which lasts 30 days.
+- **Keep and share.** Save a score as audio or MIDI, and a pattern as audio, video, MIDI or sheet music. When a piece is small enough to fit in a link, the reply includes a link that opens the full player. For a longer piece, say yes when the AI offers a stored link, or ask for one. It lasts 30 days, and anyone who has it can open the piece.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/under-the-bars-dark.gif"><img src="https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/under-the-bars.gif" alt="One line of sheet music with its letters under each bar. The music plays, and each note is red while it sounds. Somebody writes E2 C2 D4 under the empty fourth bar; the notes appear on the staff, and then they are played." width="800"></picture>
+
+A score in the player. Press Edit the notation and write under the bars. The staff follows, also while it plays.
+
+<img src="https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/washing-up.png" alt="The live-coding player with a piece called Washing Up. Above, a keyboard, a vibraphone, a double bass and a drum kit; below, four lines of code, and under each line the notes it makes. What sounds is red. At the foot: pause, slower, faster, Play along and Save." width="800">
+
+A pattern in the player. You can change the code while it plays.
 
 ## Tools
 
@@ -43,22 +60,22 @@ Then ask for a song, a beat or a music video. No account is needed. Your browser
 | `update-session` | Swap new code into a live session's player on the next bar or phrase |
 | `get-music-guide` | Reference for ABC notation: syntax, instruments, styles, genres |
 | `get-strudel-guide` | Reference for Strudel: sounds, effects, visuals, stage, gallery pieces |
-| `search-music-docs` | Search the Strudel documentation |
+| `search-music-docs` | Find a Strudel function, a recipe or a sound by what it should do |
 | `analyze-harmony` | Name chords, find the key, build progressions |
-| `convert-abc-to-strudel` | Turn a scored melody into a Strudel pattern |
+| `convert-abc-to-strudel` | Turn a score, with all its voices, into a Strudel pattern |
 | `create-share-link` | Store a piece for 30 days and return a link anyone can open |
 
 Parameters, prompts and the players' own tools: [tools and prompts](https://github.com/linxule/mcp-music-studio/blob/main/docs/tools.md).
 
 ## Run it on your computer
 
-The hosted URL needs no setup. To run the server locally instead, use npm:
+The hosted URL needs no setup. To run the server on your computer instead, use npm:
 
 ```bash
 claude mcp add music-studio -- npx -y mcp-music-studio --stdio
 ```
 
-Setup for Claude Desktop, Codex, Gemini CLI, VS Code, Cursor, Windsurf and others, plus render modes and HTTP mode: [install and client setup](https://github.com/linxule/mcp-music-studio/blob/main/docs/install.md).
+The player still gets its instruments and the Strudel editor from the web. Setup for Claude Desktop, Codex, Gemini CLI, VS Code, Cursor, Windsurf and others, plus render modes and HTTP mode: [install and client setup](https://github.com/linxule/mcp-music-studio/blob/main/docs/install.md).
 
 ## More
 
@@ -69,6 +86,6 @@ Setup for Claude Desktop, Codex, Gemini CLI, VS Code, Cursor, Windsurf and other
 
 ## Credits and license
 
-Forked from the [Sheet Music Server](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/sheet-music-server) example in [MCP ext-apps](https://github.com/modelcontextprotocol/ext-apps) by Anthropic (MIT). Live coding uses [Strudel](https://codeberg.org/uzu/strudel), notation uses [abc2svg](https://chiselapp.com/user/moinejf/repository/abc2svg), and shader visuals use [hydra-synth](https://hydra.ojack.xyz).
+Forked from the [Sheet Music Server](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/sheet-music-server) example in [MCP ext-apps](https://github.com/modelcontextprotocol/ext-apps) by Anthropic (MIT). Live coding uses [Strudel](https://codeberg.org/uzu/strudel), notation uses [abc2svg](https://chiselapp.com/user/moinejf/repository/abc2svg), and shader visuals use [hydra-synth](https://hydra.ojack.xyz). The recorded instruments come from the [University of Iowa Musical Instrument Samples](https://theremin.music.uiowa.edu/MIS.html) and [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE).
 
 Licensed under AGPL-3.0-or-later. The original MIT notices are in [LICENSES/MIT.txt](https://github.com/linxule/mcp-music-studio/blob/main/LICENSES/MIT.txt). See [SOURCE.md](https://github.com/linxule/mcp-music-studio/blob/main/SOURCE.md) for the corresponding source and [THIRD_PARTY_NOTICES.md](https://github.com/linxule/mcp-music-studio/blob/main/THIRD_PARTY_NOTICES.md) for dependency and audio licensing. Music you make is not automatically licensed under the software license.

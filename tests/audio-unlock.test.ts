@@ -140,14 +140,6 @@ describe("GestureAudioLatch", () => {
     expect(playTapAction(true, latch.consume())).toBe("resume-audio");
   });
 
-  it("lets the touch end events add what pointerdown could not unlock", () => {
-    // Touch: pointerdown carries no activation, pointerup/touchend do.
-    const latch = new GestureAudioLatch();
-    latch.begin(true);
-    latch.extend(false); // pointerup's resume already landed
-    expect(latch.consume()).toBe(true);
-  });
-
   it("does not let an old gesture decide a new one", () => {
     // Ctrl+Enter in the editor while blocked, then a later click on Play once
     // the music is audible: that click must stop it.
@@ -194,8 +186,8 @@ describe("strudel widget wiring", () => {
 
   it("resumes from taps, clicks and keys, but not from a touch press that may still scroll", () => {
     const install = body("const stopGestureUnlock = listenForAudioGestures(document, {", "\n});\n");
-    expect(install).toMatch(/press\(kind\) \{\s*gestureLatch\.begin\(widgetState\.isPlaying && audioIsBlockedNow\(\)\);\s*if \(kind !== "touch"\) \{\s*void ensureAudioRunning\(\);/);
-    expect(install).toMatch(/activate\(\) \{\s*gestureLatch\.extend\(widgetState\.isPlaying && audioIsBlockedNow\(\)\);\s*void ensureAudioRunning\(\);/);
+    expect(install).toMatch(/press\(kind, event\) \{\s*gestureLatch\.begin\(widgetState\.isPlaying && audioIsBlockedNow\(\) && playBtn\.contains\(event\.target as Node\)\);\s*if \(kind !== "touch"\) \{\s*void ensureAudioRunning\(\);/);
+    expect(install).toMatch(/activate\(\) \{\s*void ensureAudioRunning\(\);/);
     // Raw speechSynthesis rides the same gesture (WebKit needs a speak() inside
     // it) — never on a touch PRESS, which may still turn into a scroll.
     expect(install.match(/stageSpeech\.unlock\(\)/g)).toHaveLength(2);
@@ -203,10 +195,10 @@ describe("strudel widget wiring", () => {
   });
 
   it("an evaluation waits briefly for audio before its one report", () => {
-    const hook = body("function installEvaluateHook(");
+    const hook = body("async function evaluate(");
     const settle = hook.indexOf("await ensureAudioRunning(AUDIO_SETTLE_MS)");
     expect(settle).toBeGreaterThan(0);
-    expect(hook.indexOf("reportEvaluation(code, null, tempoAtRuntime)")).toBeGreaterThan(settle);
+    expect(hook.indexOf("reportEvaluation(code, null, tempoNote)")).toBeGreaterThan(settle);
   });
 
   it("never tells the model 'playing' over blocked audio", () => {
@@ -265,7 +257,7 @@ describe("listenForAudioGestures", () => {
     const { target, activate, press } = setup();
     fire(target, "keydown");
     fire(target, "pointerdown", pointer("mouse"));
-    expect(press.mock.calls).toEqual([["key"], ["mouse"]]);
+    expect(press.mock.calls.map(([kind, event]) => [kind, event.type])).toEqual([["key", "keydown"], ["mouse", "pointerdown"]]);
     expect(activate).toHaveBeenCalledTimes(2);
   });
 
@@ -273,7 +265,7 @@ describe("listenForAudioGestures", () => {
     const { target, activate, press } = setup();
     fire(target, "pointerdown", pointer("touch", 50, 50));
     fire(target, "touchstart", touch(50, 50));
-    expect(press).toHaveBeenCalledWith("touch");
+    expect(press.mock.calls.map(([kind]) => kind)).toEqual(["touch"]);
     expect(activate).not.toHaveBeenCalled();
   });
 

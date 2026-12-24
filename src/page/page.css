@@ -1,20 +1,34 @@
-/* The printed music. The engine's line widths, and how a note looks when it is played or chosen. */
-.page { color: var(--ink, currentColor); }
+/* The printed music, in the inks and faces of src/marks: the engine's line widths, and how a note looks when it sounds, is chosen, or is silent. */
+.page { color: var(--ink); }
 .page svg { display: block; width: 100%; height: auto; overflow: visible; }
-.page text { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; white-space: pre; }
-.page text.sans, .page tspan.sans { font-family: system-ui, sans-serif; }
+.page text { font-family: var(--text); white-space: pre; }
+.page text.chord { font-family: var(--mono); }
 .page :is(.stroke, .bW, .bthW, .slW, .slthW, .sltnW, .sldW, .sW, .dW) { stroke: currentColor; fill: none; }
-.page .bW { stroke-width: 1; }
+.page .bW { stroke-width: 0.8; }
 .page .bthW { stroke-width: 3; }
 .page :is(.slW, .sldW, .sW, .dW) { stroke-width: 0.7; }
-.page .slW { opacity: 0.55; }
+.page .slW { opacity: 0.5; }
 .page .slthW { stroke-width: 1.5; }
 .page .sltnW { stroke-width: 0.25; }
 .page .sldW { stroke-dasharray: 5, 10; }
 
 .page [data-note] { fill: transparent; rx: 5px; cursor: pointer; }
-.page [data-note]:hover { fill: color-mix(in srgb, currentColor 7%, transparent); }
-.page .chosen { fill: var(--color-selection, #c2410c); }
-.page .chosen[data-note] { fill: color-mix(in srgb, var(--color-selection, #c2410c) 12%, transparent); }
-.page .sounding { fill: var(--color-playback, var(--color-primary, #2563eb)); }
-.page .sounding[data-note] { fill: color-mix(in srgb, var(--color-playback, var(--color-primary, #2563eb)) 18%, transparent); }
+@media (hover: hover) { .page [data-note]:hover { fill: var(--glow); } }
+/* What your hand did. */
+.page .chosen:not([data-note]) { fill: var(--bloom); }
+.page .round { stroke: var(--bloom); fill: var(--bloom); }
+.page .round circle { stroke: none; }
+.page .round-wash { fill: var(--glow); opacity: 0.55; pointer-events: none; }
+/* What sounds, and how it cools. */
+.page .warm { transition: fill 0.9s ease; }
+.page .sounding:not([data-note]) { fill: var(--sound); transition: none; }
+.page .halo { fill: url(#halo); opacity: 0; pointer-events: none; transition: opacity 0.9s ease; }
+.page .halo.on { opacity: 1; transition: none; }
+.page .sounding.yours:not([data-note]) { fill: var(--bloom); }
+.page .halo.yours { fill: url(#halo-yours); }
+/* A silent part stays on the page, as a silent player stays in the room. */
+.page .sounding.tacet:not([data-note]) { fill: inherit; }
+.page .halo.tacet { display: none; }
+.page .tacet { opacity: 0.28; }
+.page .tacet.slW { opacity: 0.2; }
+

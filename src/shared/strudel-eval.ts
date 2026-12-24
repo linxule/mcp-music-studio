@@ -8,8 +8,8 @@
  * the server could say was "nothing has played yet".
  *
  * This is the real @strudel/core + @strudel/mini + @strudel/tonal + the real
- * transpiler, pinned to the versions @strudel/repl@1.3.0 depends on. What we do
- * NOT bring up: the scheduler, superdough/WebAudio, @strudel/draw and
+ * transpiler, the very ones the player is built with, and what makes a piece of
+ * the code is the player's too (src/strudel/run.ts). What we do NOT bring up: the scheduler, superdough/WebAudio, @strudel/draw and
  * @strudel/hydra (WebGL). Those are stubbed as no-ops, so a pattern's *timing
  * and values* are certified here while its *audio* is not.
  *
@@ -44,10 +44,21 @@ import * as mini from "@strudel/mini";
 import * as tonal from "@strudel/tonal";
 // @ts-ignore -- no types published
 import { transpiler } from "@strudel/transpiler";
+// @ts-ignore -- no types published
+import { complex, simple } from "@strudel/tonal/ireal.mjs";
+import type { EvaluateOptions, Piece } from "../strudel/engine.js";
+import { gone } from "../strudel/gone.js";
+import "../strudel/abc-strings.js";
+import { createRunner, type Ran } from "../strudel/run.js";
+import { askedOf, factsOf, type ScoreOptions } from "../strudel/score-facts.js";
+import { planOf } from "../strudel/score-plan.js";
+import type { Warning } from "../sealed/crossing.js";
+import { isSound } from "./strudel-sounds.js";
 import { stageEvent } from "./stage-runtime.js";
 import { createRememberStore } from "./remember-store.js";
 import { normalizeTts, ttsSampleName } from "./tts.js";
 import { buildPhrase, layoutWords, noteSource } from "./sing.js";
+import { SPAN_CEILING } from "./span-ceiling.js";
 
 type Any = Record<string, any>;
 const C = core as unknown as Any;
@@ -55,7 +66,7 @@ const C = core as unknown as Any;
 /**
  * Draw methods live in @strudel/draw (canvas/WebGL). No-op them onto Pattern.
  *
- * Every name the widget's @strudel/repl@1.3.0 bundle puts on Pattern belongs
+ * Every name that Strudel's drawing and its editor put on Pattern belongs
  * here, or a pattern that plays in the widget is reported to the model as
  * "failed to evaluate — nothing will play": `tscope`/`fscope` (the scope's
  * time- and frequency-domain forms) and the underscore INLINE widgets
@@ -84,14 +95,6 @@ export const DRAW_METHODS = [
   "_pitchwheel",
 ] as const;
 
-/**
- * Widest query span, in cycles, that any single `splitQueries` is allowed to
- * expand — see `installSpanGuard` for why this is the load-bearing safety net.
- * 20k cycles is orders of magnitude past any real pattern (`.fast(64)` over 4
- * cycles is 256) and still cheap to materialise.
- */
-export const DEFAULT_SPAN_CEILING = 20_000;
-
 /** What one traced evaluation observed. Filled by the stubs below. */
 export interface StrudelTrace {
   /** From setcps()/setcpm(); cycles per second. */
@@ -106,159 +109,52 @@ export interface StrudelTrace {
   stackArity: number;
   /** console.log/info emitted during the run (Strudel's own diagnostics). */
   logs: string[];
-  /** Set when the span guard or the deadline aborted the query. */
-  abort?: string;
-  /** Epoch ms after which the query is aborted. */
-  deadline: number;
-  /** Per-query span ceiling, in cycles. */
-  spanCeiling: number;
+  /** Set when the span guard stopped the query: so many cycles were asked for at once. */
+  expands?: number;
+  /** The sounds that score() made. */
+  scores: Set<string>;
   /** Stage callbacks that threw on a test frame (see SANDBOX_STAGE). */
-  warnings: string[];
+  warnings: Warning[];
 }
 
-export function createTrace(opts: {
-  deadline: number;
-  spanCeiling?: number;
-}): StrudelTrace {
+export function createTrace(): StrudelTrace {
   return {
     sampleUrls: [],
     usesHydra: false,
     visuals: [],
     stackArity: 0,
     logs: [],
-    deadline: opts.deadline,
-    spanCeiling: opts.spanCeiling ?? DEFAULT_SPAN_CEILING,
     warnings: [],
+    scores: new Set(),
   };
 }
 
 /** The trace `runTraced` is currently filling, if any. */
 let active: StrudelTrace | undefined;
 
-/** Transforms recorded by all()/each() during the evaluation in progress. */
-let pendingAll: Array<(p: Any) => Any> = [];
-let pendingEach: ((p: Any) => Any) | undefined;
-/**
- * Patterns registered with `.p(id)` — what `$: pattern` transpiles to
- * (`pattern.p('$')`), and `d1`…`d9`/`p1`…`p9`. Ordered as registered.
- */
-let pendingP: Array<[string, Any]> = [];
-let anonymousIndex = 0;
-
-function resetTransforms(): void {
-  pendingAll = [];
-  pendingEach = undefined;
-  pendingP = [];
-  anonymousIndex = 0;
-}
-
-/**
- * What @strudel/core's repl() does after `_evaluate` returns: apply each(),
- * then every all(), to the last expression's value. The REPL then substitutes
- * `silence` for a non-Pattern; here that is reported as an error instead,
- * because a pattern that plays silence is exactly what a validator exists to
- * catch — the commonest cause being all()/setcps() written AFTER the pattern.
- */
-function finishEvaluation(value: unknown): EvalResult {
-  const isPattern = (p: unknown): p is Any =>
-    !!p && typeof (p as Any).queryArc === "function";
-  const notAPattern = (): EvalResult => ({
-    pattern: undefined,
-    error: new Error(
-      "evaluated to a non-Pattern — the REPL plays the LAST expression, so the pattern must come last (all(), setcps() and the like go before it)",
-    ),
-  });
-  // Checked before the transforms run: `p => p.scope()` on undefined would
-  // throw a TypeError that names the symptom, not the cause.
-  // `$:` blocks: the REPL plays the stack of registered patterns, whatever the
-  // last expression was (often a Hydra `.out()`, i.e. undefined). An `S…` id
-  // solos: only soloed patterns play once one is seen.
-  if (pendingP.length) {
-    let patterns: Any[] = [];
-    let soloActive = false;
-    for (const [key, pat] of pendingP) {
-      const isSolo = key.length > 1 && key.startsWith("S");
-      if (isSolo && !soloActive) {
-        patterns = [];
-        soloActive = true;
-      }
-      if (!soloActive || isSolo) patterns.push(pat);
-    }
-    if (pendingEach) patterns = patterns.map((x) => pendingEach!(x));
-    if (active) active.stackArity = Math.max(active.stackArity, patterns.length);
-    let stacked: Any = C.stack(...patterns);
-    for (const transform of pendingAll) stacked = transform(stacked);
-    resetTransforms();
-    return isPattern(stacked) ? { pattern: stacked, error: undefined } : notAPattern();
-  }
-  if (!isPattern(value)) {
-    resetTransforms();
-    return notAPattern();
-  }
-  let pattern: Any = value;
-  if (pendingEach) pattern = pendingEach(pattern);
-  for (const transform of pendingAll) pattern = transform(pattern);
-  resetTransforms();
-  return isPattern(pattern) ? { pattern, error: undefined } : notAPattern();
-}
-
 // -----------------------------------------------------------------------------
 // The interrupt
 // -----------------------------------------------------------------------------
 
 /**
- * Make a runaway pattern fail instead of taking the process down.
+ * `s("bd").fast(1e9)` asks for four billion cycles, one time span each, and the memory ends before
+ * the array is there. All of them come through `spanCycles`, so there it is looked how wide a span
+ * is, before any is made.
  *
- * `Promise.race` cannot help here: `queryArc` is synchronous, so a timeout
- * promise never gets a turn. And the failure mode is not a hang, it is an
- * out-of-memory abort — `s("bd").fast(1e9)` querying 4 cycles asks
- * `TimeSpan.spanCycles` for four billion one-cycle spans and V8 dies building
- * the array (measured: FATAL ERROR "Ineffective mark-compacts near heap limit"
- * at ~4 GB, ~11 s). A `worker_threads` Worker with `terminate()` would contain
- * that on Node, but the Cloudflare Worker has no worker_threads at all, and the
- * same isolate would still be killed there.
- *
- * `spanCycles` is the single choke point every blow-up runs through, and it is
- * a real prototype getter, so patching it intercepts calls made from inside the
- * minified bundle too. Checking the span's WIDTH *before* delegating stops the
- * allocation from ever happening; the deadline check rides along because this
- * getter is hit constantly (~70 times for an ordinary four-bar pattern), which
- * makes it the cheapest available interrupt point for slow-but-not-explosive
- * patterns.
- *
- * `queryArc` catches whatever we throw and logs it rather than rethrowing, so
- * the reason is also parked on the trace for the caller to read back.
+ * `queryArc` catches whatever is thrown and logs it, so the reason is also kept on the trace.
  */
 function installSpanGuard(): void {
   const proto = C.TimeSpan?.prototype;
-  const desc = proto && Object.getOwnPropertyDescriptor(proto, "spanCycles");
-  const original = desc?.get;
-  // Upstream could reasonably turn this into a plain method or a field. If the
-  // shape ever changes, validation keeps working — it just loses the guard, so
-  // fail loudly here rather than silently shipping an unbounded query.
-  if (!original) {
-    throw new Error(
-      "@strudel/core: TimeSpan.prototype.spanCycles is no longer a getter — " +
-        "the runaway-pattern guard in src/shared/strudel-eval.ts needs updating",
-    );
-  }
+  const original = proto && Object.getOwnPropertyDescriptor(proto, "spanCycles")?.get;
+  if (!original) throw new Error("@strudel/core: TimeSpan.prototype.spanCycles is no longer a getter, and the guard in src/shared/strudel-eval.ts needs another place");
   Object.defineProperty(proto, "spanCycles", {
     configurable: true,
     get(this: Any) {
-      const trace = active;
-      if (trace?.abort) throw new Error(trace.abort);
-      if (trace && Date.now() > trace.deadline) {
-        trace.abort = "evaluation timed out";
-        throw new Error(trace.abort);
-      }
-      const width = Number(this.end) - Number(this.begin);
-      const ceiling = trace?.spanCeiling ?? DEFAULT_SPAN_CEILING;
-      if (width > ceiling) {
-        const reason =
-          `pattern expands to ${Math.round(width).toLocaleString("en-US")} cycles in one query ` +
-          `(limit ${ceiling.toLocaleString("en-US")}) — check .fast()/*N factors`;
-        if (trace) trace.abort = reason;
-        throw new Error(reason);
+      if (active?.expands) throw new Error("too many cycles");
+      const width = this.end - this.begin;
+      if (width > SPAN_CEILING) {
+        if (active) active.expands = Number(width);
+        throw new Error("too many cycles");
       }
       return original.call(this);
     },
@@ -398,14 +294,12 @@ const SANDBOX_STAGE = (
   const requireFunction = (api: string, fn: unknown) => {
     if (typeof fn !== "function") throw new TypeError(`${api} needs a function, got ${typeof fn}`);
   };
-  const warn = (api: string, err: unknown) =>
-    active?.warnings.push(`${api} callback threw on a test frame: ${(err as Error)?.message ?? String(err)}`);
+  const warn = (from: Warning["from"], err: unknown) => active?.warnings.push({ from, said: String((err as Error)?.message ?? err) });
   const remembering = createRememberStore({
     now: () => Date.now(),
     cycle: () => 0,
     listenerWriting: () => false,
-    reportError: (_api, err) =>
-      active?.warnings.push(`remember: a merge failed, so this piece's state changes were skipped: ${(err as Error)?.message ?? String(err)}`),
+    reportError: (_api, err) => warn("remember", err),
   });
   remembering.begin(1);
   stageControl.commitState = () => remembering.commit(1, false);
@@ -418,7 +312,7 @@ const SANDBOX_STAGE = (
     }
     controlNames.add(id);
   };
-  const testCall = (api: string, fn: (arg: unknown) => unknown, arg: () => unknown) =>
+  const testCall = (api: "onFrame" | "onEvent", fn: (arg: unknown) => unknown, arg: () => unknown) =>
     checks.push(() => {
       try {
         const result = fn(arg()) as { then?: unknown } | undefined;
@@ -478,6 +372,14 @@ const SANDBOX_STAGE = (
         speed: 1,
       }));
     },
+    // Read here as the player reads it, so that a bar that does not add up is known before anybody plays it.
+    async score(name: unknown, tune: unknown, options?: ScoreOptions) {
+      const { id, abc, wishes } = askedOf(name, tune, options, (id) => !active?.scores.has(id) && isSound(id));
+      const facts = factsOf(id, reading(id, () => planOf(abc, wishes)));
+      for (const sound of [id, ...facts.parts]) active?.scores.add(sound);
+      active?.warnings.push(...facts.problems.map((said): Warning => ({ from: "score", said, of: id })));
+      return facts;
+    },
     remember(name: unknown, init: unknown, options?: Any) {
       const id = stageName("remember", name);
       if (controlNames.has(id)) {
@@ -521,6 +423,11 @@ const SANDBOX_STAGE = (
     },
   };
 };
+
+/** What goes wrong in it says which score it was. */
+function reading<T>(id: string, read: () => T): T {
+  try { return read(); } catch (error) { throw new Error(`score("${id}"): ${(error as Error).message}`); }
+}
 
 /** A stage name as the widget reads it (controlName in stage-runtime.ts): trimmed, ≤ 32 characters. */
 function stageName(api: string, name: unknown): string {
@@ -598,12 +505,6 @@ const HYDRA_GLOBALS = () => {
   };
 };
 
-const recordCps = (value: unknown, divisor: number) => {
-  const n = Number(value);
-  if (active && Number.isFinite(n)) active.cps = n / divisor;
-  return C.silence;
-};
-
 let ready: Promise<void> | undefined;
 
 /**
@@ -624,50 +525,8 @@ export function setupStrudel(): Promise<void> {
         return this;
       };
     }
-    // What repl()'s injectPatternMethods() adds: `$: x` is `x.p('$')`, and an
-    // id starting or ending in `_` mutes. Without these, every pattern written
-    // with `$:` blocks failed validation ("….p is not a function") while it
-    // played fine in the widget.
-    C.Pattern.prototype.p = function (this: Any, id: unknown) {
-      if (typeof id === "string" && (id.startsWith("_") || id.endsWith("_"))) return C.silence;
-      let key = String(id);
-      if (key.includes("$")) key = `${key}${anonymousIndex++}`;
-      pendingP = pendingP.filter(([k]) => k !== key);
-      pendingP.push([key, this]);
-      return this;
-    };
-    C.Pattern.prototype.q = function () {
-      return C.silence;
-    };
-    for (let i = 1; i < 10; ++i) {
-      for (const name of [`d${i}`, `p${i}`]) {
-        Object.defineProperty(C.Pattern.prototype, name, {
-          get(this: Any) {
-            return this.p(i);
-          },
-          configurable: true,
-        });
-      }
-      C.Pattern.prototype[`q${i}`] = C.silence;
-    }
     await C.evalScope(core, mini, tonal, C.controls ?? {}, {
-      // repl()-provided globals, minus the scheduler. Listed last so these win
-      // over anything of the same name from the modules above.
-      setcps: (v: unknown) => recordCps(v, 1),
-      setCps: (v: unknown) => recordCps(v, 1),
-      setcpm: (v: unknown) => recordCps(v, 60),
-      setCpm: (v: unknown) => recordCps(v, 60),
-      hush: () => C.silence,
-      // Faithful to the REPL: all()/each() record a transform and return
-      // undefined; the transform is applied to the LAST expression's pattern
-      // by finishEvaluation(). Stubbing them as `silence` hid the v0.5.0
-      // preset bug (a trailing all() evaluates to undefined → silence).
-      all: (transform: (p: Any) => Any) => {
-        pendingAll.push(transform);
-      },
-      each: (transform: (p: Any) => Any) => {
-        pendingEach = transform;
-      },
+      ...gone(C, { complex, simple }),
       // Sample loading is a network + WebAudio concern. The URL is worth
       // recording though: it means unknown sound names are unverifiable rather
       // than wrong.
@@ -717,31 +576,30 @@ function formatLogArgs(args: unknown[]): string {
   return first.startsWith("%c") ? first.slice(2) : first;
 }
 
+/** More than this is not kept: a pattern can say the same thing at every note. */
+const MOST_LOGS = 2000;
+/** Lets `trace` record, and gives back what ends it. */
+function listenTo(trace: StrudelTrace): () => void {
+  const { log, info } = console, before = active;
+  console.log = console.info = (...args: unknown[]) => { if (trace.logs.length < MOST_LOGS) trace.logs.push(formatLogArgs(args)); };
+  active = trace;
+  return () => { active = before; console.log = log; console.info = info; };
+}
+
 /**
  * Run `fn` with `trace` recording, console.log captured, and no other traced
  * run interleaved. See the file header for why all three are one function.
  */
-export function runTraced<T>(
-  trace: StrudelTrace,
-  fn: () => Promise<T>,
-): Promise<T> {
+export function runTraced<T>(trace: StrudelTrace, fn: () => Promise<T>): Promise<T> {
   return enqueue(async () => {
-    const log = console.log;
-    const info = console.info;
-    const capture = (...args: unknown[]) => {
-      trace.logs.push(formatLogArgs(args));
-    };
-    console.log = capture;
-    console.info = capture;
-    active = trace;
-    try {
-      return await fn();
-    } finally {
-      active = undefined;
-      console.log = log;
-      console.info = info;
-    }
+    const done = listenTo(trace);
+    try { return await fn(); } finally { done(); }
   });
+}
+/** The same for what is over at once, such as asking a pattern that has run for more of its notes. */
+export function traced<T>(trace: StrudelTrace, fn: () => T): T {
+  const done = listenTo(trace);
+  try { return fn(); } finally { done(); }
 }
 
 // -----------------------------------------------------------------------------
@@ -749,128 +607,88 @@ export function runTraced<T>(
 // -----------------------------------------------------------------------------
 
 export interface EvalResult {
+  /** What the code came to, to be read as the player reads it. */
+  readonly piece: Piece | undefined;
   readonly pattern: Any | undefined;
   readonly error: Error | undefined;
 }
 
 /**
- * Evaluate one Strudel snippet inside a `node:vm` context.
- *
- * `@strudel/core`'s own `evaluate()` ends in `Function(body)()` — the model's
- * code, compiled into the REAL global scope, where `process.env`, `fetch` and
- * dynamic `import()` are all in reach. Fine in the browser iframe the widget
- * runs in, where a CSP pins what the page may touch; not fine in a server
- * process. So this reimplements `evaluate()` — same transpiler, same
- * `safeEval` wrapping, verbatim from evaluate.mjs — but runs the result in a
- * context whose global is `Object.create(null)` plus Strudel's own vocabulary.
- *
- * What that buys, verified on Node 20-26 and Bun by
- * tests/strudel-validate-isolation.test.ts: `process`, `require`, `fetch` and
- * `globalThis.process` are all `undefined` inside the pattern, and `import()`
- * throws ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING because no
- * `importModuleDynamically` is supplied.
- *
- * What it does NOT buy:
- *
- *  - Escape-proofing. A vm context is a scope boundary, not a security
- *    boundary — Node says so explicitly, and the Strudel functions the context
- *    is populated with are outer-realm closures, so anything reachable through
- *    THEM is reachable. This is defence in depth; the process boundary in
- *    strudel-validate-host.ts is what actually contains a hostile pattern.
- *  - A hard deadline. `timeout` only interrupts SYNCHRONOUS execution, so
- *    `while(true){}` is caught but `await x; while(true){}` is not. The host's
- *    SIGKILL is the real deadline.
- *
- * The context is fresh per call so one pattern cannot leave state for the next.
+ * The player plays silence for code that comes to no pattern. Here that is
+ * reported as an error, because a pattern that plays silence is exactly what a
+ * validator exists to catch.
  */
-export async function evalStrudelSandboxed(
-  code: string,
-  { timeoutMs = 3000 }: { timeoutMs?: number } = {},
-): Promise<EvalResult> {
-  await setupStrudel();
-  const vm = await import("node:vm");
-  try {
-    // Parsing (acorn) happens out here, in normal module scope: it only ever
-    // reads the source string, and its SyntaxErrors carry the `loc` that
-    // strudel-validate turns into a line:column.
-    const { output } = transpiler(code);
-    // `strudelScope` is the same map `evalScope` fills while writing to
-    // globalThis, so it is the exact vocabulary Strudel's own REPL exposes —
-    // including everything setupStrudel() stubbed in (setcps, samples, stack,
-    // the Hydra no-ops). `console` is not a Strudel name but guide examples
-    // use it; route it to the outer one, which runTraced is capturing.
-    const stageChecks: Array<() => void> = [];
-    const stageSettling: Array<Promise<unknown>> = [];
-    const stageControl = { commitState: () => {} };
-    const sandbox = Object.assign(Object.create(null), C.strudelScope, {
-      console: { log: console.log, info: console.info, warn: console.warn, error: console.error },
-      ...SANDBOX_BROWSER(),
-      ...SANDBOX_STAGE(stageChecks, stageSettling, stageControl),
-      document: SANDBOX_DOCUMENT(),
-      __musicStudioStageChecks: () => {
-        for (const check of stageChecks.splice(0)) check();
-      },
-      __musicStudioCommitState: () => stageControl.commitState(),
-    });
-    // codeGeneration only governs THIS context's eval/Function. Every outer-
-    // realm function in the sandbox (all of Strudel's, console.log, the inert()
-    // stand-ins) still leads to the outer Function via .constructor — measured
-    // in 0.7.0. The boundary is the forked env-less child + SIGKILL
-    // (strudel-validate-host.ts), never this vm.
-    const context = vm.createContext(sandbox, {
-      codeGeneration: { strings: false, wasm: false },
-    });
-    // Verbatim from @strudel/core's safeEval (wrapExpression + wrapAsync),
-    // re-nested inside an IIFE because a Script has no `return`.
-    const source = `(function(){"use strict";return ((async ()=>{${output}})());})()`;
-    resetTransforms();
-    const started = Date.now();
-    const value = await vm.runInContext(source, context, {
-      filename: "strudel-pattern.js",
-      timeout: timeoutMs,
-    });
-    // remember() state (merges run here) and the stage test frames, under the
-    // same vm ceiling: a `while(true)` in a merge or a draw loop must not wedge
-    // the validator either (Codex review, round 2).
-    vm.runInContext("__musicStudioCommitState()", context, {
-      timeout: Math.max(50, timeoutMs - (Date.now() - started)),
-    });
-    if (stageChecks.length) {
-      vm.runInContext("__musicStudioStageChecks()", context, {
-        timeout: Math.max(50, timeoutMs - (Date.now() - started)),
-      });
-      // Async callbacks settle after the checks return; give them a moment.
-      if (stageSettling.length) {
-        await Promise.race([
-          Promise.allSettled(stageSettling),
-          new Promise((resolve) => setTimeout(resolve, 250)),
-        ]);
-      }
-    }
-    return finishEvaluation(value);
-  } catch (err) {
-    resetTransforms();
-    return { pattern: undefined, error: err as Error };
+function resultOf(ran: Ran): EvalResult {
+  const failed = (error: Error): EvalResult => ({ piece: undefined, pattern: undefined, error });
+  if (!ran.ok) {
+    const { cause, message } = ran.problem;
+    // QuickJS throws null when there is no memory left to make an error of.
+    return failed(cause instanceof Error || (cause as Any)?.message ? (cause as Error) : new Error(cause === null ? "" : message));
   }
+  if ("value" in ran) {
+    return failed(new Error(
+      "evaluated to a non-Pattern — the REPL plays the LAST expression, so the pattern must come last (all(), setcps() and the like go before it)",
+    ));
+  }
+  const { piece } = ran;
+  if (active) {
+    if (piece.cps !== null) active.cps = piece.cps;
+    active.stackArity = Math.max(active.stackArity, piece.parts.filter((part) => !part.muted).length);
+  }
+  return { piece, pattern: piece.pattern, error: undefined };
+}
+
+const runner = (execute: (body: string, scope: Any) => Promise<unknown>) => createRunner({ core, transpiler, names: () => C.strudelScope, execute });
+
+/**
+ * QuickJS says "not a function", and not what: `s("bd").fsat(2)` would leave a model to guess. But it
+ * says where, at the bracket behind the name.
+ */
+function withName(error: unknown, body: string): unknown {
+  const { message, stack } = (error ?? {}) as { message?: unknown; stack?: unknown };
+  if (!(error instanceof TypeError) || message !== "not a function") return error;
+  // The two lines before the body are those that `new Function` writes.
+  const frames = String(stack).split("\n"), here = frames.findIndex((frame) => frame.includes("<input>"));
+  const [, line, column] = /<input>:(\d+):(\d+)/.exec(frames[here] ?? "") ?? [], name = /([\w$]+)\s*$/.exec((body.split("\n")[Number(line) - 3] ?? "").slice(0, Number(column) - 1))?.[1];
+  return name ? new TypeError(here ? `${name}() was given something that is not a function` : `${name} is not a function`) : error;
+}
+
+/** All that a piece can name besides JavaScript, and what comes when it has run. */
+export function worldOf(names: Any): { scope: Any; settle(): Promise<void> } {
+  const checks: Array<() => void> = [], settling: Array<Promise<unknown>> = [], stage = { commitState: () => {} };
+  return {
+    scope: {
+      ...names,
+      // Not a name of Strudel's, but examples use it; `runTraced` is listening to it.
+      console: { log: console.log, info: console.info, warn: console.warn, error: console.error },
+      ...SANDBOX_BROWSER(), ...SANDBOX_STAGE(checks, settling, stage), document: SANDBOX_DOCUMENT(),
+    },
+    // As the player does it: what remember() has collected holds from here on, and then come the first frames.
+    async settle() {
+      stage.commitState();
+      for (const check of checks.splice(0)) check();
+      if (settling.length) await Promise.race([Promise.allSettled(settling), new Promise((resolve) => setTimeout(resolve, 250))]);
+    },
+  };
 }
 
 /**
- * Evaluate one Strudel snippet through the real transpiler, in this scope.
+ * Run one piece of Strudel code, with the stage and a browser that is not there.
  *
- * Unsandboxed: the code runs with the module's own globals in reach. Kept for
- * the guide tests, which evaluate code WE wrote and want the plain thing. The
- * server must not use this — see evalStrudelSandboxed above.
+ * It runs next to this module, with all that is in reach here. On the server that is QuickJS, and
+ * nothing is in reach there (src/sealed/seal.ts): nothing that a server loads may import this file.
+ * The tests, whose code is ours, call it as it is.
  */
-export async function evalStrudel(code: string): Promise<EvalResult> {
+export async function evalStrudel(code: string, listening: Pick<EvaluateOptions, "around" | "methods"> = {}): Promise<EvalResult> {
   await setupStrudel();
-  try {
-    resetTransforms();
-    const { pattern } = await C.evaluate(code, transpiler);
-    return finishEvaluation(pattern);
-  } catch (err) {
-    resetTransforms();
-    return { pattern: undefined, error: err as Error };
-  }
+  return resultOf(await runner(async (output, names) => {
+    const { scope, settle } = worldOf(names);
+    const said = new Set(output.match(/[A-Za-z_$][\w$]*/g)), used = Object.keys(scope).filter((name) => said.has(name));
+    const body = `"use strict";return (async()=>{${output}\n})()`;
+    const value = await new Function(...used, body)(...used.map((name) => scope[name])).catch((error: unknown) => { throw withName(error, body); });
+    await settle();
+    return value;
+  })(code, listening));
 }
 
 /** Query a pattern over `cycles` cycles, surfacing query-time errors. */

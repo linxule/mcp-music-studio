@@ -13,10 +13,11 @@
  * - 0713efd: fallback `a` stub / visuals handholding
  * - 3ab3105 / b674c1e: prerender extractSayLines AST scanning
  */
+import { met } from "../helpers/met";
 import { parse } from "acorn";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { bpmToCps, injectTempo } from "../../src/shared/tempo";
+import { bpmToCps, injectTempo, tempoAfter, type TempoPolicy } from "../../src/shared/tempo";
 import { detectViz, stripNonCode } from "../../src/shared/viz-detect";
 import { extractSayLines } from "../../src/shared/say-lines";
 import {
@@ -53,75 +54,56 @@ const commentOrLiteralDecoy = (idx: number) =>
     `const _b_${idx} = {} / 2; `,
   );
 
-const prologueArb = fc.constantFrom(
+const PROLOGUES = [
   "",
-  "#!/usr/bin/env strudel\n",
   '"use strict";\n',
   "'use strict'\n",
-  "#!/usr/bin/env strudel\n'use strict';\n",
   '"use strict"\n// comment after directive\n',
-);
+];
+const prologueArb = fc.constantFrom(...PROLOGUES);
 
-const tailPatternArb = fc.constantFrom(
-  'note("c4 e4 g4")',
-  '(() => 1)()',
-  '[1, 2, 3][0]',
-  '`c4`',
-  's("bd sd")',
-);
+const TAILS = ['note("c4 e4 g4")', "(() => 1)()", "[1, 2, 3][0]", "`c4`", 's("bd sd")'];
+const tailPatternArb = fc.constantFrom(...TAILS);
 
 describe("injectTempo AST & policy properties", () => {
-  it("always produces valid JS under acorn.parse for valid adversarial JS programs", () => {
-    const bodyArb = fc.constantFrom(
-      "setcps(0.5);",
-      "setcps(120 / (60 * 4))\n(() => 1)()",
-      "setcpm(120)\n[1]",
-      "const x = 1; setcps(0.25);",
-      "if (false)\n  setcps(0.25);",
-      "for await (const x of [])\n  setcps(0.25);",
-      "for (let i = 0; i < 1; i++)\n  setcps(0.25);",
-      "const t = () => setcps(0.5);",
-      "const { setcps } = g;",
-      "function* setcps() { yield 1; }",
-      "const setcps = 1; note('c4');",
-      "let setcpm = 2; note('c4');",
-      "const fn = (setcps) => setcps;",
-      "obj.setcps(0.5);",
-      "setcps(getTempo());",
-      "setcps(0.5); setcps(0.75);",
-      "`val ${setcps(0.5)}`;",
-      "const a = 1; a++ / 2;\nsetcps(0.5);",
-      "const arr = [4]; arr[0]-- / 2;\n(() => 1)()",
-      "const o = {} / 2;\n[1]",
-      "'use strict'\n.trim()",
-    );
-
-    fc.assert(
-      fc.property(
-        prologueArb,
-        fc.tuple(commentOrLiteralDecoy(0), commentOrLiteralDecoy(1), fc.integer({ min: 0, max: 2 })),
-        bodyArb,
-        tailPatternArb,
-        bpmArb,
-        qpcArb,
-        (prologue, [d0, d1, dCount], body, tail, bpm, qpc) => {
-          const decoys = dCount === 0 ? "" : dCount === 1 ? d0 : d0 + d1;
-          // Ensure `'use strict'\n.trim()` isn't broken by inserting between directive and `.trim()`
-          const code =
-            body === "'use strict'\n.trim()"
-              ? `${body}\n${tail}`
-              : `${prologue}${decoys}${body}\n${tail}`;
-          // Sanity: input itself parses
-          parseJs(code);
-          const res = injectTempo(code, bpm, qpc);
-          expect(res.cps).toBe(bpmToCps(bpm, qpc));
-          if (res.policy.startsWith("inserted")) expect(res.code).toContain(`setcps(${res.cps});`);
-          // Output must parse cleanly under acorn
-          expect(() => parseJs(res.code)).not.toThrow();
-        },
-      ),
-      { numRuns: 200 },
-    );
+  it("knows a tempo it may write over from one it may not, and always produces valid JS", () => {
+    const bodies: [string, TempoPolicy][] = [
+      ["setcps(0.5);", "replaced"],
+      ["setcps(120 / (60 * 4))\n(() => 1)()", "replaced"],
+      ["setcpm(120)\n[1]", "replaced"],
+      ["const x = 1; setcps(0.25);", "replaced"],
+      ["if (false)\n  setcps(0.25);", "inserted-ambiguous"],
+      ["for await (const x of [])\n  setcps(0.25);", "inserted-ambiguous"],
+      ["for (let i = 0; i < 1; i++)\n  setcps(0.25);", "inserted-ambiguous"],
+      ["const t = () => setcps(0.5);", "inserted-ambiguous"],
+      ["const { setcps } = g;", "unchanged-ambiguous"],
+      ["function* setcps() { yield 1; }", "unchanged-ambiguous"],
+      ["const setcps = 1; note('c4');", "unchanged-ambiguous"],
+      ["let setcpm = 2; note('c4');", "unchanged-ambiguous"],
+      ["const fn = (setcps) => setcps;", "unchanged-ambiguous"],
+      ["obj.setcps(0.5);", "inserted-ambiguous"],
+      ["setcps(getTempo());", "inserted-ambiguous"],
+      ["setcps(0.5); setcps(0.75);", "inserted-ambiguous"],
+      ["`val ${setcps(0.5)}`;", "inserted-ambiguous"],
+      ["const a = 1; a++ / 2;\nsetcps(0.5);", "replaced"],
+      ["let a = 1; a++ / 2; setcps(0.5); 1 / 2;", "replaced"],
+      ["const o = {} / 2; setcps(0.5); 1 / 2;", "replaced"],
+      ["const arr = [4]; arr[0]-- / 2;\n(() => 1)()", "inserted"],
+      ["const o = {} / 2;\n[1]", "inserted"],
+    ];
+    const decoys = fc.tuple(commentOrLiteralDecoy(0), commentOrLiteralDecoy(1), fc.integer({ min: 0, max: 2 })).map(([a, b, n]) => [a, b].slice(0, n).join(""));
+    for (const prologue of PROLOGUES) for (const [body, policy] of bodies)
+      fc.assert(fc.property(decoys, tailPatternArb, bpmArb, qpcArb, (decoy, tail, bpm, qpc) => {
+        const code = `${prologue}${decoy}${body}\n${tail}`;
+        parseJs(code); // it is a program to begin with
+        const res = injectTempo(code, bpm, qpc);
+        expect(res.policy, code).toBe(policy);
+        expect(res.cps).toBe(bpmToCps(bpm, qpc));
+        if (policy.startsWith("inserted")) expect(res.code).toContain(`setcps(${res.cps});`);
+        expect(() => parseJs(res.code)).not.toThrow();
+      }), { numRuns: 4 });
+    // Nothing may come between a directive and the `.trim()` that makes it none.
+    expect(() => parseJs(injectTempo("'use strict'\n.trim()\ns('bd')", 120).code)).not.toThrow();
   });
 
   it("lexical bindings and non-call aliases of setcps/setcpm always yield unchanged-ambiguous & byte-identical code without TDZ throws", () => {
@@ -159,6 +141,38 @@ describe("injectTempo AST & policy properties", () => {
       ),
       { numRuns: 150 },
     );
+  });
+
+  it("a bpm left to the caller gives way to a tempo the changed code really sets, and to nothing else", () => {
+    const head = fc.constantFrom("const setcps = (x) => x;", "function setcps(x) { return x; }", "const t = setcps;", "let t; t = setcps;", "");
+    const line = fc.constantFrom("", "", "setcps(0.7);", "setcps( 0.9 );", "setcpm(30);", "t(0.7);", "t(1 / 2);", "// setcps(0.7)\n", "'setcps(0.7)';");
+    // The same piece with another note at its end, with its lines the other way round, or something else.
+    const change = fc.tuple(head, line, line, head, line, line, fc.constantFrom("a note", "the order", "all of it")).map(([h, a, b, h2, a2, b2, what]) => ({
+      what, sent: [h, a, b, "1;"].join(" "), now: (what === "a note" ? [h, a, b, "2;"] : what === "the order" ? [h, b, a, "1;"] : [h2, a2, b2, "1;"]).join(" "),
+    }));
+    /** What running it sets, or null if it does not run. */
+    const sets = (code: string) => {
+      const calls: string[] = [];
+      try {
+        new Function("setcps", "setcpm", `{ ${code}\n }`)((x: number) => calls.push(`cps ${x}`), (x: number) => calls.push(`cpm ${x}`));
+      } catch { return null; }
+      return calls;
+    };
+    const seen = { kept: 0, reordered: 0, won: 0 };
+    fc.assert(fc.property(change, bpmArb, ({ what, sent, now }, bpm) => {
+      const { left } = injectTempo(sent, bpm);
+      const [before, after] = [sets(sent), sets(now)];
+      fc.pre(left !== null && before !== null && after !== null);
+      const tempo = tempoAfter(now, left);
+      if (!after!.length || now === sent || what === "a note") {
+        if (after!.length && now !== sent) seen.kept++;
+        expect(tempo?.cps).toBe(bpmToCps(bpm));
+      } else if (after!.join() !== before!.join()) {
+        seen[what === "the order" ? "reordered" : "won"]++;
+        expect(tempo).toBeNull();
+      }
+    }), { numRuns: 1000 });
+    expect(Math.min(...Object.values(seen)), JSON.stringify(seen)).toBeGreaterThan(15);
   });
 
   it("replaces single top-level pure numeric setcps/setcpm and preserves surrounding bytes", () => {
@@ -219,7 +233,7 @@ describe("injectTempo AST & policy properties", () => {
     );
   });
 
-  it("tracks nested default-arg function/class expressions via pendingBodies stack without misclassifying outer declaration }", () => {
+  it("tracks nested default-arg function/class expressions, and the end of the declaration around them", () => {
     // Closing `}` of a declaration with a nested default-arg function must remain statement punctuation
     // so a following `/setcps(2)/` regex literal is skipped rather than scanned as division.
     const declWithRegex = "function f(a = function(){}) {}\n/setcps(2)/";
@@ -256,55 +270,60 @@ describe("detectViz & extractSayLines & applyVisualPreset properties", () => {
     "animate",
   );
 
-  it("detectViz ignores comments and string/template literals outside ${...}", () => {
+  // What may stand inside a comment, a string, a template or a regular expression and look like its end, or like code.
+  const inside = (kind: "//" | "/*" | "'" | '"' | "`" | "/") => {
+    const { bits, never } = {
+      "//": { bits: ["it's", '"', "`", "/*", "*/", "${", "}"], never: [] as string[] },
+      "/*": { bits: ["it's", '"', "`", "//", "\n", "${", "}"], never: ["*/"] },
+      "'": { bits: ["it\\'s", '"', "`", "//", "/*", "*/", "\\\\", "${", "}"], never: [] },
+      '"': { bits: ["it's", '\\"', "`", "//", "/*", "*/", "\\\\", "${", "}"], never: [] },
+      "`": { bits: ["it's", '"', "\\`", "//", "/*", "\n", "\\\\", "\\${", "}", "${1 + 2}", "${`${3}`}", "${{ a: 1 }.a}"], never: [] },
+      "/": { bits: ["it's", '"', "`", "\\/\\/", "[/'\"`]", "\\\\"], never: [] },
+    }[kind];
+    return fc.array(fc.constantFrom(...bits, " "), { maxLength: 4 }).map((parts) => parts.join("")).filter((text) => !never.some((end) => text.includes(end)));
+  };
+  const notCode = fc.tuple(inside("//"), inside("/*"), inside("'"), inside('"'), inside("`"), inside("/"));
+
+  it("detectViz ignores comments, strings, regular expressions, and templates outside ${...}", () => {
     fc.assert(
-      fc.property(
-        vizMethodArb,
-        fc.stringMatching(/^[a-zA-Z0-9 _:-]{0,20}$/),
-        (method, filler) => {
-          const decoyCode = [
-            `// s("bd").${method}() initHydra()`,
-            `/* all(${method}) getDrawContext('a') */`,
-            `const a = ".${method}() initHydra() getDrawContext('b')";`,
-            `const b = '.${method}() initHydra()';`,
-            `const c = \`${filler} .${method}() initHydra()\`;`,
-            `s("bd")._${method}()`, // inline underscore form must not trigger backdrop
-          ].join("\n");
-          const viz = detectViz(decoyCode);
-          expect(viz.strudelViz).toBe(false);
-          expect(viz.hydra).toBe(false);
-          expect(viz.any).toBe(false);
-          expect(stripNonCode(decoyCode).split("\n").length).toBe(
-            decoyCode.split("\n").length,
-          );
-        },
-      ),
-      { numRuns: 150 },
+      fc.property(vizMethodArb, notCode, (method, [line, block, single, double, template, regex]) => {
+        const code = [
+          `// ${line} s("bd").${method}() initHydra()`,
+          `/* ${block} all(${method}) getDrawContext('a') */`,
+          `const a = "${double} .${method}() initHydra() getDrawContext('b')";`,
+          `const b = '${single} .${method}() initHydra()';`,
+          `const c = \`${template} .${method}() initHydra()\`;`,
+          `const d = /${regex} .${method}() initHydra()/g;`,
+          `s("bd")._${method}()`, // inline underscore form must not trigger backdrop
+        ].join("\n");
+        parseJs(code);
+        expect(detectViz(code), code).toEqual({ strudelViz: false, hydra: false, any: false });
+        expect(stripNonCode(code).split("\n").map((l) => l.length)).toEqual(code.split("\n").map((l) => l.length));
+      }),
+      { numRuns: 300 },
     );
   });
 
-  it("detectViz catches real draw calls even after strings containing // or inside template ${...}", () => {
+  it("detectViz catches real draw calls even after any of those, or inside template ${...}", () => {
     fc.assert(
-      fc.property(vizMethodArb, fc.boolean(), (method, inTemplate) => {
-        const call = `.${method}()`;
-        const code = inTemplate
-          ? `const t = \`url https://x // y \${s("bd")${call}}\`;`
-          : `s("http://example.com // not a comment")${call}`;
-        const viz = detectViz(code);
-        expect(viz.strudelViz).toBe(true);
-        expect(viz.any).toBe(true);
+      fc.property(vizMethodArb, notCode, (method, [line, block, single, double, template, regex]) => {
+        const call = `s("bd").${method}()`;
+        for (const before of [`// ${line}\n`, `/* ${block} */ `, `const a = "${double}"; `, `const b = '${single}'; `, `const c = \`${template}\`; `, `const d = x.split(/${regex}|,/); `, `const e = 8 / 2; `])
+          expect(detectViz(`const x = "a,b"; ${before}${call}`).strudelViz, before).toBe(true);
+        expect(detectViz(`const t = \`${template} \${${call}}\`;`).strudelViz).toBe(true);
       }),
-      { numRuns: 120 },
+      { numRuns: 300 },
     );
   });
 
   it("extractSayLines ignores comments, double-quoted strings, templates, and preserves order & cap", () => {
-    const safeWord = fc.stringMatching(/^[a-z]{2,10}$/);
+    const safeWord = fc.constantFrom("one", "two", "three", "four", "five", "six"); // few enough to be said twice
     const voiceArb = fc.constantFrom("luna", "orion", "asteria");
 
+    let [twice, over] = [0, 0];
     fc.assert(
       fc.property(
-        fc.array(fc.tuple(safeWord, voiceArb, fc.boolean()), { minLength: 1, maxLength: 12 }),
+        fc.array(fc.tuple(safeWord, voiceArb, fc.boolean()), { minLength: 1, maxLength: 20, size: "max" }),
         (entries) => {
           const lines: string[] = [
             `// say('commented')`,
@@ -327,6 +346,8 @@ describe("detectViz & extractSayLines & applyVisualPreset properties", () => {
               expectedIds.push(id);
             }
           }
+          if (expectedIds.length < entries.length) twice++;
+          if (expectedIds.length > 8) over++;
           const res = extractSayLines(lines.join("\n"), 8);
           expect(res.lines.length).toBe(Math.min(8, expectedIds.length));
           expect(res.overCap).toBe(Math.max(0, expectedIds.length - 8));
@@ -337,27 +358,24 @@ describe("detectViz & extractSayLines & applyVisualPreset properties", () => {
       ),
       { numRuns: 150 },
     );
+    met({ twice, over });
   });
 
-  it("applyVisualPreset emits parseable JS before trailing IIFEs/arrays and pins single-quoted hydra URL", () => {
-    const presetArb = fc.constantFrom(...VISUAL_PRESETS);
-
-    fc.assert(
-      fc.property(presetArb, tailPatternArb, fc.boolean(), (preset, tail, allowHydra) => {
-        const out = applyVisualPreset(tail, preset, { allowHydra });
-        expect(() => parseJs(out)).not.toThrow();
-        if (preset === "none" || (preset.startsWith("hydra-") && !allowHydra)) {
-          expect(out).toBe(tail);
-        } else {
-          // Pattern stays at the end (last expression)
-          expect(out.trimEnd().endsWith(tail)).toBe(true);
-          if (preset.startsWith("hydra-")) {
-            expect(out).toContain(`'${HYDRA_SYNTH_CDN}'`);
-            expect(out).not.toContain(`"${HYDRA_SYNTH_CDN}"`);
-          }
-        }
-      }),
-      { numRuns: 150 },
-    );
+  it("applyVisualPreset leaves the pattern the last statement, whatever it begins with, and pins single-quoted hydra URL", () => {
+    for (const preset of VISUAL_PRESETS) for (const tail of TAILS) for (const allowHydra of [true, false]) {
+      const out = applyVisualPreset(tail, preset, { allowHydra });
+      if (preset === "none" || (preset.startsWith("hydra-") && !allowHydra)) {
+        expect(out).toBe(tail);
+        continue;
+      }
+      // By itself: `initHydra()\n(() => 1)()` would be one call of what initHydra() gave back.
+      const { body } = parseJs(out);
+      expect(body.length).toBeGreaterThan(1);
+      expect(out.slice(body.at(-1)!.start, body.at(-1)!.end), out).toBe(tail);
+      if (preset.startsWith("hydra-")) {
+        expect(out).toContain(`'${HYDRA_SYNTH_CDN}'`);
+        expect(out).not.toContain(`"${HYDRA_SYNTH_CDN}"`);
+      }
+    }
   });
 });

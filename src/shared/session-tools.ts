@@ -8,10 +8,12 @@
 // built here, so the two cannot drift (tests/transport-parity.test.ts).
 // =============================================================================
 
+import { quoted, theirs, thrown } from "./theirs.js";
 import { z } from "zod";
 import type { CallToolResult, ServerContext } from "@modelcontextprotocol/server";
 import { LOADED_STOPPED, SESSION_ID_RE, SESSION_MAX_QUANTIZE, staleWidgetHint, type QueuedPattern, type SessionEvent } from "./session.js";
-import { MAX_SOURCE_CHARS } from "./tool-defs.js";
+import type { StrudelValidation, ValidateOptions } from "./strudel-validation-types.js";
+import { MAX_SOURCE_CHARS, NO_INLINE_PLAYER_TAIL, validationWarnings } from "./tool-defs.js";
 
 export interface SessionUpdateOutcome {
   pattern: QueuedPattern;
@@ -47,11 +49,10 @@ export interface SessionBackend {
   update(id: string, code: string, quantize: number): Promise<SessionUpdateOutcome | null | "ended">;
 }
 
-export interface CodeProblem {
-  message: string;
-  line?: number;
-  column?: number;
-}
+/** What a transport can say about code before the player has it: where it is broken, or how it reads (src/ears). */
+export type CodeCheck =
+  | { ok: false; message: string; /** The message is ours, and not what the code threw. */ ours?: boolean; line?: number; column?: number }
+  | { ok: true; /** At the player's tempo, for code that sets none. */ read?: (cps: number | null) => Promise<string> };
 
 export const GET_SESSION_DESCRIPTION =
   "Only for a live session (play-live-pattern session: true). Reads whether the player is up and what it played, " +
@@ -131,7 +132,7 @@ const unknownSession = (id: string): CallToolResult => ({
     {
       type: "text",
       text:
-        `No live session "${id}" — it may have expired (2 hours idle) or the id is mistyped. ` +
+        `No live session ${theirs(id, 40)} — it may have expired (2 hours idle) or the id is mistyped. ` +
         "Open a new one with play-live-pattern(session: true).",
     },
   ],
@@ -190,7 +191,7 @@ export function buildUpdateSessionResult(
           {
             type: "text",
             text:
-              `Rev ${pattern.rev} failed in the player: ${applied.error ?? "unknown error"}. ` +
+              `Rev ${pattern.rev} failed in the player: ${quoted(applied.error ?? "unknown error", 300)}. ` +
               (staleWidgetHint(applied.error, outcome.widget ?? null) ??
                 "The previous pattern kept playing. Fix it and call update-session again."),
           },
@@ -205,7 +206,7 @@ export function buildUpdateSessionResult(
             (applied.cycle === null
               ? loadedStoppedReply(pattern.rev, outcome)
               : `Rev ${pattern.rev} applied — it takes over at cycle ${cyc(applied.cycle)}.`) +
-            (applied.report ? ` ${applied.report}` : "") +
+            (applied.report ? ` The player says: ${quoted(applied.report, 600)}.` : "") +
             ` get-session(session: "${id}") shows what the human does next.`,
         },
       ],
@@ -253,14 +254,27 @@ export function buildUpdateSessionResult(
   };
 }
 
+/** For `check`: runs the code first, and once the player has it says what it plays there. */
+export const checkedBy = (validate: (code: string, options?: ValidateOptions) => Promise<StrudelValidation>) => async (code: string): Promise<CodeCheck> => {
+  const v = await validate(code);
+  if (!v.ok) return { ok: false, message: v.error?.message ?? "unknown error", ours: v.error?.ours, line: v.error?.line, column: v.error?.column };
+  return {
+    ok: true,
+    read: async (going) => {
+      const now = going && !v.cps ? await validate(code, { tempo: { going } }) : v;
+      return [now.unread ? `It could not be read here: ${now.unread}.` : now.reading, ...validationWarnings(now)].filter(Boolean).join("\n");
+    },
+  };
+};
+
 /**
- * Register both tools. `check` reads the code and never runs it, so a typo comes
+ * Register both tools. `check` comes before anything is sent, so a mistake comes
  * back as a tool error and never reaches the player.
  */
 export function registerSessionTools(
   server: { registerTool(name: string, config: unknown, cb: unknown): unknown },
   backend: SessionBackend,
-  check: (code: string) => Promise<CodeProblem | null>,
+  check: (code: string) => Promise<CodeCheck>,
 ): void {
   server.registerTool(
     "get-session",
@@ -291,11 +305,11 @@ export function registerSessionTools(
       annotations: UPDATE_SESSION_ANNOTATIONS,
     },
     async (args: { session: string; code: string; quantize?: number }): Promise<CallToolResult> => {
-      const problem = await check(args.code);
-      if (problem) {
+      const checked = await check(args.code);
+      if (!checked.ok) {
         const at =
-          problem.line !== undefined && !/\(\d+:\d+\)\s*$/.test(problem.message)
-            ? ` (${problem.line}:${problem.column ?? 0})`
+          checked.line !== undefined && !/\(\d+:\d+\)\s*$/.test(checked.message)
+            ? ` (${checked.line}:${checked.column ?? 0})`
             : "";
         return {
           isError: true,
@@ -303,14 +317,18 @@ export function registerSessionTools(
             {
               type: "text",
               text:
-                `Not sent — the pattern does not parse: ${problem.message}${at}. ` +
+                `Not sent — the pattern does not parse: ${thrown(checked)}${at}. ` +
                 "The player keeps playing the previous pattern.",
             },
           ],
         };
       }
       const outcome = await backend.update(args.session, args.code, args.quantize ?? 1);
-      return buildUpdateSessionResult(args.session, outcome);
+      const result = buildUpdateSessionResult(args.session, outcome);
+      const [first] = result.content;
+      if (result.isError || !checked.read || first?.type !== "text") return result;
+      const reading = await checked.read(outcome && outcome !== "ended" ? outcome.cps : null);
+      return reading ? { ...result, content: [{ ...first, text: `${first.text}\n${reading}` }] } : result;
     },
   );
 }
@@ -381,7 +399,8 @@ export async function attachSession(
     line = SESSION_UNAVAILABLE_NOTE;
   }
   const content = result.content.map((block, i) =>
-    i === 0 && block.type === "text" ? { ...block, text: `${block.text}\n${line}` } : block,
+    // A long piece needs no link of its own then: the session's has it.
+    i === 0 && block.type === "text" ? { ...block, text: `${meta.session ? block.text.replace(NO_INLINE_PLAYER_TAIL, "If the user sees no player (in a terminal, for example), give them the session's link below, which plays it in the browser.") : block.text}\n${line}` } : block,
   );
   return { ...result, content, _meta: { ...result._meta, ...meta } };
 }

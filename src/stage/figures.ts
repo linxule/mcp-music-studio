@@ -19,3 +19,8 @@ export * from "./figures/mallets";
 export * from "./figures/whistle";
 export * from "./figures/flute";
 export * from "./figures/clarinet";
+export * from "./figures/saxophone";
+export * from "./figures/oboe";
+export * from "./figures/bassoon";
+export * from "./figures/harp";
+export * from "./figures/brass";

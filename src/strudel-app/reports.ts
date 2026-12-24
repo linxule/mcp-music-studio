@@ -2,12 +2,14 @@ import type { App } from "@modelcontextprotocol/ext-apps";
 import type { PlaybackState } from "../audio-unlock";
 import { detectViz } from "../shared/viz-detect";
 import { sourceLineNote } from "../shared/line-map";
+import type { Piece } from "../strudel/engine";
 import * as widgetState from "./state";
 import type { StatusType } from "./state";
 
 interface ReportsHost {
   app: App;
-  getEditor(): any;
+  /** What the text came to when it last ran without a mistake. */
+  piece(): Piece | null;
   currentPlaybackState(): PlaybackState;
   isSchedulerStarted(): boolean;
   audioIsBlockedNow(): boolean;
@@ -22,7 +24,7 @@ interface ReportsHost {
 
 /** Evaluation reports and debounced transitions share one reporting history. */
 let app: ReportsHost["app"];
-let getEditor: ReportsHost["getEditor"];
+let piece: ReportsHost["piece"];
 let currentPlaybackState: ReportsHost["currentPlaybackState"];
 let isSchedulerStarted: ReportsHost["isSchedulerStarted"];
 let audioIsBlockedNow: ReportsHost["audioIsBlockedNow"];
@@ -35,18 +37,11 @@ let singNote: ReportsHost["singNote"];
 
 export function initReports(host: ReportsHost): void {
   ({
-    app, getEditor, currentPlaybackState,
+    app, piece, currentPlaybackState,
     isSchedulerStarted, audioIsBlockedNow, renderPlayButton,
     updatePlayState, setStatus, showPlayingStatus,
     sensorNotes, singNote,
   } = host);
-}
-
-/** The Error @strudel/repl parked from the last evaluation, if it failed. */
-export function readEvalError(): Error | null {
-  const state = getEditor()?.repl?.state;
-  const err = state?.evalError ?? state?.schedulerError;
-  return err instanceof Error ? err : err ? new Error(String(err)) : null;
 }
 
 /**
@@ -63,12 +58,10 @@ export function readEvalError(): Error | null {
  */
 const SILENCE_CHECK_CYCLES = 4;
 function patternIsSilent(): boolean {
-  const pattern = getEditor()?.repl?.state?.pattern;
-  if (!pattern || typeof pattern.queryArc !== "function") return false;
   try {
-    return pattern.queryArc(0, SILENCE_CHECK_CYCLES).length === 0;
+    return piece()?.pattern.queryArc(0, SILENCE_CHECK_CYCLES).length === 0;
   } catch {
-    return true;
+    return false; // the engine says what it throws
   }
 }
 
@@ -151,16 +144,10 @@ export function scheduleStateReport(): void {
 /** Status line + model context for one finished evaluation. */
 export function reportEvaluation(
   code: string,
-  thrown: Error | null,
-  tempoAtRuntime = false,
+  err: Error | null,
+  tempo = "",
 ): void {
-  const err = thrown ?? readEvalError();
-  const soundfontNote = widgetState.soundfontWarning
-    ? " (soundfonts unavailable — audio may be silent)"
-    : "";
-  const tempoNote = tempoAtRuntime
-    ? " — tempo applied at runtime: the pattern defines its own setcps"
-    : "";
+  const tempoNote = tempo && ` — ${tempo}`;
 
   if (err) {
     const msg = err.message || String(err);
@@ -200,8 +187,8 @@ export function reportEvaluation(
     );
     return;
   }
-  if ((widgetState.soundfontWarning || tempoAtRuntime) && widgetState.isPlaying) {
-    showPlayingStatus(`Playing...${soundfontNote}${tempoNote}`, "playing");
+  if (tempo && widgetState.isPlaying) {
+    showPlayingStatus(`Playing...${tempoNote}`, "playing");
   }
   const intent = detectViz(code);
   const layers = [
@@ -223,7 +210,7 @@ export function reportEvaluation(
         : "loaded, not playing";
   reportToModel(
     `Strudel widget: ${what}` +
-      ` (visuals: ${layers.length ? layers.join(" + ") : "none"}${motionNote})${soundfontNote}${tempoNote}` +
+      ` (visuals: ${layers.length ? layers.join(" + ") : "none"}${motionNote})${tempoNote}` +
       stageCapabilityNote(code),
   );
 }
@@ -258,8 +245,8 @@ function stageCapabilityNote(code: string): string {
   if (taps) {
     parts.push(
       widgetState.stageMode
-        ? "taps: stage mode, the whole frame is the stage"
-        : "taps: the code editor covers the stage — taps on code lines go to the editor; the Stage button hides it",
+        ? "taps: the picture fills the frame, without the code"
+        : "taps: on the picture, which stands over the code",
     );
   }
   return parts.length ? ` — ${parts.join("; ")}` : "";

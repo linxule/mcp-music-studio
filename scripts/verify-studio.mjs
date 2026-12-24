@@ -161,6 +161,14 @@ st = await read();
 r = await call("undo-studio-edit", { mode: "live", instanceId: st.instanceId, expectedRevision: st.revision });
 const undone = r.isError ? null : JSON.parse(r.content[0].text);
 check(!r.isError && undone.args.code.includes('s("bd*4, hh*8")') && undone.playback === "stopped", "studio: undo restores the code before the swap, stopped", r.content?.[0]?.text?.slice(0, 200));
+
+// A bpm the code cannot carry is handed on with it, until the listener writes a tempo of their own.
+st = await read();
+await call("set-pattern", { code: 'const setcps = (x) => x\ns("bd*4")', bpm: 90, instanceId: st.instanceId, expectedRevision: st.revision });
+const asked = (await read()).args.bpm;
+await wf.evaluate(() => globalThis.__player.code = 'setcps(0.7)\ns("bd*4")');
+const { args: edited } = await read();
+check(asked === 90 && edited.code.startsWith("setcps(0.7)") && edited.bpm === undefined, "studio: a listener's own tempo is not handed on with the bpm it replaced", `${asked}, ${edited.bpm}`);
 check(se.length === 0, "studio: no page errors", se.join(" | "));
 await b3.close();
 

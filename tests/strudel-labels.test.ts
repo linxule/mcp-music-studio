@@ -9,13 +9,13 @@
  * a leading or trailing `_` mutes; `S$:` solos.
  */
 import { afterAll, describe, expect, it } from "vitest";
-import { evalStrudelSandboxed, queryHaps } from "../src/shared/strudel-eval";
+import { evalStrudel, queryHaps } from "../src/shared/strudel-eval";
 import { shutdownStrudelValidation, validateStrudelCode } from "../src/shared/strudel-validate";
 
 afterAll(() => shutdownStrudelValidation());
 
 async function sounds(code: string) {
-  const { pattern, error } = await evalStrudelSandboxed(code);
+  const { pattern, error } = await evalStrudel(code);
   expect(error, String(error)).toBeUndefined();
   const { haps, error: qErr } = queryHaps(pattern, 1);
   expect(qErr).toBeUndefined();
@@ -34,7 +34,7 @@ describe("$: blocks in the headless evaluator", () => {
   it("does not hang when a Hydra chain is the last expression", async () => {
     // The stub chain answered every property, \`then\` included, so the async
     // wrapper awaited it forever.
-    const { error } = await evalStrudelSandboxed(`$: s("bd")\nosc(10).kaleid(4).out(o0)`);
+    const { error } = await evalStrudel(`$: s("bd")\nosc(10).kaleid(4).out(o0)`);
     expect(error).toBeUndefined();
   });
 
@@ -47,7 +47,7 @@ describe("$: blocks in the headless evaluator", () => {
   });
 
   it("applies all() to the stack", async () => {
-    const { pattern } = await evalStrudelSandboxed(`all(x => x.fast(2))\n$: s("bd")\n$: s("hh")`);
+    const { pattern } = await evalStrudel(`all(x => x.fast(2))\n$: s("bd")\n$: s("hh")`);
     expect(queryHaps(pattern, 1).haps).toHaveLength(4);
   });
 

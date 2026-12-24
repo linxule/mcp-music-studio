@@ -1,0 +1,31 @@
+/* A lane is a staff under the lines that play it, with its name in the margin (src/marks). */
+/* Its height is set where it is made (view.ts), space and all. A margin would not be counted, and the caret would land on the wrong line. */
+.lane { position: relative; padding-top: 2px; color: var(--ink); cursor: default; }
+.staff { display: block; overflow: visible; }
+.staff path { fill: none; stroke: currentColor; }
+.staff .lines { stroke: var(--quiet); stroke-width: 0.7; opacity: 0.6; }
+.staff .bars { stroke-width: 0.8; }
+.staff .held { stroke-width: 3; }
+.staff .cross { stroke-width: 1.1; }
+.staff .drum { fill: currentColor; stroke: none; }
+.staff .lit { stroke: var(--sound); }
+.staff .lit.drum { fill: var(--sound); stroke: none; }
+/* The speaker goes under a name that leaves it no room beside it. */
+/* A name keeps to its room in the margin, and a long one is smaller for it. `--ems` is how wide it is, measured in its own size. */
+.lane > .name { --size: 16px; top: calc(50% - 6px); right: calc(100% + var(--hang)); flex-wrap: wrap; justify-content: flex-end; max-width: var(--room, calc(var(--margin) - 8px)); font-size: clamp(10px, calc((var(--room) - 3px) / var(--ems, 1)), var(--size)); }
+@media (max-width: 600px) { .lane > .name { --size: 14px; } }
+.lane > .name > span { padding-left: 3px; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
+.lane > .name:disabled { cursor: default; }
+.lane > .name:disabled .sign { visibility: hidden; }
+.lane.tacet .staff { opacity: 0.28; }
+.rest { position: absolute; z-index: 1; left: 9px; top: calc(50% - 6px); padding: 0 5px; background: var(--ground); transform: translateY(-50%); }
+.rest:empty, .lane.tacet .rest { display: none; }
+/* What sounds, in the text itself: at the same moment as its note under it. */
+::highlight(sounding) { color: var(--sound-word); }
+/* The bracket before a dot: a line may break after it, so that the next one begins with the dot. */
+.seam { line-break: anywhere; }
+/* No word alone on a line, where a line of the author's own is longer than the page. */
+.cm-line:has(> .aside:only-child) { text-wrap: pretty; }
+.aside, .aside * { color: var(--quiet) !important; }
+/* Parts that a program has written, too many to be read. */
+.many { padding: 4px 0 0 9px; line-height: 20px; }

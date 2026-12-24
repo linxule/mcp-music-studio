@@ -1,19 +1,30 @@
 /**
- * @file The home page's four pieces: the sentence someone would type, and the
- * ABC that answers it. scripts/build-home.ts turns each into timed notes when
- * the site is built, so the page itself carries no notation engine.
+ * @file The front page's pieces: the sentence someone would type, set to the beginning of the
+ * music that answers it, and that music. scripts/build-home.ts draws the lines and works out
+ * the notes when the site is built, so the page itself carries no notation engine.
  */
 /** [voice, program, pitch, at, hold, release, gain, fades]: a Sound of src/score/sounds.ts, packed for the page. */
 export type PackedSound = [number, number, number, number, number, number, number, number];
 
 export interface PieceSource {
-  /** What you would ask for. */
-  ask: string;
-  tempo: string;
-  band: string;
+  /** The beginning of its first voice, to be drawn with what one would ask for sung under it. */
+  line: { bars: string; words: string };
   /** GM program per voice, in order; 128 is the drum kit. */
   programs: number[];
   abc: string;
+}
+/** A piece as scripts/build-home.ts leaves it for the page. */
+export interface Built {
+  title: string;
+  ask: string;
+  seconds: number;
+  beat: number;
+  sounds: PackedSound[];
+  /** Its line, drawn for a wide page and for a phone, and when each note of it is played: [id, from, to]. */
+  drawn: { wide: string[]; narrow: string[] };
+  heads: [id: number, from: number, to: number][];
+  /** Its own player. */
+  href: string;
 }
 
 const evening = `X:1
@@ -56,13 +67,15 @@ G,,4 z2|D,4 z2|C,4 z2|G,,4 z2|A,,4 z2|E,,4 z2|D,,4 z2|G,,6|]
 `;
 
 const swing = (pair: string) => `(3:2:2${pair}`;
-const ride = `^D,2 ${swing("[^D,^F,,]2^D,")} ^D,2 ${swing("[^D,^F,,]2^D,")}|`;
+const ride = `g2 ${swing("[gD]2g")} g2 ${swing("[gD]2g")}|`;
 const comp = (chord: string) => `z2 [${chord}]2 z2 [${chord}]2|`;
 const blues = `X:1
 T:Last Train
 M:4/4
 L:1/8
 Q:1/4=132
+%%percmap g ride-cymbal-1 x
+%%percmap D closed-hi-hat x
 %%staves [1 2 3 4]
 K:F
 V:1
@@ -74,8 +87,8 @@ V:2
 V:3 clef=bass
 !f!F,,2 A,,2 C,2 _E,2|D,2 C,2 B,,2 F,,2|A,,2 C,2 D,2 C,2|F,2 _E,2 D,2 C,2|B,,2 D,2 F,2 D,2|B,,2 A,,2 _A,,2 F,,2|
 A,,2 C,2 F,2 E,2|D,2 ^F,2 A,,2 C,2|G,,2 B,,2 D,2 F,2|E,2 D,2 C,2 B,,2|A,,2 F,,2 G,,2 ^G,,2|F,,4 z4|]
-V:4 clef=bass
-!mp!${ride.repeat(11)}[^D,^F,,]4 z4|]
+V:4 clef=perc
+!mp!${ride.repeat(11)}[gD]4 z4|]
 `;
 
 const rain = `X:1
@@ -96,8 +109,20 @@ V:3 clef=bass
 `;
 
 export const PIECES: PieceSource[] = [
-  { ask: "Something slow for strings", tempo: "Slowly, 66", band: "violins, viola, cello", programs: [40, 40, 41, 42], abc: evening },
-  { ask: "A light waltz for flute and piano", tempo: "Waltz, 138", band: "flute, piano", programs: [73, 0, 0], abc: waltz },
-  { ask: "A blues with a walking bass", tempo: "Swing, 132", band: "clarinet, piano, bass, drums", programs: [71, 0, 32, 128], abc: blues },
-  { ask: "Rain on a marimba, and a cello underneath", tempo: "Rolling, 76", band: "marimba, flute, cello", programs: [12, 73, 42], abc: rain },
+  {
+    line: { bars: "!p!F2 A2 d2|c4 A2|B2 G2 E2|F4 z2|F2 A2 e2|f4 d2|", words: "Some-thing slow for strings, the day is done." },
+    programs: [40, 40, 41, 42], abc: evening,
+  },
+  {
+    line: { bars: "!mf!B2 d2 g2|f4 d2|e2 c2 A2|d4 B2|A2 B2 c2|B4 G2|", words: "A light waltz for flute and pi-an-o, please." },
+    programs: [73, 0, 0], abc: waltz,
+  },
+  {
+    line: { bars: `!mf!z2 ${swing("c2A")} ${swing("c2_e")} f2|${swing("d2f")} d2 c2 B2|z2 ${swing("c2A")} ${swing("c2_e")} f2|`, words: "A blues with a walk-ing bass and slow drums." },
+    programs: [71, 0, 32, 128], abc: blues,
+  },
+  {
+    line: { bars: "!mp!EAc eca EAc eca|DAd fdA DAd fdA|", words: "Rain on a ma-rim-ba, and a cel-lo un-der-neath." },
+    programs: [12, 73, 42], abc: rain,
+  },
 ];

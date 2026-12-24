@@ -2,7 +2,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { checkScore } from "../../src/score/check.js";
 import { ZERO, add, compare, equal, toNumber } from "../../src/score/ratio.js";
-import { readScore } from "../../src/score/read.js";
+import { drawScore, readScore } from "../../src/score/read.js";
 import { applyEdits, type Edit } from "../../src/score/source.js";
 
 const HEAD = "X:1\nM:4/4\nL:1/4\nK:C\n";
@@ -52,6 +52,19 @@ describe("reading any tune", () => {
     }), { numRuns: 500 });
   });
 
+  it.each([
+    ["%%staves [1 {2 3}]", "1:- 2:a 3:a 4:-"], ["%%score {1 2} {3 4}", "1:a 2:a 3:b 4:b"], ["%%score [{1 2} 3]", "1:a 2:a 3:- 4:-"], ["%%score {(1 2) (3 4)}", "1:a 2:a 3:a 4:a"],
+    ["%%score [1 2 3 4]", "1:- 2:- 3:- 4:-"], ["%%score (1 2) (3 4)", "1:- 2:- 3:- 4:-"], ["", "1:- 2:- 3:- 4:-"],
+  ])("knows which staves are in one brace: %s", (line, expected) => {
+    const { voices } = readScore(`X:1\nM:4/4\nL:1/4\n${line}\nK:C\nV:1\nc4 & e4|]\nV:2\ne4|]\nV:3\nC,4|]\nV:4\nD,4|]\n`);
+    expect(voices.filter((v) => v.over === null).map((v) => `${v.id}:${"-ab"[v.brace ?? 0]}`).join(" ")).toBe(expected);
+  });
+
+  it("knows the same brace again when a later line brings in the other hand", () => {
+    const { voices } = readScore("X:1\nM:4/4\nL:1/4\n%%score {1 2} {3}\nK:C\nV:1\nc4|\nV:2\ne4|\nV:3\ng4|\n%%score {1 2} {3 4}\nV:1\nc4|]\nV:2\ne4|]\nV:3\ng4|]\nV:4\nC,4|]\n");
+    expect(voices.map((v) => [v.id, v.brace])).toEqual([["1", 1], ["2", 1], ["3", 2], ["4", 2]]);
+  });
+
   it("reads one chord however it is spaced", () => {
     expect(heard("[CEG]2 [ F, A, ]2|")).toEqual([["60+64+67", 0], ["53+57", 0.5]]);
     expect(readScore(`${HEAD}"[C E]"C2 !p![C  E]2|\n`).voices[0]!.notes.map((n) => [n.id, n.chord ?? null])).toEqual([[27, "[C E]"], [33, null]]);
@@ -68,6 +81,13 @@ describe("reading any tune", () => {
   it("shrugs at an ornament letter nobody defined, and not at broken notation", () => {
     expect(readScore(`${HEAD}JC2 RD2|\n`).problems.map((p) => p.severe)).toEqual([false, false]);
     expect(readScore(`${HEAD}[CE C2|\n`).problems.some((p) => p.severe)).toBe(true);
+  });
+
+  it.each([
+    ["^C8- & =C8|C8|", "61 61 & 60"], ["^C8- & x4 =C4-|C8 & C8|", "61 61 & 60 60"], ["D8 & ^C8- & =C4- C4|D8 & C8|", "62 62 & 61 61 & 60 60"], ["_E4- E4- & =E8-|E8 & E8|", "63 63 63 & 64 64"], ["[V:1]^C8-|C8|[V:2]C8|C8|", "61 61 & 60 60"],
+  ])("a sharp tied over the bar line stays in its own layer: %s", (abc, pitches) => {
+    const { voices } = readScore(`X:1\nM:4/4\nL:1/8\nK:C\n${abc}\n`);
+    expect(voices.map((v) => v.notes.filter((n) => n.pitches.length).map((n) => n.pitches.join("+")).join(" ")).join(" & ")).toBe(pitches);
   });
 
   it("starts an overlay where its bar starts", () => {
@@ -101,15 +121,33 @@ describe("a voice left out of a system", () => {
 
 describe("editing the text before it is parsed", () => {
   it("can always find the way back", () => {
-    const edit = fc.record({ at: fc.nat(40), remove: fc.nat(3), insert: fc.string({ maxLength: 4 }) });
-    fc.assert(fc.property(fc.string({ minLength: 60, maxLength: 60 }), fc.uniqueArray(edit, { maxLength: 6, selector: (e) => Math.floor(e.at / 5) }), (abc, spaced) => {
-      const edits: Edit[] = spaced.map((e) => ({ ...e, at: Math.floor(e.at / 5) * 5 }));
-      const { text, origin } = applyEdits(abc, edits);
-      const kept = [...abc].map((_, i) => i).filter((i) => !edits.some((e) => i >= e.at && i < e.at + e.remove));
-      const found = [...text].map((_, i) => i).filter((i) => abc[origin(i)] === text[i]).map(origin);
-      expect(kept.every((i) => found.includes(i))).toBe(true);
-      for (let i = 1; i < text.length; i++) expect(origin(i)).toBeGreaterThanOrEqual(origin(i - 1));
+    // Planned a piece at a time, so where each character came from never comes from the code under test.
+    const text = (max: number) => fc.string({ maxLength: max });
+    const piece = fc.record({ keep: text(4), remove: text(3), insert: text(4), turn: fc.nat() });
+    let touching = 0;
+    fc.assert(fc.property(fc.array(piece, { maxLength: 6 }), text(4), (pieces, rest) => {
+      const abc = pieces.map((p) => p.keep + p.remove).join("") + rest;
+      const edits: (Edit & { turn: number })[] = [];
+      const from: number[] = [];
+      let at = 0;
+      let expected = "";
+      for (const { keep, remove, insert, turn } of pieces) {
+        for (let i = 0; i < keep.length; i++) from.push(at + i);
+        at += keep.length;
+        const last = edits.at(-1);
+        if (last && last.at + last.remove === at) touching++;
+        // Two edits in one place are made in the order they are given.
+        edits.push({ at, remove: remove.length, insert, turn: last?.at === at ? last.turn : turn });
+        for (const _ of insert.split("")) from.push(at);
+        at += remove.length;
+        expected += keep + insert;
+      }
+      for (let i = 0; i <= rest.length; i++) from.push(at + i);
+      const made = applyEdits(abc, edits.toSorted((a, b) => a.turn - b.turn));
+      expect(made.text).toBe(expected + rest);
+      expect(from.map((_, i) => made.origin(i))).toEqual(from);
     }), { numRuns: 500 });
+    expect(touching).toBeGreaterThan(50); // one edit begins where another ends
   });
 });
 
@@ -138,4 +176,39 @@ describe("a key change in the middle of a bar", () => {
     expect(pitches("^E =C [K:Eb]E C|")).toEqual([[65, 60, 65, 60]]);
     expect(pitches("[V:1]C [K:C]C|[V:2]C C|")).toEqual([[61, 60], [61, 61]]);
   });
+});
+
+describe("a tuplet of many notes", () => {
+  it("has each of them for as long as it is written, though the engraver rounds them one after the other", () => {
+    let [crowded, nested] = [0, 0];
+    // Lengths in 32nds, p of them in the time of q; and perhaps a triplet in the middle.
+    const long = fc.constantFrom(1, 1, 1, 2, 3, 4, 6, 8, 12, 24), tuplet = fc.constantFrom([3, 2], [5, 4], [7, 5], [7, 4], [9, 8], [11, 8]);
+    fc.assert(fc.property(fc.array(long, { minLength: 2, maxLength: 24 }), tuplet, fc.boolean(), (notes, [p, q], inner) => {
+      const written = notes.flatMap((n) => (inner && n === 6 ? ["(3:2:3c3/2", "c3/2", "c3/2"] : [`c${n}/4`]).map((text) => ({ text, n: n === 6 && inner ? (6 * 2) / 3 : n })));
+      if (inner && notes.includes(6)) nested++;
+      if (written.length > 12) crowded++;
+      const { voices: [voice] } = readScore(`X:1\nM:none\nL:1/8\nK:C\n(${p}:${q}:${written.length}${written.map((w) => w.text).join("")} C8|]\n`), found = voice!.notes;
+      let at = 0;
+      written.forEach(({ n }, i) => {
+        expect(toNumber(found[i]!.at), `note ${i}`).toBeCloseTo(at, 9);
+        expect(toNumber(found[i]!.dur), `note ${i}`).toBeCloseTo((n * q) / p / 32, 9);
+        at += (n * q) / p / 32;
+      });
+      expect(toNumber(found.at(-1)!.at)).toBeCloseTo(at, 9);
+    }), { numRuns: 400 });
+    expect(Math.min(crowded, nested)).toBeGreaterThan(50);
+  });
+
+  it("is longer or shorter where a voice is stretched as a whole", () => {
+    const { voices: [voice] } = readScore("X:1\nM:none\nL:1/8\nK:C\n[L:1/8=1/16]c2 (3cde f2|]\n");
+    expect(voice!.notes.map((n) => +(toNumber(n.dur) * 48).toFixed(1))).toEqual([6, 2, 2, 2, 6]);
+  });
+});
+
+it("a tempo after a tuplet is read, also when one stands within it; and one that two voices write is one", () => {
+  const paces = (music: string) => readScore(`X:1\nM:4/4\nL:1/8\nQ:1/4=120\nK:C\n${music}\n`).tempo.map((t) => [(8 * Number(t.at.n)) / Number(t.at.d), Math.round(240 / t.secondsPerWhole)].map((x) => Math.round(1e3 * x) / 1e3));
+  expect(paces("(3C4 C[Q:1/4=40]C C [Q:1/4=60]C3|]")).toEqual([[0, 120], [3.333, 40], [5, 60]]);
+  expect(paces("V:1\n(3C4 [Q:1/4=40]C C [Q:1/4=60]C [Q:1/4=80]C3|]\nV:2\nE4 [Q:1/4=60]E [Q:1/4=80]E3|]")).toEqual([[0, 120], [2.667, 40], [4, 60], [5, 80]]);
+  const { page } = drawScore("X:1\nM:4/4\nL:1/8\nQ:1/4=120\nK:C\nV:1\nC4 [Q:1/4=77]C4|]\nV:2\nE4 [Q:1/4=77]E4|]\n", 700);
+  expect(page.join("").match(/> 77</g)).toHaveLength(1);
 });

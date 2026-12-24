@@ -65,6 +65,8 @@ export interface PlannedVoice {
   name: string;
   /** For a second line, the voice it belongs to. */
   over: number | null;
+  /** Shared by the voices whose staves are in one `{ }`. */
+  brace?: number;
   band?: ScoreVoice["band"];
   notes: PlannedNote[];
   /** [seconds, decibels], ascending; straight lines between points. */
@@ -281,9 +283,10 @@ function waitAtFermatas(score: Played): Score["tempo"] {
 function sounding(score: Score): Score {
   const voices = score.voices.map((voice): ScoreVoice => {
     if (voice.band) return voice;
+    const { id } = voice.over === null ? voice : score.voices[voice.over]!;
     /** The latest of these commands before a note, in the order they are written. */
     const listen = (...commands: string[]) => {
-      const mine = score.directives.filter((d) => (d.voice === null || d.voice === voice.id) && commands.includes(d.command));
+      const mine = score.directives.filter((d) => (d.voice === null || d.voice === id) && commands.includes(d.command));
       return (note: ScoreNote) => mine[countWhile(mine, (d) => d.offset < note.id) - 1];
     };
     const [accents, even, moved] = [listen("beat"), listen("beataccents", "nobeataccents"), listen("transpose")];
@@ -370,7 +373,7 @@ export function perform(written: Score): Performance {
       }
     }
     const { name, id } = voice.over === null ? voice : score.voices[voice.over]!;
-    return { id, name: name || id, over: voice.over, ...(voice.band ? { band: voice.band } : {}), notes, loudness: loudness(events) };
+    return { id, name: name || id, over: voice.over, ...(voice.brace ? { brace: voice.brace } : {}), ...(voice.band ? { band: voice.band } : {}), notes, loudness: loudness(events) };
   });
   return {
     voices, heads: heads.sort((a, b) => a.from - b.from), begins: Math.min(0, seconds(score.countIn?.bars[0]?.at ?? ratio(0))), seconds: end, unplayed: [...unplayed].sort(),

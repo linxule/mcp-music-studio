@@ -1,6 +1,6 @@
 // =============================================================================
-// Strudel guide — the audiovisual topics: stage, film, interactive, craft,
-// debugging (merged into STRUDEL_GUIDES in ./strudel-guide.ts)
+// Strudel guide — the audiovisual topics: stage, film, interactive, debugging
+// (merged into STRUDEL_GUIDES in ./strudel-guide.ts)
 //
 // Where these came from: on 2026-10-01 a Claude model in claude.ai, working
 // with the user, found that pattern code in the widget is real browser
@@ -144,8 +144,8 @@ Raise cols over time (24 → 36 → 52 → 64) and the protagonist "learns to se
 - Quote plain strings with ' — "double quotes" are mini-notation.
 - On a phone the frame is ~380 px wide: strokes under 2 px and text under 14 px
   vanish. Draw big.
-- Tap targets: in code view the editor covers the stage (taps on code lines go
-  to the editor). The Stage button hides the code; mention it to the user.
+- Taps reach the picture while the code is in view; "watch the picture" gives it
+  all the room.
 - Complete pieces built this way: topic "gallery".`,
 
   film: String.raw`# Film — music videos and short films with a story
@@ -469,8 +469,7 @@ stack(...ROWS.map(r => s(r).bank('RolandTR909').struct(steps(r))))
 - describe: value => text is how you read the whole state in get-session.
 - Taps only: a press is a tap, a drag is a scroll. Draw big cells — 8 columns
   is the most a phone can hit. Clamp the index: a tap on the right edge is x = 1.
-- openStage() asks the player to show the stage, where taps reach your drawing
-  (in the normal view the code covers it). Never make it the last line: the
+- openStage() puts the code away and gives your drawing all the room. Never make it the last line: the
   last expression is what plays.
 - Build labels and describe text with single quotes and +. A double-quoted
   string or a template string becomes mini-notation here, and a template
@@ -538,64 +537,19 @@ const beat = remember('beat', start, {
 - A duet: the listener plays light, the piece answers in letters.
 - Every tap seeds something that grows for 4 bars and then becomes a loop.`,
 
-  craft: String.raw`# Craft — what makes a piece land
-
-Most failed pieces fail musically, not technically: generative noodling with no
-harmonic arc, every effect stacked at once, a delicate visual nobody can see on
-a phone. These are rules you can act on.
-
-## One idea, held all the way through
-Say the idea in one sentence before writing code, and make every layer serve
-it. "Every note you hear is a ring of light" carried a short film; "Game of
-Life plays music" was a mechanism without an idea, and it felt lifeless.
-
-## Arc beats effects
-Give it a shape: quiet → build → silence → impact → aftermath. arrange() makes
-the shape explicit. Half a bar of silence before the drop does more than any
-shader. A piece that is the same intensity for 32 bars is a screensaver.
-
-## Harmony that lands
-A clever progression impresses; a familiar one moves people. Try
-IV–V–iii–vi (Db–Eb–Cm–Fm in Ab), vi–IV–I–V, i–VI–III–VII. Generative melody
-needs a chord progression underneath and a scale that matches it — pentatonic
-is safest. Put the melody's long notes on chord tones.
-
-## Map one musical dimension to one visual dimension — consistently
-chord → colour, pitch → height, kick → scale, section → camera. Don't let the
-same visual dimension mean two things. Let the music lead: onEvent beats
-a.fft loudness, which only knows "loud", not "what".
-
-## Restraint, readable on a phone
-- The frame can be 380 px wide. Strokes ≥ 2 px, body text ≥ 14 px, titles ≥ 32 px.
-- One or two effects per section, not six. Save the big one for the drop.
-- Dark backgrounds; let light mean something.
-- The intro must look intentional, not broken: something visible from bar 1.
-
-## Mix
-- Leave headroom: gains around 0.3–0.7 per layer; a stack of ten layers at 0.9
-  distorts.
-- Fake sidechain: .gain("[0.15 0.6 0.95 0.8]*4") on pads and bass.
-- Low end: one bass voice at a time; .lpf() the rest.
-- Speech: duck the band, add a little .room() so the voice sits in the space.
-
-## Anti-patterns
-- Stacking every effect at once.
-- Visuals driven only by loudness.
-- A long intro where nothing happens on screen.
-- Ten minutes of plumbing and two lines of music — use the stage runtime.
-
-## Before you send
-Read your piece as a listener: what will they notice at 0:05, 0:30, the drop,
-the end? If the answer is "the same thing", change the arc, not the effects.`,
-
   debugging: String.raw`# Debugging — seeing what you made
 
 You can't see or hear the widget. These are the ways it tells you what happened.
 
 ## What comes back to you
-- The tool result. The server checks that the JavaScript and every
-  mini-notation string PARSE, and reports syntax errors with line:column.
-  It does not run your code.
+- The tool result. A syntax error comes with line:column. A server on the person's
+  own computer also runs your code before it answers and reads its notes: who
+  plays what and when, the key, the form, how long until it repeats, and what
+  is likely to go wrong when somebody listens; sounds and chords that don't
+  exist, and onFrame/onEvent callbacks that threw on a test frame. It reads and
+  does not hear: what it calls a guess is one. A piece that takes long to compute
+  is read as far as time allows: it says how many bars. The hosted server runs
+  nothing, and says so: there the widget's report tells you the rest.
 - The widget's own report, once per evaluation, through the host's model
   context: playing / failed (with the error) / silent / blocked audio, missing
   sounds, stops the user made, voice and tap capabilities. If your host gives
@@ -614,9 +568,9 @@ was.
 ## Classic failures
 - "Unexpected token" at a closing bracket: count brackets in arrange() — each
   section is [bars, pattern], closed with ], not ).
-- Silent layer, no error: an unknown sound name (check topic "sounds"), a
-  pattern that isn't the LAST expression (all() and setcps() go before it), or
-  a mask/degrade that removes everything.
+- Silent layer, no error: an unknown sound or chord name, a pattern that isn't
+  the LAST expression, a filter far below its notes, or a mask that removes
+  everything. More of these: topic "tips".
 - Visuals frozen at bar 1: a hand-built clock. Use cycle(). (Before 0.7,
   H(signal(t => t)) returned 0 — a Strudel Fraction it couldn't read.)
 - Two songs or two animations at once: a raw requestAnimationFrame loop from

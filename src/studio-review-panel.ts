@@ -17,11 +17,14 @@ export function reviewPanelMode(hostName: string | undefined): "full" | "compact
   return hostName !== undefined && FULL_REVIEW_HOSTS.has(hostName) ? "full" : "compact";
 }
 
+/** The page's own word for asking, and its place to say what came of it. The page shows the word while something is chosen. */
+export interface AskWord { button: HTMLButtonElement; say(text: string): void }
+
 /**
  * Passage review in a widget. The host is known only after connect(), and both
  * widgets install this before connecting, so the choice waits for the handshake.
  */
-export function installStudioReviewPanel(app: App, session: StudioSession): void {
+export function installStudioReviewPanel(app: App, session: StudioSession, word: AskWord): void {
   // The standalone page owns the surrounding controls and isolated preview.
   if (document.documentElement.dataset.studio) return;
   let decided = false;
@@ -34,8 +37,8 @@ export function installStudioReviewPanel(app: App, session: StudioSession): void
     const host = app.getHostVersion();
     if (decided || disposed || (!host && !afterConnect)) return;
     decided = true;
-    if (host && reviewPanelMode(host.name) === "full") installFullReviewPanel(app, session);
-    else installAskAboutSelection(app, session);
+    if (host && reviewPanelMode(host.name) === "full") installFullReviewPanel(app, session, word);
+    else installAskAboutSelection(app, session, word);
   };
   decide();
   if (decided) return;
@@ -51,8 +54,13 @@ export function installStudioReviewPanel(app: App, session: StudioSession): void
   }) as App["connect"];
 }
 
+function overFooter(page: Element, what: Element): void {
+  const footer = page.querySelector("footer");
+  (footer?.parentElement ?? page).insertBefore(what, footer);
+}
+
 /** A view of the widget's session-owned review, never a second review store. */
-function installFullReviewPanel(app: App, session: StudioSession): void {
+function installFullReviewPanel(app: App, session: StudioSession, word: AskWord): void {
   const panel = document.createElement("details");
   panel.id = "studio-review-panel";
   panel.className = "studio-review-panel";
@@ -87,7 +95,12 @@ function installFullReviewPanel(app: App, session: StudioSession): void {
       <button id="review-undo" type="button" disabled>Undo edit</button>
     </div>`;
   const main = document.querySelector("main")!;
-  main.insertBefore(panel, main.querySelector("footer"));
+  overFooter(main, panel);
+  word.button.addEventListener("click", () => {
+    panel.open = true;
+    $("review-capture").click();
+    panel.scrollIntoView({ block: "nearest" });
+  });
   const $ = <T extends HTMLElement>(id: string) => panel.querySelector<T>(`#${id}`)!;
   const question = $<HTMLTextAreaElement>("review-question");
   const replacement = $<HTMLTextAreaElement>("review-replacement");
@@ -256,71 +269,28 @@ function installFullReviewPanel(app: App, session: StudioSession): void {
   session.onDispose(() => { ++intent; controller.abort(); clearTimeout(syncTimer); unsubscribe(); panel.remove(); });
 }
 
-const ASK_LABEL_HTML = `Ask<span class="ask-selection-more"> about selection</span>`;
-const ASK_FEEDBACK_MS = 2500;
-
 /**
- * Chat hosts: one button, shown only while music is selected, that sends the
+ * Chat hosts: one word, that sends the
  * selection to the chat with a question (or copies it where the host has no
  * ui/message). No shared review is created, so nothing can go stale.
  */
-function installAskAboutSelection(app: App, session: StudioSession): void {
+function installAskAboutSelection(app: App, session: StudioSession, { button, say: feedback }: AskWord): void {
   const live = session.mode === "live";
-  // Live: beside Send to chat / Pass in the control row. Score: in the toolbar.
-  const anchor = document.getElementById(live ? "send-btn" : "toolbar");
-  if (!anchor) return;
   const controller = new AbortController();
   const { signal } = controller;
-  const button = document.createElement("button");
-  button.type = "button";
-  button.id = "ask-selection-btn";
-  button.className = live ? "control-btn ask-selection-btn" : "chip ask-selection-btn";
-  button.title = "Send the selected music to the chat and ask about it";
-  button.setAttribute("aria-label", "Ask the chat about the selected music");
-  button.innerHTML = ASK_LABEL_HTML;
-  button.hidden = true;
-  const announce = document.createElement("span");
-  announce.className = "ask-selection-status";
-  announce.setAttribute("role", "status");
-  announce.setAttribute("aria-live", "polite");
-  if (live) anchor.after(button, announce);
-  else anchor.append(button, announce);
-
   let latest: StudioState | undefined;
   let busy = false;
-  let feedbackTimer: ReturnType<typeof setTimeout> | undefined;
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
   // A selection change not read back yet: `latest` may hold the previous one.
   let dirty = false;
   let fallbackBox: HTMLElement | null = null;
 
   const selected = (state: StudioState | undefined) => (state?.selection?.text.trim() ? state.selection : null);
-  const show = () => {
-    // Stay visible while a message is going out or its feedback is showing.
-    button.hidden = !busy && feedbackTimer === undefined && !selected(latest);
-  };
-  const feedback = (text: string) => {
-    if (signal.aborted) return;
-    clearTimeout(feedbackTimer);
-    button.textContent = text;
-    announce.textContent = text;
-    button.hidden = false;
-    feedbackTimer = setTimeout(() => {
-      feedbackTimer = undefined;
-      if (signal.aborted) return;
-      button.innerHTML = ASK_LABEL_HTML;
-      announce.textContent = "";
-      show();
-    }, ASK_FEEDBACK_MS);
-  };
   const read = async () => {
     const pending = dirty;
     const next = await session({ action: "get" });
     if (pending && !refreshTimer) dirty = false;
-    if (!signal.aborted) {
-      latest = next;
-      show();
-    }
+    if (!signal.aborted) latest = next;
     return next;
   };
   const refresh = (event?: Event) => {
@@ -367,8 +337,7 @@ function installAskAboutSelection(app: App, session: StudioSession): void {
       button.focus();
     });
     const main = document.querySelector("main");
-    if (main) main.insertBefore(box, main.querySelector("footer"));
-    else document.body.append(box);
+    overFooter(main ?? document.body, box);
     fallbackBox = box;
     field.focus();
     field.select();
@@ -385,7 +354,7 @@ function installAskAboutSelection(app: App, session: StudioSession): void {
           if (signal.aborted) return;
           const text = message(state);
           if (!text) {
-            feedback("Select some code first");
+            feedback(live ? "Select some code first" : "Choose some notes first");
             return;
           }
           if (signal.aborted) return;
@@ -395,7 +364,6 @@ function installAskAboutSelection(app: App, session: StudioSession): void {
           feedback("Couldn't send");
         } finally {
           busy = false;
-          show();
         }
       })();
       return;
@@ -413,7 +381,7 @@ function installAskAboutSelection(app: App, session: StudioSession): void {
     }
     const text = latest ? message(latest) : null;
     if (!text) {
-      feedback("Select some code first");
+      feedback(live ? "Select some code first" : "Choose some notes first");
       return;
     }
     if (!navigator.clipboard?.writeText) {
@@ -429,10 +397,7 @@ function installAskAboutSelection(app: App, session: StudioSession): void {
   void read().catch(() => {});
   session.onDispose(() => {
     controller.abort();
-    clearTimeout(feedbackTimer);
     clearTimeout(refreshTimer);
-    button.remove();
-    announce.remove();
     fallbackBox?.remove();
   });
 }

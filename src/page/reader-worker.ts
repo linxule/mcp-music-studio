@@ -1,19 +1,5 @@
-/**
- * @file The reader on its own, built into one string (scripts/build-reader.mjs).
- * In a Worker it answers messages. In a page it leaves itself where src/page/reader.ts looks.
- */
+/** @file The reader on its own, built into one string (scripts/build-reader.mjs), for src/page/reader.ts and src/read-in-thread.ts. */
 import { drawScore } from "../score/read.js";
+import { answerApart } from "./apart.js";
 
-const scope = globalThis as unknown as { onmessage: unknown; postMessage(message: unknown): void; readAndDraw?: typeof drawScore; document?: unknown };
-
-if (scope.document) scope.readAndDraw = drawScore;
-else {
-  scope.onmessage = ({ data }: { data: { abc: string; width: number } }) => {
-    try {
-      scope.postMessage(drawScore(data.abc, data.width));
-    } catch (error) {
-      scope.postMessage({ error: (error as Error).message });
-    }
-  };
-  scope.postMessage("ready");
-}
+answerApart("readAndDraw", ({ abc, width }: { abc: string; width: number }) => drawScore(abc, width));

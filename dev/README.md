@@ -37,8 +37,7 @@ WebMCP is an adapter to those operations. A client pins the instance ID it first
 reads and will not silently adopt a replacement iframe. `?studio=1` still opts
 into the local writing layout and draft/interaction notifications. The legacy
 local request listener uses the same controller and accepts only its immediate
-loopback parent. The existing harness's no-CSP caveat still
-applies. Rebuild and reload after widget source changes; Vite reloads studio
+loopback parent. Rebuild and reload after widget source changes; Vite reloads studio
 shell changes automatically. Typecheck it with
 `bunx tsc --noEmit -p dev/tsconfig.studio.json` (every `dev/*.ts`; CI runs it).
 
@@ -260,9 +259,9 @@ paths are all live.
 
 ## Caveats
 
-- **No CSP.** The real host enforces the `csp` block from `_meta.ui`
-  (`STRUDEL_CSP` / `SHEET_CSP` in `src/shared/tool-defs.ts`). Anything that
-  loads here still needs its origin declared there, or Claude Desktop blocks it.
+- **CSP as in the example host.** The players come with the policy that the MCP
+  Apps example host makes of `STRUDEL_CSP` / `SHEET_CSP` (`src/shared/tool-defs.ts`),
+  and the browser checks fail when it refuses something. A real host may be stricter.
 - The iframe is **same-origin and unsandboxed by default** so you can inspect
   the widget from DevTools (`__harness.win`, `__harness.doc`). Tick "sandbox
   iframe" to approximate the host's `sandbox="allow-scripts"` frame; the
@@ -347,10 +346,8 @@ endnotes beneath a 440px code surface and a fixed 164px feedback area.
 This follows the personal site's collaborator-marginalia principle; the native
 Strudel editor and visualization retain their own colors.
 
-- **While you write** runs the shared `@strudel/transpiler` syntax parser after
-  400ms of quiet, without evaluating JavaScript or starting music. This uses the
-  repository's pinned parser (1.2.6); runtime evaluation remains authoritative
-  for the CDN REPL (1.3.0). Drafts over 40,000 characters skip automatic parsing.
+- **While you write** reads the draft with the player's own parser after
+  400ms of quiet, without evaluating JavaScript or starting music. Drafts over 40,000 characters skip automatic parsing.
   Parsing does not establish sound availability or runtime correctness.
 - **Sounds** reads the current REPL `soundMap`, with a small starter collection,
   search, categories, sample variants, and paginated results. Custom registered

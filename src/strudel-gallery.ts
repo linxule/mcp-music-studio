@@ -14,9 +14,13 @@
 // get-strudel-guide({ topic: "gallery", piece: "<id>" }) (one piece).
 // =============================================================================
 
+import { BORROWED_STRINGS, EIGHT_BARS, LONG_WAY_ROUND, TWO_HANDS } from "./strudel-gallery-music.js";
+
 export interface GalleryPiece {
   id: string;
   title: string;
+  /** What somebody wants who should open this one. */
+  for: string;
   summary: string;
   teaches: string[];
   code: string;
@@ -281,7 +285,7 @@ arrange(
   [8, stack(
     hook.s("steinway").gain(0.55).room(0.6),
     note(CHORDS).s("supersaw").lpf(saw.range(900, 4000).slow(8)).attack(0.4).release(1.5).gain(0.18).room(0.7),
-    note(ARP).s("sawtooth").lpf(saw.range(400, 6000).slow(8)).decay(0.12).sustain(0).gain(0.3).delay(0.25).pan(sine.fast(2)),
+    note(ARP).add(note(12)).s("sawtooth").lpf(saw.range(400, 6000).slow(8)).decay(0.12).sustain(0).gain(0.6).delay(0.25).pan(sine.fast(2)),
     note(ROOTS).s("sine").gain(0.35),
     s("bd*4").bank("RolandTR909").gain(0.75).mask("<0 0 0 0 1 1 1 0>"),
     s("<~ ~ ~ ~ ~ ~ sd*8 [sd*16 ~]>").bank("RolandTR909").gain(0.55),
@@ -292,16 +296,15 @@ arrange(
   [16, stack(
     s("<cr ~ ~ ~ ~ ~ ~ ~>").bank("RolandTR909").gain(0.55).room(0.5),
     s("bd*4").bank("RolandTR909").gain(0.9).shape(0.25),
-    s("bd*4").bank("RolandTR808").gain(0.65).lpf(160),
     s("~ cp ~ cp").bank("RolandTR909").gain(0.6).room(0.25),
     s("[~ oh]*4").bank("RolandTR909").gain(0.28),
     s("hh*16").bank("RolandTR909").gain("[0.12 0.25]*8"),
-    note(ROOTS).struct("x*8").s("sawtooth").lpf(600).gain(pump).velocity(0.55),
-    note(ROOTS).s("sine").gain(0.4),
-    note(CHORDS).s("supersaw").lpf(3200).room(0.35).gain(pump).velocity(0.3),
+    note(ROOTS).struct("x*8").s("sawtooth").lpf(600).gain(pump).velocity(0.95),
+    // struck in eighths: a held chord would take only the first step of the pump
+    note(CHORDS).struct("x*8").s("supersaw").hpf(300).lpf(3200).room(0.35).gain(pump).velocity(0.28),
     hook.s("supersaw").lpf(5000).gain(0.3).delay(0.25).delayfeedback(0.4).room(0.4),
     hook.s("steinway").gain(0.45).room(0.5),
-    note(ARP).s("sawtooth").lpf(2500).decay(0.1).sustain(0).gain(0.15).pan(sine.fast(2))
+    note(ARP).add(note(12)).s("sawtooth").lpf(5000).decay(0.1).sustain(0).gain(0.4).pan(sine.fast(2))
   )],
 
   // credits
@@ -589,7 +592,7 @@ const ROOTS  = "<f2 e2 d2 g2>"
 const keys = note(CHORDS).struct("x ~ ~ [~ x] ~ x ~ ~").s("gm_epiano1").gain(0.38).lpf(2600).room(0.5)
 const bassline = note(ROOTS).struct("x ~ ~ ~ ~ ~ [~ x] ~").s("gm_acoustic_bass").gain(0.7)
 const sub = note(ROOTS).s("sine").attack(0.5).release(2).gain(0.22)
-const crk = s("crackle").density(0.03).gain(0.2)
+const crk = s("crackle").density(0.03).gain(0.6)
 const drums = stack(
   s("bd ~ ~ ~ ~ ~ [~ bd] ~ ~ ~ bd ~ ~ ~ ~ ~").bank("RolandTR808").gain(0.85),
   s("~ ~ ~ ~ sd ~ ~ ~ ~ ~ ~ ~ sd ~ ~ ~").bank("RolandTR808").gain(0.5).room(0.2),
@@ -746,12 +749,12 @@ src(s1).scale(2.2).rotate(() => time * 0.03).kaleid(6)
 
 // ════════ MUSIC: three voices read the colony, the band follows the generations ════════
 stack(
-  voice(0).s("marimba").gain(0.65).pan(0.25).delay(0.2).room(0.4),
-  voice(1).s("kalimba").gain(0.55).pan(0.5).room(0.4),
-  voice(2).s("vibraphone_soft").gain(0.5).pan(0.75).room(0.5).delay(0.3),
+  voice(0).s("marimba").bank('studio').gain(0.65).pan(0.25).delay(0.2).room(0.4),
+  voice(1).s("kalimba").gain(1.3).pan(0.5).room(0.4),
+  voice(2).transpose(-12).s("vibraphone_soft").gain(0.4).pan(0.75).room(0.5).delay(0.3),   // it sounds an octave above what is written: now as low as its cell is drawn
   note("<[a2,c3,e3,g3] [f2,a2,c3,e3] [c3,e3,g3,b3] [g2,b2,d3,e3]>")
-    .s("gm_pad_warm").gain(0.3).room(0.8),
-  note("<a1 f1 c2 g1>").struct("x ~ ~ x ~ ~ x ~").s("sawtooth").lpf(450).gain(0.45),
+    .s("gm_pad_warm").hpf(250).gain(0.25).room(0.8),   // the floor belongs to the bass
+  note("<a1 f1 c2 g1>").struct("x@3 x@3 x@2").s("sawtooth").lpf(500).gain(1),   // starts with the kick and is held until the next: heard where the kick is not
   s("[bd ~ ~ bd] [~ ~ bd ~], [~ sd]*2").bank("RolandTR909").gain(0.7),
   s("hh*16").bank("RolandTR909")
     .gain(signal(t => Math.min(0.4, popCount(genAt(Math.floor(t))) / 90)))   // busier colony = busier hats
@@ -878,7 +881,7 @@ all(p => p.pianoroll({ fold: 1, cycles: 2 }))
 // ════════ MUSIC ════════
 const lead = note("<[a4 ~ c5 e5] [d5 ~ c5 b4] [c5 ~ a4 e4] [g#4 ~ b4 ~]>")
   .s("kalimba").room(0.6).delay(0.25).gain(0.8).color("white")
-const keys = note("<[a2,c3,e3,g3,b3] [f2,a2,c3,e3] [d2,f2,a2,c3,e3] [e2,g#2,b2,d3]>")
+const keys = note("<[a2,c3,e3,g3,b3] [f2,c3,e3,a3] [d2,a2,c3,e3,f3] [e2,b2,d3,g#3]>")
   .s("gm_epiano1").room(0.6).gain(0.45).color("cyan")
 const pump = "[0.1 0.5 0.9 0.8]*4"
 
@@ -905,7 +908,6 @@ arrange(
   [8, stack(
     s("<cr ~ ~ ~ ~ ~ ~ ~>").bank("RolandTR909").gain(0.6).room(0.4),
     s("bd*4").bank("RolandTR909").gain(0.9).shape(0.3),
-    s("bd*4").bank("RolandTR808").gain(0.7).lpf(180),
     s("~ cp ~ cp").bank("RolandTR909").gain(0.7).room(0.2),
     s("[~ oh]*4").bank("RolandTR909").gain(0.3),
     s("hh*16").bank("RolandTR909").gain(0.3)
@@ -915,8 +917,8 @@ arrange(
     note("<[a1 a2]*8 [f1 f2]*8 [d1 d2]*8 [e1 e2]*8>").s("sawtooth")
       .lpf(sine.range(400, 2200).slow(4)).lpq(8)
       .shape(0.5).crush(6).gain(pump).color("red"),
-    note("<[a3,c4,e4,g4] [f3,a3,c4,e4] [d3,f3,a3,c4] [e3,g#3,b3,d4]>*2")
-      .s("supersaw").lpf(2500).room(0.3).gain(pump).color("magenta"),
+    note("<[a3,c4,e4,g4] [f3,a3,c4,e4] [d3,f3,a3,c4] [e3,g#3,b3,d4]>*2").struct("x*8")
+      .s("supersaw").lpf(2500).room(0.3).gain(pump).velocity(0.6).color("magenta"),
     lead.coarse("<8 16 4 12>").sometimesBy(0.4, x => x.ply(3))
       .jux(rev).delayfeedback(0.55).gain(0.9)
   ).mask("<1 1 1 [1 1 1 [1 0]] 1 1 [1 0 1 1] [1 1 1 [0 1]]>")],
@@ -925,7 +927,7 @@ arrange(
     lead.delay(0.5).delayfeedback(0.6).room(0.9).gain(0.65)
       .sometimesBy(0.12, x => x.coarse(4)),
     keys.lpf(1200).gain(0.3),
-    s("bd ~ ~ ~").bank("RolandTR808").gain(0.5).lpf(150)
+    s("bd ~ ~ ~").bank("RolandTR808").gain(0.8).lpf(300)
   )]
 )
 `;
@@ -1096,19 +1098,20 @@ const bassUnless = (kill, level) => kill.fmap(on => on ? 0 : level)
 
 // ── deck A: the listener's — a straight house groove ──
 const deckA = stack(
-  s("bd*4").bank("RolandTR909").gain(0.9),
+  s("bd*4").bank("RolandTR909").gain(0.8),
   s("~ cp ~ cp").bank("RolandTR909").gain(0.55),
   s("[~ hh]*4").bank("RolandTR909").gain(0.4),
   note("<a1 a1 f1 g1>").struct("x ~ x x ~ x ~ x").s("sawtooth").lpf(420).gain(bassUnless(killA, 0.5))
 ).djf(filterA).velocity(levelA).orbit(1)
 
 // ── deck B: Claude's — broken beat, keys, sub ──
+// A DJ matches the two before mixing: these recordings are softer than deck A's, so their gains are higher.
 const deckB = stack(
-  s("bd ~ ~ bd ~ ~ bd ~").bank("RolandTR808").gain(0.9),
-  s("~ ~ sd ~").bank("RolandTR808").gain(0.6).room(0.3),
-  s("hh*8").bank("RolandTR808").gain("[0.15 0.3]*4"),
-  note("<[a3,c4,e4] [f3,a3,c4] [g3,b3,d4] [e3,g#3,b3]>").struct("~ x ~ x").s("gm_epiano1").gain(0.45),
-  note("<a1 f1 g1 e1>").struct("x ~ ~ x ~ ~ x ~").s("sine").gain(bassUnless(killB, 0.7))
+  s("bd ~ ~ bd ~ ~ bd ~").bank("RolandTR808").gain(2),
+  s("~ ~ sd ~").bank("RolandTR808").gain(1.1).room(0.3),
+  s("hh*8").bank("RolandTR808").gain("[0.3 0.6]*4"),
+  note("<[a3,c4,e4] [f3,a3,c4] [g3,b3,d4] [e3,g#3,b3]>").struct("~ x ~ x").s("gm_epiano1").gain(0.55),
+  note("<a1 f1 g1 e1>").struct("x@3 x@3 x@2").s("sine").gain(bassUnless(killB, 1.2))   // held between the kicks, or nobody hears it
 ).djf(filterB).velocity(levelB).orbit(2)   // djf is per orbit (a bus): each deck needs its own
 
 // ── the picture follows the mixer: deck A warm, deck B cold, crossfaded ──
@@ -1216,7 +1219,7 @@ const B = "<[~ c5 eb5 f5] [ab5 ~ g5 eb5] [c5 ~ eb5 ~] [f5@2 eb5 c5]>"
 const duck = "[0.35 0.8 1 1]*4"
 
 const kick  = s("<[bd*4] [bd*4] [bd*4] [bd bd bd [bd bd]]>").bank('RolandTR808').gain(0.95)
-const snare = s("~ cp ~ cp").bank('RolandTR808').gain(0.5).room(0.35).roomsize(3)
+const snare = s("~ cp ~ cp").bank('RolandTR808').gain(0.5).room(0.35).roomsize(3).orbit(2)
 const hats  = s("hh*8").bank('RolandTR808').velocity("[0.9 0.35 0.6 0.35]*2")
   .gain(0.38).pan(sine.range(0.4, 0.6).slow(3)).hpf(600)
 const ride  = s("[~ oh]*2").bank('RolandTR808').gain(0.16).release(0.08)
@@ -1226,18 +1229,18 @@ const bass = note(ROOTS).struct("x ~ x [~ x] ~ x x ~").s('sawtooth')
   .gain(0.45).velocity(duck)
 
 const keys = note(CHORDS).struct("[x ~ ~ x] [~ ~ x ~]").s('gm_epiano1')
-  .attack(0.01).release(0.7).gain(0.32).room(0.5).roomsize(4).velocity(duck)
+  .attack(0.01).release(0.7).gain(0.32).room(0.5).roomsize(4).orbit(3).velocity(duck)
   .every(4, x => x.late(0.125))                     // the keys lean back every fourth bar
 
 const pad = note(CHORDS).transpose(12).s('sawtooth')
   .attack(1.4).release(2.2).lpf(sine.range(380, 1500).slow(16)).lpq(1)
-  .gain(0.11).room(0.75).roomsize(6).velocity(duck)
+  .gain(0.11).room(0.75).roomsize(6).orbit(4).velocity(duck)
 
 // FM electric piano for the lead: harmonicity 2 keeps it hollow, the short
 // FM decay gives it the pluck, a dotted-eighth delay gives it room to answer itself.
 const lead = (phrase) => note(phrase).s('sine').fm(3).fmh(2)
   .fmattack(0.01).fmdecay(0.25).release(0.45)
-  .gain(0.34).room(0.45).delay(0.28).delaytime(0.43).delayfeedback(0.35)
+  .gain(0.34).room(0.45).delay(0.28).delaysync(3/16).delayfeedback(0.35)
 
 // ── form ──
 arrange(
@@ -1256,7 +1259,7 @@ const LULLABY = String.raw`setcps(0.3)
 // answer. 72 bpm, C major: C → Am → F → G. 16 bars (≈ 53 s).
 
 // ── harmony: one four-bar loop ──
-const CHORDS = "<[c3,e3,g3] [a2,c3,e3] [f2,a2,c3] [g2,b2,d3]>"
+const CHORDS = "<[c3,e3,g3] [a2,c3,e3] [a2,c3,f3] [g2,b2,d3]>"
 const ROOTS  = "<c2 a1 f1 g1>"
 
 // ── the ask: piano in bars 1–2 of every four, resting while the voice answers ──
@@ -1289,6 +1292,7 @@ export const STRUDEL_GALLERY: readonly GalleryPiece[] = [
   {
     id: "first-light",
     title: "First Light — a short film",
+    for: "A film that the code draws, in step with its music.",
     summary:
       "A 36-bar short film about an AI seeing for the first time: a boot terminal, a light world re-rendered as coloured ASCII whose resolution rises, half a bar of silence, then the bloom with letterbox, title card and split-screen \"two ways of seeing\".",
     teaches: [
@@ -1303,6 +1307,7 @@ export const STRUDEL_GALLERY: readonly GalleryPiece[] = [
   {
     id: "duet",
     title: "DUET — call and response",
+    for: "A conversation: the listener's taps are answered in music and speech.",
     summary:
       "An interactive duet: you tap light, Claude answers in letters, harmonising your phrase; a ghost plays if you don't tap. Claude speaks its lines on their bars.",
     teaches: [
@@ -1317,6 +1322,7 @@ export const STRUDEL_GALLERY: readonly GalleryPiece[] = [
   {
     id: "petri-dish",
     title: "Petri Dish — Game of Life composer",
+    for: "Music that composes itself from a rule.",
     summary:
       "Conway's Game of Life on a 16×12 dish; a playhead scans one column per 16th and every living cell it touches sings. Each bar is a generation; tap to drop a glider.",
     teaches: [
@@ -1329,6 +1335,7 @@ export const STRUDEL_GALLERY: readonly GalleryPiece[] = [
   {
     id: "lossy-terminal",
     title: "Lossy — Terminal Memory",
+    for: "A music video with words, in sections.",
     summary:
       "A memory decaying in five sections (memory → errors → build → drop → afterglow): an ASCII tunnel and lyrics on a hand-drawn terminal, corrupted by a Hydra damage chain whose strength follows one decay pattern.",
     teaches: [
@@ -1342,6 +1349,7 @@ export const STRUDEL_GALLERY: readonly GalleryPiece[] = [
   {
     id: "signal-corruption",
     title: "Signal Corruption — glitch",
+    for: "A glitch in sound and picture at once.",
     summary:
       "A glitch piece: H() patterns sequence pixel-block size, scanline tears and RGB drift on the beat over the piano roll, through a three-stage Hydra pipeline.",
     teaches: [
@@ -1355,6 +1363,7 @@ export const STRUDEL_GALLERY: readonly GalleryPiece[] = [
   {
     id: "weather-machine",
     title: "Weather Machine — an instrument the listener plays",
+    for: "An instrument with faders that anybody can play.",
     summary:
       "Rain, warmth, wind, thunder and storm are controls on the player's strip; the listener performs the weather, and the sound and the sky both follow. Built for a live session: the controls keep their values when Claude updates the pattern.",
     teaches: [
@@ -1368,6 +1377,7 @@ export const STRUDEL_GALLERY: readonly GalleryPiece[] = [
   {
     id: "two-decks",
     title: "Two Decks — a back-to-back booth",
+    for: "A DJ set shared with the listener.",
     summary:
       "Deck A is the listener's, deck B is Claude's, and the listener mixes: an equal-power crossfader, a DJ filter per deck, bass kills and an echo throw. Built for a live session — Claude rewrites deck B with update-session while the mixer stays where the listener left it.",
     teaches: [
@@ -1382,6 +1392,7 @@ export const STRUDEL_GALLERY: readonly GalleryPiece[] = [
   {
     id: "trade-a-beat",
     title: "Trade a Beat — one grid, two players",
+    for: "Playing together: the listener taps a beat, you answer on the same grid.",
     summary:
       "A drum grid drawn into the visuals: the listener taps cells on and off, Claude answers on the same grid with a merge that lands on the next bar, and nothing either of them added is lost when the code changes. The bass opens up with every kick.",
     teaches: [
@@ -1396,6 +1407,7 @@ export const STRUDEL_GALLERY: readonly GalleryPiece[] = [
   {
     id: "still-water",
     title: "Still Water — just the music",
+    for: "A calm electronic track, start to end.",
     summary:
       "No controls, no film, no drawing: a 48-bar downtempo track at 104 bpm in F minor, intro → verse → lift → outro. One four-bar harmony every layer reads; a melody that asks for 24 bars and answers for 24; the kick ducks every layer by the same breath. For when the ask is a track.",
     teaches: [
@@ -1410,6 +1422,7 @@ export const STRUDEL_GALLERY: readonly GalleryPiece[] = [
   {
     id: "lullaby",
     title: "Lullaby — the piano asks, a voice answers",
+    for: "A sung line. The shortest one.",
     summary:
       "A 16-bar lullaby in C: two bars of electric piano ask, two bars of a sung line answer, on the chord tones of the bar it lands in. The second eight bars fill in a bass and the softest drums under the same call and answer. The shortest way to hear what sing() is: each word held on its note, a robot singing rather than a singer.",
     teaches: [
@@ -1419,31 +1432,84 @@ export const STRUDEL_GALLERY: readonly GalleryPiece[] = [
     ],
     code: LULLABY,
   },
+  {
+    id: "eight-bars",
+    title: "Eight Bars That Stay",
+    for: "One idea that grows and goes: an orchestra over a bass line that stays.",
+    summary:
+      "Only music: an orchestra over one bass line of eight bars, from a plucked bass to everybody and back to one violin.",
+    teaches: [
+      "gain() chooses how an instrument is played, postgain() how near it stands",
+      "a chord picked out note by note: n().chord().voicing()",
+      "a tempo that moves, with cps()",
+      "one line of code per player, and who is added when",
+    ],
+    code: EIGHT_BARS,
+  },
+  {
+    id: "long-way-round",
+    title: "The Long Way Round",
+    for: "A whole song: verses, a chorus, a bridge, an ending.",
+    summary:
+      "Only music: a whole song for clarinet, guitar, keys and band, with verses, a chorus, a bridge in another key and an ending that slows down.",
+    teaches: [
+      "a song in three blocks: what the band knows, who plays, the order of things",
+      "arrange() as the running order, functions for players",
+      "transpose() around the last chorus",
+      "a ritardando at the end",
+    ],
+    code: LONG_WAY_ROUND,
+  },
+  {
+    id: "borrowed-strings",
+    title: "Borrowed Strings",
+    for: "A beat made of a recording: sheet music, cut in slices.",
+    summary:
+      "Only music: a string quartet written in ABC, played by recorded strings, cut up under a beat, then heard whole.",
+    teaches: [
+      "await score(): sheet music as a sample",
+      "slice() with one cut for each beat, and orders to move them",
+      "speed() for key and tempo together, as on a record player",
+      "a band written in the key of the record",
+    ],
+    code: BORROWED_STRINGS,
+  },
+  {
+    id: "two-hands",
+    title: "Two Hands, One Line",
+    for: "A tuning that is not ours: gongs and bronze keys.",
+    summary:
+      "Only music: bronze keys and gongs in a tuning of five tones; two players each have half of one fast line.",
+    teaches: [
+      "any tuning, with freq",
+      "metal from FM, and pairs tuned to beat against each other",
+      "filterValues() to share one line between two players",
+      "everybody stops together, with mask()",
+    ],
+    code: TWO_HANDS,
+  },
 ];
 
-export const GALLERY_IDS = ["first-light", "duet", "petri-dish", "lossy-terminal", "signal-corruption", "weather-machine", "two-decks", "trade-a-beat", "still-water", "lullaby"] as const;
+export const GALLERY_IDS = ["first-light", "duet", "petri-dish", "lossy-terminal", "signal-corruption", "weather-machine", "two-decks", "trade-a-beat", "still-water", "lullaby", "eight-bars", "long-way-round", "borrowed-strings", "two-hands"] as const;
+
+/** To begin with, if nothing is asked for in particular: a song, a film, and one to play together. */
+const FIRST = ["long-way-round", "first-light", "trade-a-beat"] as const;
+const SHELVES: readonly (readonly [heading: string, ids: readonly (typeof GALLERY_IDS)[number][]])[] = [
+  ["Begin with one of these", FIRST],
+  ["Only music", ["eight-bars", "borrowed-strings", "two-hands", "still-water", "lullaby"]],
+  ["With pictures", ["lossy-terminal", "signal-corruption", "petri-dish"]],
+  ["Played by the listener too", ["duet", "weather-machine", "two-decks"]],
+];
 
 /** The plain-text index get-strudel-guide returns for topic "gallery". */
 export function galleryIndex(): string {
-  const lines = [
-    "# Gallery — complete audiovisual pieces",
-    "",
-    "Made in claude.ai by a Claude model with a person, played in this widget, and kept as",
-    "worked examples. For a first film, read First Light end to end. For an instrument or a",
-    "jam, start with the shortest piece that matches (line counts below); Trade a Beat is a",
-    "drawn grid two players share. They show how the stage runtime (cycle, onFrame, onEvent,",
-    "onTap, say), canvases, Hydra and arrange() fit together — and what an idea held all the",
-    "way through looks like. Still Water is only music — no controls, no film — for when the",
-    "ask is a track: form, sound design and development, nothing to tap. Lullaby is the",
-    "shortest piece that sings (sing()): a sung line answering a piano.",
-    "",
-  ];
-  for (const piece of STRUDEL_GALLERY) {
-    lines.push(`## ${piece.title}  (id: ${piece.id}, ${piece.code.split("\n").length} lines)`);
-    lines.push(piece.summary);
-    lines.push(`teaches: ${piece.teaches.join("; ")}`);
-    lines.push("");
+  const lines = ["# Gallery: complete pieces, to learn from and to take apart", "", "Each says what it is for. Fetch the one that is nearest to what is asked:", 'get-strudel-guide({ topic: "gallery", piece: "<id>" }), for example piece: "first-light"', ""];
+  for (const [heading, ids] of SHELVES) {
+    lines.push(`## ${heading}`, "");
+    for (const id of ids) {
+      const piece = STRUDEL_GALLERY.find((p) => p.id === id)!;
+      lines.push(`### ${piece.title}  (id: ${id}, ${piece.code.split("\n").length} lines)`, `For: ${piece.for}`, piece.summary, `Teaches: ${piece.teaches.join("; ")}`, "");
+    }
   }
-  lines.push('Fetch one: get-strudel-guide({ topic: "gallery", piece: "<id>" }) — e.g. piece: "first-light".');
-  return lines.join("\n");
+  return lines.join("\n").trimEnd();
 }

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { STRUDEL_GUIDES } from "../src/strudel-guide";
+import { STRUDEL_STYLES } from "../src/strudel-styles";
 import { validateStrudelCode } from "../src/shared/strudel-validate";
-import { extractBlocks } from "./guide-blocks";
+import { validateStrudelInProcess } from "../src/shared/strudel-validate-core";
+import { slower } from "./soon";
 
 /**
  * The server now runs Strudel code before answering, so a text-only client
@@ -13,20 +14,8 @@ import { extractBlocks } from "./guide-blocks";
  * gets stricter than the guides it will fail here, not in a user's terminal.
  */
 
-const genreTemplates = extractBlocks("genres", STRUDEL_GUIDES.genres).filter(
-  // The multi-section arrange() template declares `drums`/`bass`/... and is
-  // extracted as one block; every block in this topic is a complete template.
-  (b) => b.code.trim().length > 0,
-);
-
 describe("genre templates validate", () => {
-  it("finds every template in the genres topic", () => {
-    // 8 genres today (techno, house, dnb, ambient, jazz, lofi, synthwave,
-    // breakbeat, minimal techno, progressive house). A floor, not a count.
-    expect(genreTemplates.length).toBeGreaterThanOrEqual(8);
-  });
-
-  it.each(genreTemplates.map((b) => [b.heading, b.code] as const))(
+  it.each(STRUDEL_STYLES.map((s) => [s.id, s.code] as const))(
     "%s evaluates with every sound registered",
     async (_heading, code) => {
       const v = await validateStrudelCode(code);
@@ -77,7 +66,7 @@ describe("what the report says", () => {
     expect(v.visuals).toEqual(["pianoroll"]);
   });
 
-  // Each of these plays in the widget's @strudel/repl@1.3.0 bundle; the
+  // Each of these plays in the widget; the
   // validator used to report them as "failed to evaluate — nothing will play".
   it.each([
     ['note("c e g").s("sawtooth").tscope()', "tscope"],
@@ -153,6 +142,11 @@ describe("things that are wrong", () => {
     expect(v.sounds).toEqual(["bd", "totallyNotASound"]);
   });
 
+  it("notices a sum that Strudel leaves undone, and only that", async () => {
+    expect((await validateStrudelCode('note("c3 e3").add(12)')).idleSum).toBe(true);
+    for (const code of ['note("c3 e3").add(note(12))', 'note("0 7".add(48))', 'n("0 2").add(n(2)).scale("C:minor")']) expect((await validateStrudelCode(code)).idleSum, code).toBeUndefined();
+  });
+
   it("withholds `unregistered` once samples() has loaded custom names", async () => {
     // Single quotes: the transpiler turns DOUBLE-quoted strings into
     // mini-notation, which is why the guide insists on '...' for sample URLs.
@@ -204,20 +198,20 @@ describe("a runaway pattern cannot take the server with it", () => {
     const v = await validateStrudelCode(code, { timeoutMs: 3000 });
     const elapsed = Date.now() - started;
     expect(v.ok).toBe(false);
-    expect(v.error?.message).toMatch(/cycles in one query/);
-    expect(elapsed).toBeLessThan(3500);
-  }, 20000);
+    expect(v.error).toMatchObject({ ours: true, message: expect.stringMatching(/^it asks for [\d,]+ cycles at once/) });
+    expect(elapsed).toBeLessThan(3500 * slower());
+  });
 
   it("returns within the timeout for a pattern that is merely slow", async () => {
     const started = Date.now();
     const v = await validateStrudelCode('s("bd").fast(19000)', {
       timeoutMs: 500,
     });
-    expect(Date.now() - started).toBeLessThan(1000);
+    expect(Date.now() - started).toBeLessThan(1000 * slower());
     // Either it finished under the ceiling or the deadline caught it; both are
     // acceptable, hanging is not.
     expect(typeof v.ok).toBe("boolean");
-  }, 20000);
+  });
 });
 
 describe("stdout stays clean", () => {
@@ -243,5 +237,48 @@ describe("stdout stays clean", () => {
     const before = console.log;
     await validateStrudelCode('s("bd sd")');
     expect(console.log).toBe(before);
+  });
+});
+
+it("the same mistake is told again, however soon it comes", async () => {
+  const code = 'n("0.5").chord("Cm7").voicing().add(note(7))', [first, again] = [await validateStrudelCode(code), await validateStrudelCode(code)];
+  expect(first.ok).toBe(false);
+  expect(again).toEqual(first);
+});
+
+it("what is not a function has a name", async () => {
+  for (const [code, says] of [['s("bd")\n  .gain(.5)\n  .fsat(2)', "fsat is not a function"], ['const o = {}\no.kick()', "kick is not a function"], ['s("bd").every(3, 5)', "is not a function"]] as const) expect((await validateStrudelCode(code)).error?.message, code).toContain(says);
+});
+
+describe("a mistake in mini-notation", () => {
+  const wrong = async (code: string) => (await validateStrudelInProcess(code)).error!;
+  it.each([
+    ['s("bd [sd hh")', `in "bd [sd hh" the "[" is never closed`, 1, 6],
+    ['setcps(0.5)\nstack(\n  s("bd*4"),\n  note("c4 e4 g4]").s("piano")\n)', `in "c4 e4 g4]" the "]" closes nothing`, 4, 16],
+    ['// a remark with "a bracket (" in it\nnote("<c4 e4")', `in "<c4 e4" the "<" is never closed`, 2, 6],
+    ['s("bd(3,8")', `in "bd(3,8" the "(" is never closed`, 1, 5],
+    ['s("hh $ sd")', `in "hh $ sd" the "$" does not belong there`, 1, 6],
+    ['stack(s("bd*4"), s("hh*"))', `in "hh*" nothing follows the "*"`, 1, 22],
+    ['s("bd(3 8)")', `in "bd(3 8)" the "(3 8)" needs a comma between its numbers, as in "bd(3,8)"`, 1, 5],
+    ['s("bd*2 sd(3)")', `in "bd*2 sd(3)" the "(3)" needs a comma between its numbers, as in "bd(3,8)"`, 1, 10],
+    ['s("bd [] sd")', `in "bd [] sd" nothing stands between "[" and "]"; a rest is "~"`, 1, 6],
+    ['s("[bd , ]")', `in "[bd , ]" nothing stands between "," and "]"; a rest is "~"`, 1, 7],
+    ['s("bd | sd |")', `in "bd | sd |" nothing follows the "|"`, 1, 11],
+    ['stack(s("bd"), s(""))', `one string is empty; a rest is "~"`, 1, 18],
+    [`note("c4' e4")`, `in "c4' e4" the "'" does not belong there`, 1, 8],
+    ['s("bd=2 sd=3")', `in "bd=2 sd=3" the "=" does not belong there`, 1, 5],
+    ['note(`c4 [e4\n g4`)', `in "c4 [e4 g4" the "[" is never closed`, 1, 9],
+  ])("%s names the string and the sign", async (code, says, line, column) => {
+    expect(await wrong(code)).toEqual({ message: `[mini] parse error: ${says}`, line, column });
+  });
+  it("of a long string shows the place, and never lists what could have stood there", async () => {
+    const long = await wrong(`note("${"c4 e4 g4 ".repeat(40)}[a4 ${"c4 e4 g4 ".repeat(40)}")`);
+    expect(long.message).toMatch(/^\[mini\] parse error: in "…[a-g4 ]+\[a4 [a-g4 ]+…" the "\[" is never closed$/);
+    expect(long.message.length).toBeLessThan(120);
+    // A sign that is right in one string and wrong in another accuses neither.
+    expect((await wrong('stack(s("bd/2"), note("c4 / /2"))')).message).toBe('[mini] parse error: a "/" that does not belong where it stands');
+    expect((await wrong('samples("https://example.com/x")')).message).toBe('[mini] parse error: in "https://example.com/x" the "/" does not belong there');
+    // Put together while it runs: then only the sign is known.
+    expect((await wrong("s(mini('bd' + ' $ sd'))")).message).toBe('[mini] parse error: a "$" that does not belong where it stands');
   });
 });

@@ -3,11 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 beforeEach(() => { vi.resetModules(); vi.useFakeTimers(); });
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-function button() {
-  return { classList: { add: vi.fn(), remove: vi.fn(), toggle: vi.fn() },
-    setAttribute: vi.fn(), textContent: "", disabled: false } as unknown as HTMLButtonElement;
-}
-
 async function recordingHarness() {
   const recording = await import("../src/strudel-app/recording");
   const state = await import("../src/strudel-app/state");
@@ -24,7 +19,6 @@ async function recordingHarness() {
   }
   const track = { stop: vi.fn() };
   const dest = { stream: { getTracks: () => [track] } };
-  const master = { connect: vi.fn(), disconnect: vi.fn() };
   const limiter = { connect: vi.fn(), disconnect: vi.fn() };
   const decodeAudioData = vi.fn(async () => ({
     length: 1, numberOfChannels: 1, sampleRate: 48000,
@@ -32,22 +26,17 @@ async function recordingHarness() {
   }));
   const ctx = { createMediaStreamDestination: () => dest, decodeAudioData };
   vi.stubGlobal("MediaRecorder", FakeRecorder);
-  vi.stubGlobal("window", {
-    getAudioContext: () => ctx,
-    getSuperdoughAudioController: () => ({ output: { destinationGain: master } }),
-  });
   vi.stubGlobal("requestAnimationFrame", (fn: () => void) => { fn(); return 1; });
   const setStatus = vi.fn();
   const downloadFile = vi.fn(async () => ({}));
-  const downloadBtn = button();
   recording.initRecording({
-    app: { downloadFile } as any, recordBtn: button(), downloadBtn, setStatus,
+    app: { downloadFile } as any, changed: vi.fn(), setStatus,
     showPlayingStatus: vi.fn(), replAudioContext: () => ctx as any,
-    ensureLimiter: vi.fn(), currentLimiter: () => limiter as any,
+    output: () => limiter as any,
     recordingFileStem: () => "take",
   });
   state.setCanDownload(true);
-  return { recording, state, instances, master, limiter, dest, track, setStatus, decodeAudioData, downloadFile };
+  return { recording, state, instances, limiter, dest, track, setStatus, decodeAudioData, downloadFile };
 }
 
 describe("recording module lifecycle", () => {
@@ -75,20 +64,18 @@ describe("recording module lifecycle", () => {
     } }] }]);
   });
 
-  it("enforces the time limit and disconnects only the post-limiter tap", async () => {
+  it("enforces the time limit and lets go of what it listened to, once", async () => {
     const h = await recordingHarness();
     h.recording.startRecording();
     expect(h.limiter.connect).toHaveBeenCalledWith(h.dest);
-    expect(h.master.connect).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(h.recording.MAX_RECORDING_MS);
     expect(h.state.isRecording).toBe(false);
     expect(h.setStatus).toHaveBeenLastCalledWith(
-      "Recording stopped at the 5-minute limit — ready to download", "normal",
+      "Recording stopped at the 5-minute limit — ready to save", "normal",
     );
     h.recording.teardownRecording();
     h.recording.disconnectRecordingTap();
     expect(h.limiter.disconnect).toHaveBeenCalledExactlyOnceWith(h.dest);
-    expect(h.master.disconnect).not.toHaveBeenCalled();
     expect(h.track.stop).toHaveBeenCalledOnce();
   });
 
@@ -103,9 +90,8 @@ describe("recording module lifecycle", () => {
 });
 
 describe("visual canvas seam", () => {
-  it("does not pre-create Hydra, adopts it before use, and reads replacement canvases live", async () => {
+  it("does not pre-create Hydra, takes it in when the code asks for it, and reads replacement canvases live", async () => {
     const layers = await import("../src/strudel-app/layers");
-    let notify!: MutationCallback;
     const body = {};
     let hydra: any = null;
     class Canvas {
@@ -118,24 +104,19 @@ describe("visual canvas seam", () => {
     }
     vi.stubGlobal("HTMLCanvasElement", Canvas);
     vi.stubGlobal("document", { body, getElementById: () => hydra });
-    vi.stubGlobal("MutationObserver", class {
-      constructor(fn: MutationCallback) { notify = fn; }
-      observe() {}
-      disconnect() {}
-    });
     const viz = {} as HTMLCanvasElement;
     const section = {
       clientWidth: 1920, clientHeight: 1080,
       insertBefore: vi.fn((canvas: Canvas) => { canvas.parentElement = section; }),
     };
     layers.initLayers({
-      replSection: section as any, vizCanvas: viz, vizBtn: button(), stageBtn: button(),
+      picture: section as any, vizCanvas: viz, changed: vi.fn(),
       hasAudioApi: () => false, installAudioReactiveGlobals: vi.fn(), startAnalyserLoop: vi.fn(),
       setHydraActive: vi.fn(), prefersReducedMotion: () => false,
     });
     expect(layers.getVisualCanvases()).toEqual({ hydra: null, viz });
     hydra = new Canvas();
-    notify([{ addedNodes: [hydra] }] as any, {} as MutationObserver);
+    layers.placeCanvas(hydra, "hydra-canvas");
     expect(section.insertBefore).toHaveBeenCalledWith(hydra, viz);
     expect([hydra.width, hydra.height]).toEqual([960, 540]);
     expect(layers.getVisualCanvases().hydra).toBe(hydra);

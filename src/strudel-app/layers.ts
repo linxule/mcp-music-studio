@@ -2,10 +2,11 @@ import { detectViz, drawLayerIds } from "../shared/viz-detect";
 import * as widgetState from "./state";
 
 interface LayersHost {
-  replSection: HTMLElement;
+  /** Where the canvases are: the picture over the code. */
+  picture: HTMLElement;
   vizCanvas: HTMLCanvasElement;
-  vizBtn: HTMLButtonElement;
-  stageBtn: HTMLButtonElement;
+  /** The picture has come or gone, or is all there is to see. */
+  changed(): void;
   hasAudioApi(): boolean;
   installAudioReactiveGlobals(): void;
   startAnalyserLoop(): void;
@@ -14,10 +15,9 @@ interface LayersHost {
 }
 
 /** Own the canvas stack; eval-scope/renderer lifetime remains in the entry. */
-let replSection: LayersHost["replSection"];
+let picture: LayersHost["picture"];
 let vizCanvas: LayersHost["vizCanvas"];
-let vizBtn: LayersHost["vizBtn"];
-let stageBtn: LayersHost["stageBtn"];
+let changed: LayersHost["changed"];
 let hasAudioApi: LayersHost["hasAudioApi"];
 let installAudioReactiveGlobals: LayersHost["installAudioReactiveGlobals"];
 let startAnalyserLoop: LayersHost["startAnalyserLoop"];
@@ -26,78 +26,41 @@ let prefersReducedMotion: LayersHost["prefersReducedMotion"];
 
 export function initLayers(host: LayersHost): void {
   ({
-    replSection, vizCanvas, vizBtn,
-    stageBtn, hasAudioApi, installAudioReactiveGlobals,
+    picture, vizCanvas, changed, hasAudioApi, installAudioReactiveGlobals,
     startAnalyserLoop, setHydraActive, prefersReducedMotion,
   } = host);
 
-  // Catch the canvases the moment @strudel/hydra or getDrawContext('id')
-  // prepends them to <body>.
-  hydraCanvasObserver = new MutationObserver((records) => {
-    for (const record of records) {
-      for (const node of Array.from(record.addedNodes)) {
-        if (node instanceof HTMLCanvasElement && node.id === "hydra-canvas") {
-          adoptHydraCanvas(node);
-        } else if (isDrawLayer(node)) {
-          adoptDrawLayer(node);
-        }
-      }
-    }
-  });
-  hydraCanvasObserver.observe(document.body, { childList: true });
+}
+
+/** A canvas that the code has asked for, Hydra's or one of its own: into the picture, at its size, before anything draws on it. */
+export function placeCanvas(canvas: HTMLCanvasElement, id: string): void {
+  if (id === "hydra-canvas") adoptHydraCanvas(canvas);
+  else adoptDrawLayer(canvas);
 }
 
 // Pending late re-apply of the Hydra resolution (see syncVizCanvasSize).
 let hydraLateResize: ReturnType<typeof setTimeout> | null = null;
 // Hydra renders at this many CSS px wide at most, then upscales (pixelated).
-// 960px is plenty for a widget backdrop and keeps the GPU cost low inside the
+// 960px is plenty for a widget and keeps the GPU cost low inside the
 // inline iframe; strudel.cc itself defaults to pixelRatio 1 at window size.
 const HYDRA_MAX_WIDTH = 960;
 
 let vizResizeObserver: ResizeObserver | null = null;
 
-/**
- * Fix the strudel-editor layout:
- * - Hide the position:fixed canvas that covers the viewport
- * - Ensure the CodeMirror sibling div is visible
- */
-export function fixLayout(): void {
-  // Canvases prepended to document.body by @strudel/draw's getDrawContext.
-  // #hydra-canvas belongs in the widget, so adopt it (the MutationObserver
-  // normally gets there first; this is the backstop). Anything else full-viewport
-  // is a stray overlay — hide it. #test-canvas is pre-created in .repl-section
-  // and is never a body child.
-  document.querySelectorAll("body > canvas").forEach((canvas) => {
-    const el = canvas as HTMLCanvasElement;
-    if (el.id === "hydra-canvas") {
-      adoptHydraCanvas(el);
-      return;
-    }
-    if (el.id === "test-canvas") return;
-    // A getDrawContext('id') layer: adopt it (the observer's backstop).
-    if (isDrawLayer(el)) adoptDrawLayer(el);
-  });
-
-  // The editor content is a sibling AFTER <strudel-editor>. Its size is owned
-  // by strudel-app.css (it fills the stage and scrolls inside it); an inline
-  // min-height here used to let a long pattern grow the whole frame.
-}
-
 // =============================================================================
-// Visualization panel
+// The picture
 // =============================================================================
 
 /**
- * Match the canvas backing store to the panel's CSS size × devicePixelRatio so
+ * Match the canvas backing store to the picture's CSS size × devicePixelRatio so
  * Strudel's pianoroll/scope render crisply (it reads canvas.width/height every
  * frame and clears with clearRect). The ext-apps iframe makes window.innerWidth
- * unreliable, so we measure the panel element directly (+ ResizeObserver).
+ * unreliable, so we measure the element directly (+ ResizeObserver).
  */
 export function syncVizCanvasSize(): void {
   if (!widgetState.vizVisible) return;
-  // The backdrop canvas fills the repl section; measure that element directly.
-  const w = replSection.clientWidth;
-  const h = replSection.clientHeight;
+  const w = picture.clientWidth;
+  const h = picture.clientHeight;
   if (w === 0 || h === 0) return;
   const dpr = window.devicePixelRatio || 1;
   const bw = Math.round(w * dpr);
@@ -114,7 +77,7 @@ export function syncVizCanvasSize(): void {
   hydraLateResize = setTimeout(() => {
     hydraLateResize = null;
     if (widgetState.hydraActive && widgetState.vizVisible) {
-      syncHydraCanvasSize(replSection.clientWidth, replSection.clientHeight);
+      syncHydraCanvasSize(picture.clientWidth, picture.clientHeight);
     }
   }, 320);
 }
@@ -148,7 +111,7 @@ export function syncVizCanvasSize(): void {
 // pre-created #hydra-canvas turns initHydra() into a silent no-op: no engine, no
 // osc/o0 globals, and the pattern dies on "osc is not defined". We therefore let
 // getDrawContext() create the canvas (it prepends a position:fixed, full-viewport
-// element to <body>) and ADOPT it into .repl-section the instant it appears.
+// element to <body>) and ADOPT it into .picture the instant it appears.
 //
 // Adoption runs from a MutationObserver, whose callback is a microtask queued
 // during the synchronous getDrawContext() call — comfortably before the
@@ -183,12 +146,12 @@ function cappedHydraSize(w: number, h: number): [number, number] {
  * in-flow backdrop.
  */
 export function adoptHydraCanvas(c: HTMLCanvasElement): void {
-  if (c.parentElement !== replSection) {
+  if (c.parentElement !== picture) {
     c.removeAttribute("style");
     c.className = "viz-canvas hydra-canvas";
-    replSection.insertBefore(c, vizCanvas);
+    picture.insertBefore(c, vizCanvas);
   }
-  const [rw, rh] = cappedHydraSize(replSection.clientWidth, replSection.clientHeight);
+  const [rw, rh] = cappedHydraSize(picture.clientWidth, picture.clientHeight);
   if (c.width !== rw || c.height !== rh) {
     c.width = rw;
     c.height = rh;
@@ -214,35 +177,22 @@ const drawLayers = new Set<HTMLCanvasElement>();
 /** Pending re-apply after getDrawContext's own debounced resize handler. */
 let drawLayerLateResize: ReturnType<typeof setTimeout> | null = null;
 
-function isDrawLayer(node: Node): node is HTMLCanvasElement {
-  return (
-    node instanceof HTMLCanvasElement &&
-    node.id !== "hydra-canvas" &&
-    node.id !== "test-canvas" &&
-    node.parentElement === document.body
-  );
-}
-
 function adoptDrawLayer(c: HTMLCanvasElement): void {
-  if (c.parentElement !== replSection) {
+  if (c.parentElement !== picture) {
     c.removeAttribute("style");
     c.className = "viz-canvas viz-layer";
     c.setAttribute("aria-hidden", "true");
-    // Over #test-canvas, under the code, in creation order.
-    replSection.insertBefore(c, strudelContainerEl());
+    // Over #test-canvas, in creation order.
+    picture.appendChild(c);
   }
   drawLayers.add(c);
   sizeDrawLayer(c);
 }
 
-function strudelContainerEl(): Element | null {
-  return replSection.querySelector(".strudel-container");
-}
-
 function sizeDrawLayer(c: HTMLCanvasElement): void {
   if (c.width === vizCanvas.width && c.height === vizCanvas.height) return;
-  const w = replSection.clientWidth;
-  const h = replSection.clientHeight;
+  const w = picture.clientWidth;
+  const h = picture.clientHeight;
   if (w === 0 || h === 0) return;
   const dpr = window.devicePixelRatio || 1;
   c.width = Math.round(w * dpr);
@@ -292,7 +242,6 @@ export function clearDrawLayers(): void {
   drawLayers.forEach(clearLayer);
 }
 
-let hydraCanvasObserver: MutationObserver;
 
 /**
  * Resize the live Hydra layer. Once hydra-synth is running, writing
@@ -320,26 +269,17 @@ export function syncHydraCanvasSize(w: number, h: number): void {
   }
 }
 
-/** Reflect viz visibility on the backdrop + editor scrim + toggle button. */
+/** Show the picture, or put it away. */
 export function applyVizVisibility(): void {
-  // .viz-on reveals the backdrop canvas and makes the editor translucent (CSS).
-  replSection.classList.toggle("viz-on", widgetState.vizVisible);
-  vizBtn.classList.toggle("active", widgetState.vizVisible);
-  vizBtn.setAttribute("aria-pressed", String(widgetState.vizVisible));
+  picture.hidden = !widgetState.vizVisible;
   if (widgetState.vizVisible) {
-    // Backdrop just gained layout — size the backing store on the next frame.
+    // It has a size from the next frame on.
     requestAnimationFrame(syncVizCanvasSize);
     // The analyser loop stops itself a second after the visuals go; showing
     // them again must restart it, or an onPaint() reading `a` froze (Codex).
     if (hasAudioApi()) startAnalyserLoop();
   }
-  // Stage mode shows ONLY the visuals; with the visuals off it would be a blank
-  // rectangle, so leaving them takes the stage down too.
-  if (!widgetState.vizVisible && widgetState.stageMode) {
-    widgetState.setStageMode(false);
-    applyStageMode();
-  }
-  syncStageAffordance();
+  changed();
 }
 
 /** `#abc` / `#aabbcc` / `rgb()` / `rgba()` → [r, g, b], or null if unparseable. */
@@ -369,68 +309,31 @@ function parseCssColor(value: string): [number, number, number] | null {
 }
 
 /**
- * Rebuild the visuals stage + readability scrim from the ACTIVE editor theme.
- *
- * The v0.4.2 scrim was a hard-coded near-black. Under a light theme
- * (githubLight, xcodeLight, solarizedLight, …) that put dark syntax colours on
- * a dark veil — unreadable. Deriving both from the theme's own `--background`
- * keeps one rule working in both directions: the stage IS the editor background
- * and the veil is that same colour, so only the animation shows through.
+ * What a picture of the author's own stands on: the ground of the theme it was drawn for. One
+ * of Strudel's (a piano roll, a scope) is ink on the page, and needs none.
  */
-export function syncVizTheme(): void {
-  const background = getComputedStyle(document.documentElement)
-    .getPropertyValue("--background");
-  const rgb = parseCssColor(background);
-  if (!rgb) return;
-  const [r, g, b] = rgb;
-  // Rec. 709 relative luminance, 0..1.
-  const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-  const isLight = luminance > 0.5;
-  const style = replSection.style;
-  style.setProperty("--viz-stage", `rgb(${r}, ${g}, ${b})`);
-  // A light theme needs a HEAVIER veil: dark code over a bright moving image is
-  // a worse contrast case than light code over a dark one.
-  style.setProperty("--viz-scrim", `rgba(${r}, ${g}, ${b}, ${isLight ? 0.72 : 0.5})`);
-  style.setProperty("--viz-gutter-scrim", `rgba(${r}, ${g}, ${b}, ${isLight ? 0.58 : 0.3})`);
-  // The glow that lifts code off the animation has to flip with it, or it turns
-  // into a dark smear around dark text.
-  style.setProperty(
-    "--viz-code-shadow",
-    isLight ? "0 1px 2px rgba(255, 255, 255, 0.95)" : "0 1px 2px rgba(0, 0, 0, 0.95)",
-  );
+export function groundPicture(own: boolean): void {
+  picture.classList.toggle("plate", own);
+  picture.style.removeProperty("--plate");
+  const rgb = themeGround();
+  if (own && rgb) picture.style.setProperty("--plate", `rgb(${rgb.join(", ")})`);
+}
+/** The background of the editor's theme, in red, green and blue. */
+const themeGround = () => parseCssColor(getComputedStyle(document.documentElement).getPropertyValue("--background"));
+/** Whether the editor's theme is light on dark. */
+export function themeIsDark(): boolean {
+  const [r, g, b] = themeGround() ?? [0, 0, 0];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 128;
 }
 
-// =============================================================================
-// Stage mode — the visuals without the code
-//
-// Composes with the host's fullscreen display mode rather than replacing it:
-// "Stage" hides #strudel-container so the backdrop canvases (already absolutely
-// filling .repl-section) become the whole frame, and "⛶" asks the host for more
-// frame to fill. Either is useful alone; together they are a projector.
-// =============================================================================
-
+/** Only what stands over the code, as large as there is room; or the code as well. */
 export function applyStageMode(): void {
-  replSection.classList.toggle("stage-on", widgetState.stageMode);
-  stageBtn.classList.toggle("active", widgetState.stageMode);
-  stageBtn.setAttribute("aria-pressed", String(widgetState.stageMode));
-  stageBtn.textContent = widgetState.stageMode ? "Code" : "Stage";
-  stageBtn.title = widgetState.stageMode
-    ? "Show the code again (Esc)"
-    : "Stage mode — hide the code and let the visuals fill the frame";
+  document.querySelector(".main")!.classList.toggle("stage-on", widgetState.stageMode);
   if (widgetState.stageMode) requestAnimationFrame(syncVizCanvasSize);
+  changed();
 }
 
-/**
- * Dim the button when there is nothing to stage, but leave it CLICKABLE so the
- * click can say why — same choice the "Visuals" toggle already makes. A
- * genuinely disabled button just swallows the question.
- */
-export function syncStageAffordance(): void {
-  const usable = widgetState.vizVisible || widgetState.stageMode;
-  stageBtn.setAttribute("aria-disabled", String(!usable));
-}
-
-/** Reveal/stage the visual layers the given pattern asks for. */
+/** Bring in the layers the given pattern asks for. */
 export function stageVisuals(code: string): void {
   const intent = detectViz(code);
   // Stage the Hydra layer BEFORE evaluation so the canvas Hydra creates is
@@ -444,8 +347,7 @@ export function stageVisuals(code: string): void {
     startAnalyserLoop();
   }
   if (!widgetState.vizManual) {
-    // Reduced motion: never reveal a moving backdrop on our own initiative.
-    // The "Visuals" button still works — that is the user asking.
+    // Less motion: a moving picture does not come by itself, but it can be asked for.
     widgetState.setVizVisible(intent.any && !prefersReducedMotion());
     applyVizVisibility();
   }
@@ -477,15 +379,9 @@ export function getVisualLayers(): HTMLCanvasElement[] {
   return out;
 }
 
-/** The stage's size in CSS px and its background (the theme's), for the recorder. */
+/** The picture's size in CSS px and the ground it stands on, for the recorder. */
 export function stageFrame(): { width: number; height: number; background: string } {
-  return {
-    width: replSection.clientWidth,
-    height: replSection.clientHeight,
-    background: replSection.style.getPropertyValue("--viz-stage")
-      || getComputedStyle(document.documentElement).getPropertyValue("--background").trim()
-      || "#000",
-  };
+  return { width: picture.clientWidth, height: picture.clientHeight, background: getComputedStyle(picture).backgroundColor };
 }
 
 export function observeVisualSize(onResize: () => void): void {
@@ -494,13 +390,12 @@ export function observeVisualSize(onResize: () => void): void {
     syncVizCanvasSize();
     onResize();
   });
-  vizResizeObserver.observe(replSection);
+  vizResizeObserver.observe(picture);
 }
 
 export function disconnectVisualObservers(): void {
   vizResizeObserver?.disconnect();
   vizResizeObserver = null;
-  hydraCanvasObserver.disconnect();
   if (hydraLateResize !== null) {
     clearTimeout(hydraLateResize);
     hydraLateResize = null;

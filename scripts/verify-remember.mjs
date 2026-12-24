@@ -61,7 +61,7 @@ let text = await waitFor(id, /player on[\s\S]*playing/, 30000);
 // openStage(): the stage shows without anyone pressing the button.
 let staged = false;
 for (let i = 0; i < 40 && !staged; i++) {
-  staged = await frame().evaluate(() => document.querySelector(".repl-section")?.classList.contains("stage-on") ?? false);
+  staged = await frame().evaluate(() => document.querySelector(".main")?.classList.contains("stage-on") ?? false);
   if (!staged) await sleep(100);
 }
 staged ? ok("openStage() opened the stage") : fail("openStage() did not open the stage");
@@ -73,7 +73,7 @@ text = await waitFor(id, /Remembered state/);
 
 // The listener taps the clap row (5th of 5), step 4 (of 8).
 const box = await frame().evaluate(() => {
-  const r = document.querySelector(".repl-section").getBoundingClientRect();
+  const r = document.querySelector(".picture").getBoundingClientRect();
   return { x: r.x, y: r.y, w: r.width, h: r.height };
 });
 const frameBox = await (await page.$("iframe")).boundingBox();
@@ -90,9 +90,9 @@ text = await waitFor(id, /clap on 4/);
 // of the bar (and the snare row its two steps) — the gallery's first version
 // used .mask(), which kept only beat 1 of every row (Codex review).
 const scheduled = await frame().evaluate(() => {
-  const pat = document.querySelector("strudel-editor")?.editor?.repl?.scheduler?.pattern;
+  const pat = globalThis.__player?.piece?.pattern;
   if (!pat) return null;
-  const c = Math.ceil(Number(globalThis.cycle?.() ?? 0)) + 1;
+  const c = Math.ceil(Number(globalThis.__player.cycle() ?? 0)) + 1;
   const at = (s) =>
     pat.queryArc(c, c + 1)
       .filter((h) => h.hasOnset() && h.value?.s === s)

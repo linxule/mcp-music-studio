@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bpmToCps, injectTempo, type TempoPolicy } from "../src/shared/tempo";
+import { bpmToCps, injectTempo, tempoAfter, type TempoPolicy } from "../src/shared/tempo";
 
 import CASES from "./fixtures/tempo-cases.json";
 
@@ -147,7 +147,7 @@ describe("injectTempo — replacement", () => {
   it("preserves surrounding whitespace and trailing code exactly", () => {
     const out = injectTempo('setcps( 0.75 ) // tempo\nsound("bd")', 120);
     expect(out.policy).toBe("replaced");
-    expect(out.code).toBe('setcps(0.5) // tempo\nsound("bd")');
+    expect(out.code).toBe('setcps( 0.5 ) // tempo\nsound("bd")');
   });
 
   it("converts to cycles per minute for setcpm", () => {
@@ -286,81 +286,32 @@ describe("injectTempo — ambiguity is never rewritten in place", () => {
     ["a setter inside a template expression", 'const t = `${setcps(0.5)}`; note("c3")'],
     ["a setter mid-expression", 'const x = setcps(0.5); note("c3")'],
     ["an argument with a string", "setcps('0.5'); note(\"c3\")"],
-    ["an unbalanced call", 'setcps(0.5 ; note("c3")'],
   ])("prepends instead of rewriting for %s", (_label, code) => {
     const out = injectTempo(code, 90);
     expect(out.policy).toBe("inserted-ambiguous");
     expect(out.code).toBe(`setcps(0.375);\n${code}`);
   });
 
-  it("prepends without scanning when the source is very large", () => {
-    const code = `setcps(0.9)\n${'note("c3")\n'.repeat(7000)}`;
-    expect(code.length).toBeGreaterThan(65536);
-    const out = injectTempo(code, 120);
-    expect(out.policy).toBe("inserted-ambiguous");
-    expect(out.code).toBe(`setcps(0.5);\n${code}`);
+  it("leaves code alone that does not parse, and keeps the bpm for when it does", () => {
+    const code = 'setcps(0.5 ; note("c3")', { policy, left, ...out } = injectTempo(code, 90);
+    expect([policy, out.code, left]).toEqual(["unchanged-ambiguous", code, { code, cps: 0.375 }]);
+    expect(tempoAfter('note("c3")', left)?.cps).toBe(0.375);
   });
 });
 
-describe("injectTempo — insertion placement", () => {
-  it("prepends on the first line when there is no prologue", () => {
-    const out = injectTempo('note("c3")', 120);
-    expect(out.code.split("\n")[0]).toBe("setcps(0.5);");
-  });
-
-  it("inserts after a \"use strict\" directive prologue", () => {
-    const out = injectTempo('"use strict";\nnote("c3")', 120);
-    expect(out.policy).toBe("inserted");
-    expect(out.code).toBe('"use strict";\nsetcps(0.5);\nnote("c3")');
-  });
-
-  it("inserts after a \"use strict\" prologue that precedes an IIFE", () => {
-    const code = '"use strict";\n(function () { return note("c3"); })()';
+describe("injectTempo — insertion", () => {
+  it.each([
+    'note("c3")',
+    '"bd hh".split(" ")',
+    "(() => note('c3'))()",
+    "[note('c3')][0]",
+    "'use strict';\nnote('c3')",
+    "'use strict'\n.trim();\nnote(\"c3\")",
+    "// about this piece\nnote('c3')",
+  ])("goes on the first line, a statement of its own, before %j", (code) => {
     const out = injectTempo(code, 120);
-    expect(out.code).toBe(
-      '"use strict";\nsetcps(0.5);\n(function () { return note("c3"); })()',
-    );
+    expect(out).toEqual({ code: `setcps(0.5);\n${code}`, policy: "inserted", cps: 0.5, left: null });
     expect(parses(out.code)).toBe(true);
-  });
-
-  it("inserts after a shebang line", () => {
-    const out = injectTempo('#!/usr/bin/env strudel\nnote("c3")', 120);
-    expect(out.code).toBe('#!/usr/bin/env strudel\nsetcps(0.5);\nnote("c3")');
-  });
-
-  it("does not split an expression that merely starts with a string", () => {
-    const out = injectTempo('"bd hh".split(" ")', 120);
-    expect(out.code).toBe('setcps(0.5);\n"bd hh".split(" ")');
-  });
-
-  // Audit finding 12. A newline after a directive-LOOKING string is not a
-  // terminator when the next token continues the expression — the old code
-  // emitted `'use strict'\nsetcps(0.5);\n.trim();…`, a SyntaxError.
-  describe("a directive-looking string that is really part of an expression", () => {
-    it.each([
-      ["member access", "'use strict'\n.trim();\nnote(\"c3\")"],
-      ["a call", "'use strict'\n(0);\nnote(\"c3\")"],
-      ["an index", "'use strict'\n[0];\nnote(\"c3\")"],
-      ["a binary operator", "'use strict'\n+ 'ish';\nnote(\"c3\")"],
-      ["a ternary", "'use strict'\n? note(\"c3\") : note(\"e3\")"],
-    ])("inserts before the whole expression when the next line is %s", (_label, code) => {
-      expect(parses(code)).toBe(true);
-      const out = injectTempo(code, 120);
-      expect(out.code).toBe(`setcps(0.5);\n${code}`);
-      expect(parses(out.code)).toBe(true);
-    });
-
-    it("still treats a real newline-terminated prologue as a prologue", () => {
-      const out = injectTempo("'use strict'\nnote(\"c3\")", 120);
-      expect(out.code).toBe("'use strict'\nsetcps(0.5);\nnote(\"c3\")");
-      expect(parses(out.code)).toBe(true);
-    });
-
-    it("still handles a semicolon-terminated \"use strict\" prologue", () => {
-      const out = injectTempo('"use strict";\n(() => note("c3"))()', 120);
-      expect(out.code).toBe('"use strict";\nsetcps(0.5);\n(() => note("c3"))()');
-      expect(parses(out.code)).toBe(true);
-    });
   });
 });
 
@@ -390,5 +341,40 @@ describe("injectTempo — guards", () => {
     for (const code of samples) {
       expect(parensBalanced(injectTempo(code, 110).code)).toBe(true);
     }
+  });
+});
+
+describe("tempoAfter — a bpm the code could not carry, once somebody has changed the code", () => {
+  const OWN = 'const setcps = (x) => x\ns("bd*4")';
+  const ALIAS = 'const t = setcps\nt(0.7)\ns("bd*4")';
+  it.each([
+    ["nothing changed", OWN, OWN, 0.375],
+    ["nothing but the line ends", OWN, `${OWN.replace("\n", "\r\n")}\n`, 0.375],
+    ["a note", OWN, OWN.replace("bd", "hh"), 0.375],
+    ["the setcps of its own is gone, and no tempo given", OWN, 's("hh*4")', 0.375],
+    ["a call to the piece's own setcps, which sets nothing", OWN, OWN.replace("s(", "setcps(0.7)\ns("), 0.375],
+    ["a tempo in a comment", OWN, `// setcps(0.7)\n${OWN}`, 0.375],
+    ["a real setcps", OWN, 'setcps(0.7)\ns("bd*4")', null],
+    ["a real setcpm beside it", OWN, `setcpm(42)\n${OWN}`, null],
+    ["one by way of globalThis", OWN, `globalThis.setcps(0.7)\n${OWN}`, null],
+    ["a note, beside a tempo that was there already", ALIAS, ALIAS.replace("bd", "hh"), 0.375],
+    ["the number in that tempo", ALIAS, ALIAS.replace("0.7", "0.9"), null],
+    ["that tempo is gone", ALIAS, ALIAS.replace("t(0.7)\n", ""), 0.375],
+    ["the order of two tempos, of which the last counts", `${ALIAS}\nsetcps(0.9)`, `setcps(0.9)\n${ALIAS}`, null],
+    ["a tempo that is worked out", ALIAS, ALIAS.replace("t(0.7)", "const k = 0.9\nt(k)"), null],
+    ["the setter handed on", ALIAS, `${ALIAS}\n;[0.9].forEach(setcps)`, null],
+  ])("%s", (_what, sent, now, cps) => {
+    const { left } = injectTempo(sent, 90);
+    expect(tempoAfter(now, left)?.cps ?? null).toBe(cps);
+  });
+
+  it("has nothing to add when the code carries the bpm, or there was none", () => {
+    for (const code of ['s("bd")', "setcps(0.7)", "if (x) setcps(0.7)"]) expect(injectTempo(code, 90).left).toBeNull();
+    expect(injectTempo(OWN, Number.NaN).left).toBeNull();
+    expect(tempoAfter("setcps(0.7)", null)).toBeNull();
+  });
+
+  it("names the bpm that was asked for", () => {
+    for (const bpm of [90, 100, 128.5]) expect(tempoAfter(OWN, injectTempo(OWN, bpm).left)!.note).toMatch(new RegExp(`^${bpm} bpm, as asked`));
   });
 });

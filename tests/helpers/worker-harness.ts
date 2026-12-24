@@ -115,19 +115,23 @@ export function fakeBudgetNs(
   now = () => new Date("2026-10-04T12:00:00Z"),
   waitMs?: number,
 ) {
-  const state = fakeDoState();
-  const instance = new VoiceBudget(state, undefined, now, waitMs);
+  // An object for each name, as there are: the month's is "global".
+  const objects = new Map<string, { state: ReturnType<typeof fakeDoState>; instance: VoiceBudget }>();
+  const made = (state = fakeDoState()) => ({ state, instance: new VoiceBudget(state, undefined, now, waitMs) });
+  const at = (name: string) => objects.get(name) ?? objects.set(name, made()).get(name)!;
   const calls: string[] = [];
   return {
     calls,
-    state,
-    instance,
+    ...at("global"),
+    at,
+    /** What was only in their memory is gone, as after a while without a call. */
+    forget: () => objects.forEach(({ state }, name) => objects.set(name, made(state))),
     ns: {
       idFromName: (name: string) => name,
-      get: () => ({
+      get: (name: string) => ({
         fetch: (input: string, init?: RequestInit) => {
           calls.push(new URL(input).pathname);
-          return instance.fetch(new Request(input, init));
+          return at(name).instance.fetch(new Request(input, init));
         },
       }),
     },

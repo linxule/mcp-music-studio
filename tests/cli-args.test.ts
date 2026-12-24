@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_HOST,
@@ -10,11 +11,31 @@ import {
   isOriginAllowed,
   normalizeArgv,
   parseCliOptions,
+  printed,
   sdkOriginHostnames,
 } from "../src/cli-args";
 
 // argv as a real launcher hands it over: [node, script, ...flags].
 const argv = (...flags: string[]) => ["/usr/bin/node", "/app/index.js", ...flags];
+
+describe("somebody in a terminal", () => {
+  it("is told what there is, and nothing starts", () => {
+    for (const flag of ["--help", "-h"]) expect(printed(argv(flag), "1.2.3")).toContain("mcp-music-studio 1.2.3");
+    for (const flag of ["--version", "-v"]) expect(printed(argv(flag), "1.2.3")).toBe("1.2.3");
+    expect(printed(argv("--stdio", "--render-mode", "browser"), "1.2.3")).toBeUndefined();
+  });
+
+  it("is told of a slip, which else would start another kind of server in silence", () => {
+    expect(parseCliOptions(argv("--stido")).warnings).toEqual(["Unknown option --stido, left out. --help lists them."]);
+    expect(parseCliOptions(argv("--stdio --render-mode browser", "--output-dir", "/My Music")).warnings).toEqual([]);
+  });
+
+  it("is told of every option that is read", () => {
+    const read = [...readFileSync(new URL("../src/cli-args.ts", import.meta.url), "utf8").matchAll(/(?:argValues?|hasFlag)\(tokens, "(--[a-z-]+)"/g)].map((m) => m[1]!);
+    expect(read.length).toBeGreaterThan(5);
+    for (const flag of read) expect(printed(argv("--help"), "1.2.3")).toContain(flag);
+  });
+});
 
 describe("argv normalisation", () => {
   it("trims every token and drops blanks", () => {

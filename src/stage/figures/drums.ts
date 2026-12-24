@@ -2,9 +2,9 @@
  * @file Stage figures: the drum kit (GM channel 10).
  *
  * A standard five-piece kit as a drummer sets it up, built the way it is made
- * (1 unit = 1 cm). The player sits at +y and faces −y, so their right hand is
- * at −x: hi-hat and crash on the left (+x), floor tom and ride on the right
- * (−x), the kick in the middle with its batter head toward the throne.
+ * (1 unit = 1 cm). The player sits at +y and faces −y. It is built with the hi-hat
+ * and the crash at +x and turned round, left for right, at the end: the figures' frame
+ * is a left-handed one, and +x is the drummer's right hand.
  *
  * Dimensions (cm; drums are diameter × depth in inches as sold):
  *
@@ -52,16 +52,9 @@
  * heights (snare at the waist, hi-hat above the snare, crash 25–35 cm over
  * the ride), https://www.sagemusic.co/blog/ready-set-drum-how-to-set-up-a-drum-set/ .
  * Cymbal bell and bow heights are inferred from common catalogue profiles.
- *
- * Depth: every drum is one non-convex turned solid (`sortFaces`); hardware
- * around it is split per tension position, `pri` above the drum on the half
- * that faces the viewer (turn 0) and below it on the far half; anything that
- * sticks out past a hoop's face (claw lips, T-rods) is its own part, separated
- * from the drum on that axis.
  */
-import { box, decal, part, prism, rod, rotate, rotation, type Axis, type Face, type Part, type Vec3 } from "../iso";
-import { RAD, atAxis, pBox, rev, revCyl, revKnob, turnedFoot, type Figure, type P2 } from "./common";
-import "./drums.css";
+import { box, decal, part, prism, rod, rotate, rotation, translate, type Axis, type Face, type Part, type Vec3 } from "../solids";
+import { RAD, atAxis, mirrored, pBox, rev, revCyl, revKnob, turnedFoot, type Figure, type P2 } from "./common";
 
 const DRUM_MAP: Record<number, string> = {
   35: "kick", 36: "kick", 37: "snare", 38: "snare", 39: "snare", 40: "snare", 41: "ftom", 42: "hat", 43: "ftom", 44: "hat",
@@ -85,9 +78,6 @@ const knob = revKnob;
 /** Centre of something at radius r, angle θ round c (the cross-axis pair). */
 const offC = (c: P2, r: number, deg: number): P2 => [c[0] + Math.cos(deg * RAD) * r, c[1] + Math.sin(deg * RAD) * r];
 
-/** Does this direction face the viewer of the default view (turn 0)? */
-const facesUs = (v: Vec3) => v[0] + v[1] + v[2] > 0;
-
 /** A block standing off a round body: radially r0..r1, w wide, s0..s1 along the axis (a lug, a rod's square head). */
 function blockAt(axis: "y" | "z", c: P2, r0: number, r1: number, deg: number, s0: number, s1: number, w: number): Face[] {
   if (axis === "z") return rotate(box(c[0] + r0, c[1] - w / 2, s0, c[0] + r1, c[1] + w / 2, s1), "z", deg, [c[0], c[1], 0]);
@@ -110,11 +100,11 @@ const capsule = (w: number, s0: number, s1: number): P2[] => [
 function drumShell(axis: Axis, c: P2, R: number, a0: number, a1: number, hw: number, ht: number, col: number, n = 22): Face[] {
   const Ri = R + 0.15, Rh = Ri + ht, b = 0.15;
   const prof: P2[] = [
-    [0, a0], [Ri, a0], [Rh, a0 + b], [Rh, a0 + hw], [R, a0 + hw + b],
+    [0, a0 + col], [Ri, a0 + col], [Ri, a0], [Rh, a0 + b], [Rh, a0 + hw], [R, a0 + hw + b],
     [R, a1 - hw - b], [Rh, a1 - hw], [Rh, a1 - b], [Ri, a1], [Ri, a1 - col], [0, a1 - col],
   ];
   // The lower hoop's ledge faces up all round, but its far half is behind the shell.
-  return rev(axis, c, prof, n, [2, 3, 4, 5, 6, 7, 8, 9], [0, 9], [1, 2, 3]);
+  return rev(axis, c, prof, n, [2, 3, 4, 5, 6, 7, 8, 9, 10], [0, 10]);
 }
 
 /**
@@ -148,33 +138,32 @@ export function drumKit(): Figure {
     const R = 27.94, ht = 1.1, hw = 2.8, col = 1.0, Rh = R + 0.15 + ht, cx = 80, cz = Rh, C: P2 = [cx, cz], a0 = 14.6, a1 = 62.4;
     const portSvg = `<circle class="cuphole" cx="-12" cy="10" r="6.2"/><circle class="kd-ring" cx="-12" cy="10" r="6.9"/>`;
     push(part("shell", drumShell("y", C, R, a0, a1, hw, ht, col, 28), {
-      key: "d:kick", cls: "kit", sortFaces: true, shadow: "kick",
-      decals: [decal([cx, a0, cz], [-1, 0, 0], [0, 0, -1], portSvg), decal([cx, a1 - col, cz], [1, 0, 0], [0, 0, -1], `<circle class="kd-patch" cx="1.8" cy="-8.8" r="4.6"/>`)],
+      key: "d:kick", decals: [decal([cx, a0, cz], [-1, 0, 0], [0, 0, -1], portSvg), decal([cx, a1 - col, cz], [1, 0, 0], [0, 0, -1], `<circle class="kd-patch" cx="1.8" cy="-8.8" r="4.6"/>`)],
     }));
     const Rr = Rh + 0.55; // tension rods run just outside the wood hoop
     for (let k = 0; k < 8; k++) {
-      const th = 22.5 + k * 45, out = at("y", [0, 0], 1, th, 0), vis = facesUs(out);
+      const th = 22.5 + k * 45;
       const lug = (s0: number, s1: number) => blockAt("y", C, R - 0.05, R + 2.2, th, s0, s1, 1.8);
-      if (out[0] + out[1] + out[2] > -0.55) { // < −0.55: behind the kick, never seen
+      {
         push(part("chrome", [
           ...lug(a0 + 6.5, a0 + 11.5), ...lug(a1 - 11.5, a1 - 6.5),
           ...rRod(at("y", C, Rr, th, a0 + 6.8), at("y", C, Rr, th, a0 + hw + 0.2), 0.3),
           ...rRod(at("y", C, Rr, th, a1 - 6.8), at("y", C, Rr, th, a1 - hw - 0.2), 0.3),
           ...rRod(at("y", C, Rr, th, a0 + hw + 0.2), at("y", C, Rr, th, a0), 0.5),
           ...rRod(at("y", C, Rr, th, a1 - hw - 0.2), at("y", C, Rr, th, a1), 0.5),
-        ], { pri: vis ? 0.5 : -0.5, shadow: "kick" }));
+        ]));
       }
       // Past each hoop face: the claw's lip over the hoop and the T-rod's handle.
-      for (const [face, dir] of [[a1, 1], [a0, -1]] as const) if (dir > 0 || vis) {
+      for (const [face, dir] of [[a1, 1], [a0, -1]] as const) {
         push(part("chrome", [
           ...rRod(at("y", C, Rr + 0.3, th, face + dir * 0.25), at("y", C, Rh - 0.8, th, face + dir * 0.25), 0.25),
           ...rRod(at("y", C, Rr, th, face), at("y", C, Rr, th, face + dir * 1.9), 0.3),
           ...rRod(at("y", C, Rr, th - 3.4, face + dir * 1.9), at("y", C, Rr, th + 3.4, face + dir * 1.9), 0.38),
-        ], { pri: 1, shadow: false }));
+        ]));
       }
     }
     // Air vent on the shell, upper right.
-    push(part("chrome", rRod(at("y", C, R - 0.1, 50, 40), at("y", C, R + 0.35, 50, 40), 0.9, 12), { pri: 0.6, shadow: false }));
+    push(part("chrome", rRod(at("y", C, R - 0.1, 50, 40), at("y", C, R + 0.35, 50, 40), 0.9, 12)));
     // Spurs: brackets on the shell's sides, legs down and forward to the floor.
     for (const side of [0, 180]) {
       const sx = side === 0 ? 1 : -1;
@@ -182,85 +171,82 @@ export function drumKit(): Figure {
         ...knob("y", offC(C, R + 1.2, side), capsule(1.2, a0 + 5, a0 + 10)),
         ...rRod([cx + sx * (R + 1.3), a0 + 7.5, cz + 1], [cx + sx * (R + 11), a0 + 2, 1.2], 0.6, 8),
         ...turnedFoot([cx + sx * (R + 11), a0 + 2], 1.1, 0.7, 1.0, 1.9),
-      ], { pri: side === 0 ? 0.5 : -0.5, shadow: "spur" + side }));
+      ]));
     }
 
     // ------------------------------------------------------------ pedal
     const py = a1; // the pedal's frame stands against the batter hoop
-    push(pBox("chrome", 73.5, py, 0, 88.5, py + 4.6, 0.7, { pri: 0, shadow: "pedal" }));
-    push(pBox("chrome", 74.6, py + 4.6, 0, 85.4, py + 30, 0.5, { pri: 0, shadow: "pedal" }));
-    push(pBox("chrome", 75.2, py + 25.6, 0.5, 84.8, py + 30, 2.4, { pri: 0.2, shadow: "pedal" }));
-    push(part("chrome", revCyl("x", [py + 27.2, 2.4], 0.6, 75.6, 84.4, 8), { pri: 0.3, shadow: false }));
-    push(part("chrome", prism([[py + 27.6, 2.2], [py + 5, 9.4], [py + 4.4, 10.1], [py + 4.6, 10.9], [py + 27.8, 3.1]], "x", 76, 84), { key: "d:kick", cls: "kit", pri: 0.5, shadow: "pedal" }));
+    push(pBox("chrome", 73.5, py, 0, 88.5, py + 4.6, 0.7));
+    push(pBox("chrome", 74.6, py + 4.6, 0, 85.4, py + 30, 0.5));
+    push(pBox("chrome", 75.2, py + 25.6, 0.5, 84.8, py + 30, 2.4));
+    push(part("chrome", revCyl("x", [py + 27.2, 2.4], 0.6, 75.6, 84.4, 8)));
+    push(part("chrome", prism([[py + 27.6, 2.2], [py + 5, 9.4], [py + 4.4, 10.1], [py + 4.6, 10.9], [py + 27.8, 3.1]], "x", 76, 84), { key: "d:kick" }));
     for (const x of [74.4, 86.6]) {
       push(part("chrome", [
         ...knob("z", [x, py + 2.3], [[0, 0.7], [1.0, 0.7], [0.85, 1.6], [0.85, 17.6], [0, 17.6]], 8),
         ...revCyl("x", [py + 2.3, 19], 1.5, x - 1.3, x + 1.3, 10),
-      ], { pri: 0.4, shadow: "pedal" }));
+      ]));
     }
-    push(part("chrome", revCyl("x", [py + 2.3, 19], 0.5, 75.7, 85.3, 8), { pri: 0.45, shadow: false }));
-    push(part("chrome", [...revCyl("x", [py + 2.3, 19], 2.5, 78.6, 80.4, 14), ...rRod([79.5, py + 4.8, 19], [79.5, py + 4.9, 10.4], 0.42)], { pri: 0.6, shadow: false }));
+    push(part("chrome", revCyl("x", [py + 2.3, 19], 0.5, 75.7, 85.3, 8)));
+    push(part("chrome", [...revCyl("x", [py + 2.3, 19], 2.5, 78.6, 80.4, 14), ...rRod([79.5, py + 4.8, 19], [79.5, py + 4.9, 10.4], 0.42)]));
     push(part("chrome", [
       ...rRod([87.9, py + 2.3, 19], [88.4, py + 3.6, 16.8], 0.35),
       ...rRod([88.4, py + 3.6, 16.8], [88.4, py + 3.6, 5.5], 0.62, 8),
       ...revCyl("z", [88.4, py + 3.6], 0.9, 2.6, 5.5, 8),
-    ], { pri: 0.6, shadow: false }));
+    ]));
     const bx = 82;
-    push(part("chrome", [...revCyl("x", [py + 2.3, 19], 1.2, 80.8, 83.2, 10), ...rRod([bx, py + 2.1, 20], [bx, a1 - col + 2, 35.1], 0.4)], { pri: 0.7, shadow: false }));
+    push(part("chrome", [...revCyl("x", [py + 2.3, 19], 1.2, 80.8, 83.2, 10), ...rRod([bx, py + 2.1, 20], [bx, a1 - col + 2, 35.1], 0.4)]));
     push(part("felt", rev("y", [bx, 38], [[0, a1 - col], [2.6, a1 - col], [3.0, a1 - col + 0.4], [3.0, a1 - col + 3.6], [2.6, a1 - col + 4], [0, a1 - col + 4]], 14, [1, 2, 3, 4]),
-      { key: "d:kick", cls: "kit", pri: 2, shadow: false }));
+      { key: "d:kick" }));
 
     // ------------------------------------------------------------ tom holder
     const post: Vec3 = [80, 44, 0];
-    push(part("chrome", knob("z", [post[0], post[1]], [[0, cz + R - 0.25], [3.6, cz + R - 0.25], [3.6, cz + R + 0.6], [1.6, cz + R + 1.3], [0, cz + R + 1.3]], 14), { pri: 1, shadow: false }));
+    push(part("chrome", knob("z", [post[0], post[1]], [[0, cz + R - 0.25], [3.6, cz + R - 0.25], [3.6, cz + R + 0.6], [1.6, cz + R + 1.3], [0, cz + R + 1.3]], 14)));
     push(part("chrome", [
       ...knob("z", [post[0], post[1]], [[0, cz + R + 1.3], [1.1, cz + R + 1.3], [1.1, 64.5], [1.7, 64.8], [1.7, 67.2], [0, 67.4]], 10),
       ...rRod([80, 44, 66], [83.4, 44, 66], 0.35),
       ...revCyl("x", [44, 66], 0.8, 83.4, 84.2, 6),
-    ], { pri: 1, shadow: false }));
+    ]));
   }
 
   // ---------------------------------------------------------------- z-axis drums
   type ZDrum = { key: string; cx: number; cy: number; R: number; z0: number; z1: number; lugs: number; hw: number; col: number; tilt?: number; two?: boolean };
   /** A drum standing on its axis, with its tension hardware; returns its tilt. */
-  const zDrum = (d: ZDrum, extra: (C: P2, mid: number) => { faces: Face[]; vis: boolean; mat?: string; cls?: string }[] = () => []) => {
+  const zDrum = (d: ZDrum, extra: (C: P2, mid: number) => { faces: Face[]; mat?: string }[] = () => []) => {
     const C: P2 = [d.cx, d.cy], mid = (d.z0 + d.z1) / 2, pivot: Vec3 = [d.cx, d.cy, mid];
     const tilt = (f: Face[]) => (d.tilt ? rotate(f, "x", -d.tilt, pivot) : f), ht = 0.5, Rh = d.R + 0.15 + ht, Rr = d.R + 0.95;
-    push(part("shell", tilt(drumShell("z", C, d.R, d.z0, d.z1, d.hw, ht, d.col)), { key: d.key, cls: "kit", sortFaces: true, shadow: d.key }));
+    push(part("shell", tilt(drumShell("z", C, d.R, d.z0, d.z1, d.hw, ht, d.col)), { key: d.key }));
     for (let k = 0; k < d.lugs; k++) {
-      const th = ((k + 0.5) * 360) / d.lugs, out = at("z", [0, 0], 1, th, 0), vis = facesUs(out), far = out[0] + out[1] < -0.55;
+      const th = ((k + 0.5) * 360) / d.lugs;
       const lc = offC(C, Rr, th), lugA = d.two ? [d.z1 - 9.5, d.z1 - 5] : [mid - 2.6, mid + 2.6], lugB = d.two ? [d.z0 + 5, d.z0 + 9.5] : lugA;
       const head: Face[] = [...revCyl("z", lc, 0.8, d.z1 - 1.05, d.z1 - 0.8, 6), ...blockAt("z", C, Rr - 0.42, Rr + 0.42, th, d.z1 - 0.8, d.z1 + 0.2, 0.84)];
       const lug = (s0: number, s1: number) => blockAt("z", C, d.R - 0.05, d.R + 1.9, th, s0, s1, 1.5);
-      const f: Face[] = far ? head : [
+      const f: Face[] = [
         ...lug(lugA[0], lugA[1]), ...(d.two ? lug(lugB[0], lugB[1]) : []),
         ...rRod(at("z", C, Rr, th, lugA[1]), at("z", C, Rr, th, d.z1 - 1.05), 0.27, 5), ...head,
-        ...(vis ? [
-          ...rRod(at("z", C, Rr, th, lugB[0]), at("z", C, Rr, th, d.z0 + 1.05), 0.27, 5),
-          ...revCyl("z", lc, 0.8, d.z0 + 0.8, d.z0 + 1.05, 6), ...blockAt("z", C, Rr - 0.42, Rr + 0.42, th, d.z0 - 0.2, d.z0 + 0.8, 0.84),
-        ] : []),
+        ...rRod(at("z", C, Rr, th, lugB[0]), at("z", C, Rr, th, d.z0 + 1.05), 0.27, 5),
+        ...revCyl("z", lc, 0.8, d.z0 + 0.8, d.z0 + 1.05, 6), ...blockAt("z", C, Rr - 0.42, Rr + 0.42, th, d.z0 - 0.2, d.z0 + 0.8, 0.84),
       ];
-      push(part("chrome", tilt(f), { pri: vis ? 0.5 : -0.5, shadow: false }));
+      push(part("chrome", tilt(f)));
     }
-    for (const x of extra(C, mid)) push(part(x.mat ?? "chrome", tilt(x.faces), { pri: x.vis ? 0.6 : -0.6, shadow: false, ...(x.cls ? { cls: x.cls } : {}) }));
+    for (const x of extra(C, mid)) push(part(x.mat ?? "chrome", tilt(x.faces)));
     return { tiltPt: (p: Vec3) => (d.tilt ? rotation("x", -d.tilt, pivot).point(p) : p), Rh };
   };
 
   // Rack toms on the holder: brackets facing the post, arms with ball joints.
-  const arm = (from: Vec3, to: Vec3, vis: boolean) => push(part("chrome", [
+  const arm = (from: Vec3, to: Vec3) => push(part("chrome", [
     ...rRod(from, [from[0], from[1], to[2]], 0.75, 8), ...rRod([from[0], from[1], to[2]], to, 0.75, 8),
     ...rev("z", [to[0], to[1]], [[0, to[2] - 1.15], [0.8, to[2] - 0.85], [1.15, to[2]], [0.8, to[2] + 0.85], [0, to[2] + 1.15]], 10, []),
-  ], { pri: vis ? 0.7 : -0.7, shadow: false }));
+  ]));
   for (const t of [{ key: "d:tom1", cx: 99, R: 12.7, z0: 61, z1: 81.3, side: 180 }, { key: "d:tom2", cx: 60, R: 15.24, z0: 59.4, z1: 82.3, side: 0 }]) {
     const mid = (t.z0 + t.z1) / 2;
     const { tiltPt } = zDrum({ key: t.key, cx: t.cx, cy: 44, R: t.R, z0: t.z0, z1: t.z1, lugs: 6, hw: 2.6, col: 1.05, tilt: 10 }, (C) => [{
-      vis: facesUs(at("z", [0, 0], 1, t.side, 0)),
       faces: [
         ...knob("z", offC(C, t.R + 0.9, t.side), [[0, mid - 3], [0.9, mid - 3], [1.3, mid - 2.4], [1.3, mid + 2.4], [0.9, mid + 3], [0, mid + 3]], 10),
         ...rRod(at("z", C, t.R + 2.1, t.side, mid), at("z", C, t.R + 3.3, t.side, mid), 0.55, 8),
       ],
     }]);
-    arm([80 + (t.side === 0 ? -1.4 : 1.4), 44, 66], tiltPt(at("z", [t.cx, 44], t.R + 4.4, t.side, mid)), t.side === 0);
+    arm([80 + (t.side === 0 ? -1.4 : 1.4), 44, 66], tiltPt(at("z", [t.cx, 44], t.R + 4.4, t.side, mid)));
   }
 
   // Floor tom: two lugs a side, three legs from brackets on the shell.
@@ -269,7 +255,6 @@ export function drumKit(): Figure {
     zDrum({ key: "d:ftom", cx, cy, R, z0, z1, lugs: 8, hw: 2.8, col: 1.1, two: true }, (C) => [45, 165, 285].map((th) => {
       const zb = z1 - 11, foot = at("z", C, R + 9, th, 1.3), top = at("z", C, R + 1.3 - (7.7 / (zb - 1.3)) * 4, th, zb + 4);
       return {
-        vis: facesUs(at("z", [0, 0], 1, th, 0)),
         faces: [
           ...rRod(top, foot, 0.64, 8),
           ...knob("z", offC(C, R + 1.3, th), [[0, zb - 2.6], [1.0, zb - 2.6], [1.45, zb - 2], [1.45, zb + 2], [1.0, zb + 2.6], [0, zb + 2.6]], 10),
@@ -287,7 +272,6 @@ export function drumKit(): Figure {
         rotate(box(cx + R - 0.1, cy - w / 2, h0, cx + R + d, cy + w / 2, h1), "z", th, [cx, cy, 0]);
       return [
         {
-          vis: true,
           faces: [
             ...block(sth, mid - 3, mid + 3, 3.4, 1.9),
             ...rod(at("z", C, R + 2.2, sth - 4, mid - 1), at("z", C, R + 2.4, sth + 6, mid + 3.6), 0.4, 0.3, 6),
@@ -296,8 +280,8 @@ export function drumKit(): Figure {
             ...rRod(at("z", C, R + 1.0, sth, z0 - 0.4), at("z", C, R - 6, sth, z0 - 0.4), 0.3, 5),
           ],
         },
-        { vis: false, faces: block(252, mid - 2, mid + 2, 3, 1.4) },
-        { vis: true, faces: rRod(at("z", C, R - 0.1, 126, mid), at("z", C, R + 0.3, 126, mid), 0.75, 12) },
+        { faces: block(252, mid - 2, mid + 2, 3, 1.4) },
+        { faces: rRod(at("z", C, R - 0.1, 126, mid), at("z", C, R + 0.3, 126, mid), 0.75, 12) },
       ];
     });
   }
@@ -308,8 +292,7 @@ export function drumKit(): Figure {
   const cym = (key: string, cx: number, cy: number, z: number, R: number, bellR: number, bellH: number, bowH: number, tilt: number) => {
     const pivot: Vec3 = [cx, cy, z], f = rotation("x", -tilt, pivot);
     push(part("bronze", rotate(cymbalFaces([cx, cy], R, bellR, bellH, bowH, z), "x", -tilt, pivot), {
-      key, cls: "cym", pri: 3, shadow: key,
-      strokes: grooves(cx, cy, z, R, bowH, [R * 0.55, R * 0.66, R * 0.77, R * 0.88, R * 0.95], f.point),
+      key, strokes: grooves(cx, cy, z, R, bowH, [R * 0.55, R * 0.66, R * 0.77, R * 0.88, R * 0.95], f.point),
       decals: [decal(f.point([cx, cy, z + bowH + bellH * 1.02]), f.dir([1, 0, 0]), f.dir([0, 1, 0]), `<circle class="cuphole" cx="0" cy="0" r="0.65"/>`, [-0.7, -0.7, 0.7, 0.7])],
     }));
   };
@@ -320,22 +303,22 @@ export function drumKit(): Figure {
   {
     const cx = 136, cy = 82, R = 17.78, zt = 87, zb = 85.6, top = zt + 1.5 + 2.2 * 1.02, bot = zb - 1.5 - 2.2 * 1.02;
     push(part("bronze", cymbalFaces([cx, cy], R, 5.5, 2.2, 1.5, zt), {
-      key: "d:hat", cls: "cym", pri: 3, shadow: "hat", strokes: grooves(cx, cy, zt, R, 1.5, [R * 0.6, R * 0.72, R * 0.84, R * 0.94], (p) => p),
+      key: "d:hat", strokes: grooves(cx, cy, zt, R, 1.5, [R * 0.6, R * 0.72, R * 0.84, R * 0.94], (p) => p),
     }));
-    push(part("bronze", cymbalFaces([cx, cy], R, 5.5, 2.2, 1.5, zb, true), { key: "d:hat", cls: "cym", pri: 2.9, shadow: "hat" }));
+    push(part("bronze", cymbalFaces([cx, cy], R, 5.5, 2.2, 1.5, zb, true), { key: "d:hat" }));
     push(part("chrome", [
       ...revCyl("z", [cx, cy], 1.7, top, top + 0.6),
       ...knob("z", [cx, cy], [[0, top + 0.6], [1.3, top + 0.6], [1.3, top + 1.0], [1.0, top + 1.1], [1.0, top + 3.0], [1.3, top + 3.1], [1.3, top + 3.6], [0, top + 3.6]], 8),
       ...rRod([cx, cy, top + 2.0], [cx + 2.6, cy, top + 2.0], 0.3), ...rRod([cx + 2.6, cy - 0.9, top + 2.0], [cx + 2.6, cy + 0.9, top + 2.0], 0.45),
       ...rRod([cx, cy, top + 3.6], [cx, cy, top + 9.5], 0.4, 8),
       ...knob("z", [cx, cy], [[0, top + 9.5], [0.55, top + 9.5], [0.55, top + 10.1], [0, top + 10.3]], 8),
-    ], { pri: 3.2, shadow: false }));
+    ]));
     push(part("chrome", [
       ...revCyl("z", [cx, cy], 1.9, bot - 0.6, bot),
       ...knob("z", [cx, cy], [[0, bot - 3.4], [1.0, bot - 3.4], [2.3, bot - 0.9], [2.3, bot - 0.6], [0, bot - 0.6]], 8),
       ...rRod([cx, cy, bot - 3.4], [cx, cy, bot - 11], 0.4, 8),
       ...knob("z", [cx, cy], [[0, bot - 11.6], [0.6, bot - 11.4], [0.6, bot - 11], [0, bot - 11]], 8),
-    ], { pri: 2.8, shadow: false }));
+    ]));
   }
 
   // ---------------------------------------------------------------- woodblock
@@ -343,44 +326,67 @@ export function drumKit(): Figure {
     const x0 = 112, x1 = 130, y0 = 13, y1 = 19, z0 = 63, z1 = 68;
     const slot = (w: number) => `<rect class="cuphole" x="1.6" y="1.1" width="${w}" height="0.55" rx="0.27"/>`;
     push(part("wood", box(x0, y0, z0, x1, y1, z1), {
-      key: "d:block", cls: "kit", pri: 1, shadow: "block",
-      decals: [decal([x0, y1, z1], [1, 0, 0], [0, 0, -1], slot(x1 - x0 - 3.2)), decal([x1, y0, z1], [-1, 0, 0], [0, 0, -1], slot(x1 - x0 - 3.2))],
+      key: "d:block", decals: [decal([x0, y1, z1], [1, 0, 0], [0, 0, -1], slot(x1 - x0 - 3.2)), decal([x1, y0, z1], [-1, 0, 0], [0, 0, -1], slot(x1 - x0 - 3.2))],
     }));
     const clamp = at("y", [80, 29.15], 29.15 + 0.3, 42, 16);
     push(part("chrome", [
       ...box(x0 + 4, y0 + 1.5, z0 - 1.2, x1 - 4, y1 - 1.5, z0),
       ...rRod([121, 16, z0 - 1.2], [121, 16, z0 - 4], 0.5, 8), ...rRod([121, 16, z0 - 4], [clamp[0] + 1.2, 16, clamp[2] + 1.0], 0.6, 8),
       ...revCyl("y", [clamp[0], clamp[2]], 1.6, 13.2, 18.4, 8),
-    ], { pri: 0.8, shadow: false }));
+    ]));
   }
 
   // ---------------------------------------------------------------- throne
   {
     const cx = 78, cy = 124, C: P2 = [cx, cy];
     push(part("seat", rev("z", C, [[0, 45.6], [14.5, 45.6], [17.2, 46.6], [18, 49], [17.6, 51.8], [15.4, 53.6], [9, 54.2], [0, 54.3]], 20, [1]), {
-      pri: 2, shadow: "throne",
       strokes: [{ cls: "kd-welt", pts: Array.from({ length: 21 }, (_, i) => at("z", C, 18.03, -45 + i * 9, 49)) }],
     }));
-    push(part("chrome", knob("z", C, [[0, 43.8], [10, 43.8], [10.6, 44.6], [10, 45.6], [0, 45.6]], 8), { pri: 1.6, shadow: "throne" }));
+    push(part("chrome", knob("z", C, [[0, 43.8], [10, 43.8], [10.6, 44.6], [10, 45.6], [0, 45.6]], 8)));
     push(part("chrome", [
       ...revCyl("z", C, 1.4, 30, 43.8), ...revCyl("z", C, 2.0, 8.5, 30.5), ...revCyl("z", C, 2.7, 28.6, 31.2),
       ...rRod([cx, cy + 2.6, 29.9], [cx, cy + 6, 29.9], 0.35), ...rRod([cx - 1.6, cy + 6, 29.9], [cx + 1.6, cy + 6, 29.9], 0.5),
       ...revCyl("z", C, 3.1, 14, 18), ...revCyl("z", C, 2.8, 7.5, 9.8),
-    ], { pri: 1.2, shadow: "throne" }));
+    ]));
     for (const th of [90, 210, 330]) {
       const foot = at("z", C, 27, th, 1.4);
       push(part("chrome", [
         ...rRod(at("z", C, 3.1, th, 16), foot, 0.7, 8), ...rRod(at("z", C, 2.8, th, 8.6), at("z", C, 15, th, 8.8), 0.5),
         ...turnedFoot([foot[0], foot[1]], 1.4, 0.8, 1.2, 2.2),
-      ], { pri: facesUs(at("z", [0, 0], 1, th, 0)) ? 1.4 : 1.0, shadow: "throne" }));
+      ]));
     }
   }
 
+  // ---------------------------------------------------------------- stands
+  {
+    /** Three legs with their braces round a column. */
+    const tripod = (x: number, y: number, r: number, from: number, turn: number): Face[] => [30, 150, 270].flatMap((a) => {
+      const foot = at("z", [x, y], r, a + turn, 1.2);
+      return [...rRod(at("z", [x, y], 1.6, a + turn, from), foot, 0.7), ...rRod(at("z", [x, y], 1.4, a + turn, from * 0.42), at("z", [x, y], r * 0.5, a + turn, from * 0.5), 0.45), ...turnedFoot([foot[0], foot[1]], 1.3, 0.8, 1.1, 2.2)];
+    });
+    const column = (x: number, y: number, r: number, from: number, to: number) => revCyl("z", [x, y], r, from, to);
+    // Under the crash and the ride: a straight stand, thinner as it goes up, with felts round the cymbal.
+    for (const [x, y, z, bell, turn] of [[122, 26, 125, 5.2, 10], [34, 42, 100, 6.4, 40]] as const) push(part("chrome", [
+      ...tripod(x, y, 29, 30, turn), ...column(x, y, 1.35, 6, 62), ...column(x, y, 1.9, 60, 63.5), ...column(x, y, 1.0, 62, z - 7), ...column(x, y, 1.5, z - 9, z - 5.5), ...column(x, y, 0.45, z - 7, z + bell + 3.4),
+      ...revCyl("z", [x, y], 1.7, z - 1.4, z - 0.2), ...revCyl("z", [x, y], 1.2, z + bell + 0.2, z + bell + 1.6),
+    ]));
+    // The hi-hat's: a pull rod in a tube, and a footboard toward the drummer.
+    push(part("chrome", [...tripod(136, 82, 27, 28, 60), ...column(136, 82, 1.35, 3, 52), ...column(136, 82, 1.9, 50, 53), ...column(136, 82, 1.0, 52, 80)]));
+    push(part("chrome", prism([[84, 8.6], [110, 1.4], [110, 0.4], [84, 7.6]], "x", 131.8, 140.2)));
+    // The snare lies in a basket of three arms.
+    push(part("chrome", [
+      ...tripod(104, 86, 24, 24, 0), ...column(104, 86, 1.35, 5, 40), ...column(104, 86, 1.8, 38, 42),
+      ...[90, 210, 330].flatMap((a) => { const [p, q, e] = [at("z", [104, 86], 1.5, a, 41), at("z", [104, 86], 19.4, a, 52.6), at("z", [104, 86], 19.4, a, 56.5)]; return [...rRod(p, q, 0.6), ...rRod(q, e, 0.8)]; }),
+    ]));
+  }
+
+  // Set up for a right-handed drummer: hi-hat at the left hand, ride and floor tom at the right.
+  const W = 160;
   return {
     kind: "drums",
-    parts,
-    size: [160, 155, 140],
-    focus: { min: [48, 26, 50], max: [156, 108, 96] },
+    parts: translate(parts.map(mirrored), [W, 0, 0]),
+    size: [W, 155, 140],
+    focus: { min: [W - 156, 26, 50], max: [W - 48, 108, 96] },
     light: (pitches) => [...new Set(pitches.map((p) => `d:${drumPiece(p)}`))],
     pitchOf: (key) => (key.startsWith("d:") ? PIECE_PITCH[key.slice(2)] ?? null : null),
   };

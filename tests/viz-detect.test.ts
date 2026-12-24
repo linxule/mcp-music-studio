@@ -80,6 +80,14 @@ describe("viz-detect", () => {
     expect(detectViz('s("//example").scope()').strudelViz).toBe(true);
   });
 
+  it("does not take a quote, a backtick or // in a regular expression for a string or a comment", () => {
+    for (const words of ["text.split(/`/)", "text.replace(/['\"]/, '')", "/https?:\\/\\//.test(text)"]) {
+      expect(detectViz(`const w = ${words}; s('bd').pianoroll()`).strudelViz, words).toBe(true);
+      expect(detectViz(`const w = ${words}\nawait initHydra()`).hydra, words).toBe(true);
+    }
+    expect(detectViz("const half = (8 / 2); s('bd').pianoroll() // 1 / 2").strudelViz).toBe(true);
+  });
+
   it("scans template interpolations as code but not template text", () => {
     expect(detectViz("const x = `label`\ns(`bd`).pianoroll()").strudelViz).toBe(true);
     expect(detectViz("const x = `${ s('bd').scope() }`").strudelViz).toBe(true);

@@ -1,48 +1,66 @@
 /**
- * @file The Stage's DOM: draws the band (src/stage/room.ts) into an SVG from
- * one fixed angle, follows the transport, and lets you play the instruments.
+ * @file The Stage: the band above the music (its picture is src/stage/picture.ts),
+ * what is said under it, and your hands on its instruments.
  *
- * - Every frame it asks the host where playback is and lights what sounds
- *   (`on`), what a muted practice voice would play (`yours`) and what starts
- *   within a beat (`next`) — class toggles on parts drawn once.
+ * - Every frame it asks the host where playback is. What sounds is lit, and what a
+ *   muted practice voice would play; what starts within a beat is marked for you.
+ * - Drag to look from another side; pinch, ⌘ or Ctrl and scroll, or + and − to come
+ *   closer. Until you do, the camera listens (src/stage/camera.ts).
  * - Press a key, a drum, a string stop: it sounds through the host while it is
- *   held; slide to the next one without lifting. The computer keyboard plays
+ *   held; slide to the next one without lifting. A finger plays when it lifts, since it
+ *   may be about to scroll, until you have sat down there. The computer keyboard plays
  *   the instrument you are looking at, mapped by physical key: GarageBand's
  *   Musical Typing (a s d f … white, w e t … black; z x octave, c v velocity)
- *   or a tracker's two rows (z s x d c … / q 2 w 3 e …, 2½ octaves); ← → octave.
- * - Press an instrument to look at it from the player's seat, with note
- *   names; the ✕ or Esc steps back. Digits 1–9 pick one.
- * - **Join** takes over an instrument's part: its voices go quiet in the
+ *   or a tracker's two rows (z s x d c … / q 2 w 3 e …, 2½ octaves); ← → octave
+ *   while you play yourself, and otherwise from one player to the next.
+ * - Under each instrument stands what it is, which the host may let you change,
+ *   and it is lit there who sounds. Press an instrument to look at it from the
+ *   player's seat, with note names; Esc steps back. Digits 1–9 pick one. The
+ *   caption is then that player's own line: what they play on, "silence it",
+ *   "only this one" and "play it yourself".
+ * - **Playing it yourself** takes over the part: its voices go quiet in the
  *   playback, its notes stay lit as "your part", the keys show their letters,
  *   and a MIDI keyboard (where the browser allows Web MIDI) plays every key.
- *
- * The look follows Anatomy's discipline: paper-coloured solids, form carried
- * by line tones, and colour only for the playing (src/stage/stage.css).
  */
+import { press } from "../marks/marks";
+import { el } from "../widget-host";
 import { noteName } from "./figures";
-import { escapeXml, renderScene, type Rect, View } from "./iso";
-import { buildStage, type Placed, type Stage } from "./room";
-import { momentAt, type Player } from "./stage-model";
+import { inSpace } from "./hold";
+import { placed as inRoom } from "./ink/space";
+import type { Vec3 } from "./solids";
+import type { Near } from "./camera";
+import type { Hit } from "./pick";
+import { Picture, type Now, type Placing } from "./picture";
+import { near, standing } from "./names";
+import type { Struck } from "./playing";
+import type { Seat } from "./scene";
+import { labelOf, shortName } from "./labels";
+import { inWords, momentAt, waiting, type Moment, type Player, type Position } from "./stage-model";
 import { TAP_SLOP_PX } from "../audio-unlock";
 
 export interface StageHost {
-  /** Playback position (seconds into the audio) and whether it is moving. */
-  position(): { t: number; running: boolean };
-  /** Start a note on an instrument (GM program; 128 = drums); velocity 1–127. */
-  noteOn(program: number, pitch: number, velocity?: number): void;
-  /** Let it go. */
-  noteOff(program: number, pitch: number): void;
+  /** Playback position (seconds into the audio), whether it is moving, and whether it ever has in this piece. */
+  position(): Position;
+  /** Start a note on an instrument (GM program; 128 = drums); velocity 1–127; `player` is whose it is. */
+  noteOn(program: number, pitch: number, velocity?: number, player?: string): void;
+  /** Let it go. As many times as it was pressed: it may be held from two places. */
+  noteOff(program: number, pitch: number, player?: string): void;
   /** You take over `player`'s part (its voices go quiet), or hand it back (null). */
   join?(player: Player | null): void;
   /** Whether Join can quiet this player's part (a style's chords, bass and drums cannot be muted). */
   canJoin?(player: Player): boolean;
   /** Fetch `program`'s samples for `low…high` ahead of presses. */
   warm?(program: number, low: number, high: number): void;
+  /** What shows, and changes, what this player plays on; or null if that cannot be changed. Every player's stays the same element. */
+  menu?(player: Player): HTMLElement | null;
+  /** The words that silence this player, or everybody else. */
+  words?(player: Player): HTMLElement[];
 }
 
-type Lights = Record<"on" | "yours" | "next", Set<string>>;
+/** Between two names, so that "bass" and "guitar" are not a bass guitar. */
+const APART_PX = 16;
+const NOTHING: Moment = { on: [], yours: [], next: [], started: 0 };
 
-const SVG_NS = "http://www.w3.org/2000/svg";
 type Layout = "typing" | "rows";
 /**
  * Physical keys (`KeyboardEvent.code`, so AZERTY and QWERTZ get the same shape)
@@ -72,6 +90,8 @@ const printed = (code: string) => QWERTY[code] ?? code.replace(/^(Key|Digit)/, "
 const LABELLED = new Set(["grand", "keys", "mallets"]);
 /** A tap is a short press: long enough to hear the note bloom. */
 const TAP_HOLD_MS = 450;
+/** Where a letter is a letter. */
+const WRITES = "input, textarea, select, .cm-editor, [contenteditable]:not([contenteditable=false])";
 /** Physical keys → drum pieces, low row left to right (both layouts). */
 const DRUM_KEYS: Record<string, number> = { KeyZ: 36, KeyX: 38, KeyC: 42, KeyV: 48, KeyB: 45, KeyN: 41, KeyM: 49, Comma: 51, Period: 76 };
 const MIN_PRESS_MS = 110;
@@ -80,6 +100,8 @@ const VELOCITY_STEP = 20;
 
 interface Hold {
   obj: string;
+  /** What `obj` was called when it was struck: it is let go under the same name. */
+  struck: string;
   keys: string[];
   serial: number;
   program?: number;
@@ -88,47 +110,72 @@ interface Hold {
   midi?: boolean;
 }
 
-const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** A word in the caption that does something. */
+function action(name: string, word: string, title: string): HTMLButtonElement {
+  const button = press(word, "", title);
+  button.dataset.act = name;
+  return button;
+}
+/** Letters are only worth talking about where there are keys. */
+const hasKeyboard = () => typeof matchMedia !== "function" || matchMedia("(hover: hover)").matches;
+
+/** What others may ask of a Stage on the page (`document.querySelector(".stage").stage`): a film, a test, a menu that stands beside a figure. */
+export interface StageHandle {
+  /** Look from here, at once and until it is let go (null). Until then, and while the music stands, it draws only when it is told to. */
+  place(view: Placing | null): void;
+  /** Draw now: where the music is, or the second you name. */
+  draw(t?: number): void;
+  /** Pixels of the drawing for one of the page's; null leaves it to the screen. */
+  fineness: number | null;
+  /** In the window: where a player's sound is made, the top or the foot of them, or one of their keys. */
+  whereIs(player: string, what: "sound" | "top" | "foot" | { key: string }): { x: number; y: number } | null;
+  /** Who is at a point of the window, and which of their keys, if it is large enough to be meant. */
+  whoIsAt(x: number, y: number): { player: string; key: string | null } | null;
+  /** The view has moved. */
+  onMove: () => void;
+  /** Who is here, on what and where, what of them sounds, is yours to play, is held or comes next, and whether this is the whole band. */
+  readonly state: { players: { id: string; figure: string; box: { left: number; top: number; right: number; bottom: number } | null; sounds: string[]; yours: string[]; held: string[]; next: string[]; letters: string }[]; whole: boolean; /** Pictures so far, and whether the camera has got to where it was going. */ pictures: number; arrived: boolean; /** The picture stands still while the music goes on: nobody is lit on it. */ still: boolean };
+}
+
+const calm = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
 
 export class StageView {
   readonly el: HTMLElement;
-  private readonly svg: SVGSVGElement;
-  private readonly art: SVGGElement;
-  private readonly fig: HTMLElement;
-  private readonly name: HTMLElement;
-  private readonly readout: HTMLElement;
-  private readonly hint: HTMLElement;
-  private readonly back: HTMLButtonElement;
-  private readonly mode: HTMLButtonElement;
+  /** The drawing. The caption stands without it too. */
+  readonly room: HTMLElement;
+  private readonly picture = new Picture();
+  /** Everybody, each under their own instrument, or else in a row under the drawing; or the one you are close to. */
+  private readonly who = el("span", { className: "stage-who mono" });
+  private readonly words: HTMLElement;
+  private readonly names = new Map<string, HTMLElement>();
+  /** The names that stand under their instruments. */
+  private feet: { item: HTMLElement; half: number; player: string; stood: number | null }[] = [];
+  private readonly readout = el("span", { className: "stage-now", attrs: { "aria-live": "off" } });
+  private readonly hint = el("span", { className: "stage-hint" });
+  private readonly back = action("back", "back to the band", "Back to the band (Esc)");
+  private readonly mode = action("mode", "whole", "The whole instrument, or just where the hands go");
   /** Close-up framing: the whole instrument, or (default) where the hands go. */
   private whole = false;
-  private objectRects = new Map<string, Rect>();
-  /** The framed view zoom and pan are measured from. */
-  private fitBox: Rect = [0, 0, 100, 100];
-  /** A mouse drag on the drawing (not on a key) pans it; a drag must not also click. */
+  /** A mouse drag on the drawing (not on a key) turns it; a drag must not also click. */
   private drag: { id: number; x: number; y: number; moved: boolean } | null = null;
-  private dragged = false;
+  /** Two fingers: how far apart they are, and their middle. */
+  private pinch: { apart: number; x: number; y: number } | null = null;
+  /** Who a click goes to: whoever was there when it began, and nobody once it has moved or was a key. */
+  private goes: string | null = null;
 
-  private stage: Stage | null = null;
   private signature = "";
-  private title = "";
   private focus: string | null = null;
-  private index = new Map<string, Map<string, Element[]>>();
-  private lights = new Map<string, Lights>();
-  private bandRect: Rect = [0, 0, 100, 100];
-  private viewBox: Rect = [0, 0, 100, 100];
-  private viewAnim = 0;
   private raf = 0;
-  private lastT = NaN;
+  private idle = 0;
   private lookahead = 0.45;
   /**
    * Every pointer on a part. A mouse presses at once and can glide; a touch is
    * only a tap candidate until it lifts within TAP_SLOP_PX — a scroll that
    * starts on the Stage must not play a note (the 0.5.9 iOS lesson,
    * src/audio-unlock.ts TapTracker), and `preventDefault` on pointerdown cannot
-   * stop a pan under `touch-action: manipulation`.
+   * stop a pan that `touch-action` allows.
    */
-  private pointers = new Map<number, { obj: string; key: string; at: number; x: number; y: number; touch: boolean; serial: number }>();
+  private pointers = new Map<number, { obj: string; key: string; at: number; x: number; y: number; touch: boolean; /** It is down on the key, and no tap that may still become one. */ plays: boolean; serial: number }>();
   /** Everything held — a pointer on a part, a letter, a MIDI note — by hold id; `serial` lets a delayed release free only its own press. */
   private held = new Map<string, Hold>();
   /** How many holds keep each part down (the same key held from two places stays down until both let go). */
@@ -139,101 +186,122 @@ export class StageView {
   private layoutMap: Map<string, string> | null = null;
   private velocity = 90;
   private midiAccess: MIDIAccess | null = null;
-  private readonly keysBtn: HTMLButtonElement;
+  private readonly keysBtn = action("keys", "keys", "How the computer keyboard maps to the keys");
   /** The part you are playing (a player id), if you joined one. */
   private joined: string | null = null;
   /** Where each instrument's letter window starts (its lowest C), once moved. */
   private bases = new Map<string, number>();
-  private readonly join: HTMLButtonElement;
-  private readonly midi: HTMLButtonElement;
-  private readonly labels: SVGGElement;
+  private readonly join = action("join", "play it yourself", "It goes quiet in the playback and shows you what to play");
+  private readonly midi = action("midi", "midi", "Play with a MIDI keyboard");
+  /** The key of the piece, for the names of its notes (`noteName`). Without one the black keys are sharps. */
+  fifths: number | undefined = undefined;
+  private told = "";
   private notice = "";
   private noticeTimer = 0;
   /** MIDI pitches held by the sustain pedal after their key came up. */
-  private sustained = new Set<number>();
-  private pedal = false;
+  /** For each MIDI keyboard whose pedal is down, the keys that were let go meanwhile. */
+  private readonly pedals = new Map<string, Set<number>>();
+  private readonly midiInputs = new WeakMap<object, number>();
+  private midiCount = 0;
 
   constructor(private readonly host: StageHost) {
-    this.el = document.createElement("section");
-    this.el.className = "stage";
-    this.el.tabIndex = 0;
+    const { canvas } = this.picture;
+    canvas.className = "stage-picture";
+    canvas.setAttribute("role", "img");
+    const [nearer, farther, fit] = [action("in", "+", "Zoom in (+)"), action("out", "−", "Zoom out (−)"), action("fit", "fit", "Fit (0)")];
+    this.room = el("div", { className: "stage-room" }, canvas);
+    // Words of the page, and not of the picture, which may be made small.
+    const zoom = el("span", { className: "stage-zoom mono" }, farther, nearer, fit, this.mode);
+    this.room.hidden = true;
+    this.words = el("figcaption", { className: "stage-caption mono" }, this.who, this.join, this.back, this.keysBtn, this.midi, this.readout, this.hint);
+    this.el = el("figure", { className: "stage", attrs: { tabindex: "0", "aria-label": "The instruments playing this. Press one to go up to it, or go from one to the next with the arrow keys, and play it there." } },
+      this.room, zoom, this.words);
     this.el.hidden = true;
-    this.el.setAttribute("aria-label", "Stage: the instruments playing this score. Press keys, drums and strings to play them.");
-    this.el.innerHTML = `
-      <div class="stage-cap tl"><span class="stage-fig">Fig. 1</span>
-        <span class="stage-zoom">
-          <button class="stage-btn" data-act="out" title="Zoom out (−)" aria-label="Zoom out">−</button>
-          <button class="stage-btn" data-act="in" title="Zoom in (+)" aria-label="Zoom in">+</button>
-          <button class="stage-btn" data-act="fit" title="Fit (0)" aria-label="Fit the view">fit</button>
-        </span></div>
-      <div class="stage-cap tr"><span class="stage-name"></span>
-        <button class="stage-btn" data-act="mode" title="Frame the whole instrument, or just where the hands go" hidden>whole</button>
-        <button class="stage-btn" data-act="keys" title="How the computer keyboard maps to the keys" hidden>keys</button>
-        <button class="stage-btn" data-act="join" title="Play this part yourself: it goes quiet in the playback and shows you what to play" hidden>join</button>
-        <button class="stage-btn" data-act="midi" title="Play with a MIDI keyboard" hidden>midi</button>
-        <button class="stage-btn" data-act="back" title="Back to the band (Esc)" aria-label="Back to the band" hidden>✕</button></div>
-      <div class="stage-cap bl"></div>
-      <div class="stage-cap br" aria-live="off"></div>`;
-    this.svg = document.createElementNS(SVG_NS, "svg");
-    this.svg.classList.add("stage-svg");
-    this.svg.setAttribute("role", "img");
-    this.svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
-    this.art = document.createElementNS(SVG_NS, "g");
-    this.labels = document.createElementNS(SVG_NS, "g");
-    this.labels.classList.add("kbd-layer");
-    this.svg.append(this.art, this.labels);
-    this.el.insertBefore(this.svg, this.el.querySelector(".stage-cap.bl"));
-    this.fig = this.el.querySelector(".stage-fig")!;
-    this.name = this.el.querySelector(".stage-name")!;
-    this.readout = this.el.querySelector(".stage-cap.br")!;
-    this.hint = this.el.querySelector(".stage-cap.bl")!;
-    this.back = this.el.querySelector('[data-act="back"]')!;
     this.back.addEventListener("click", () => this.setFocus(null));
-    this.mode = this.el.querySelector('[data-act="mode"]')!;
     this.mode.addEventListener("click", () => {
       this.whole = !this.whole;
       this.caption();
-      this.frame(true);
+      this.look();
     });
-    this.join = this.el.querySelector('[data-act="join"]')!;
-    this.join.addEventListener("click", () => this.setJoined(this.joined && this.joined === this.focus ? null : this.focus));
-    this.keysBtn = this.el.querySelector('[data-act="keys"]')!;
+    this.join.addEventListener("click", () => {
+      const id = this.focus;
+      this.setJoined(this.joined === id ? null : id);
+    });
     this.keysBtn.addEventListener("click", () => this.setLayout(this.layout === "typing" ? "rows" : "typing"));
     const kb = (navigator as Navigator & { keyboard?: { getLayoutMap?: () => Promise<Map<string, string>> } }).keyboard;
-    kb?.getLayoutMap?.().then((m) => { this.layoutMap = m; this.drawKeyLabels(); }).catch(() => undefined);
-    this.midi = this.el.querySelector('[data-act="midi"]')!;
+    kb?.getLayoutMap?.().then((m) => { this.layoutMap = m; this.letters(); }).catch(() => undefined);
     this.midi.addEventListener("click", () => void this.connectMidi());
-    this.el.querySelector('[data-act="in"]')!.addEventListener("click", () => this.zoomBy(1.6));
-    this.el.querySelector('[data-act="out"]')!.addEventListener("click", () => this.zoomBy(1 / 1.6));
-    this.el.querySelector('[data-act="fit"]')!.addEventListener("click", () => this.frame(true));
+    nearer.addEventListener("click", () => this.step(true));
+    farther.addEventListener("click", () => this.step(false));
+    fit.addEventListener("click", () => this.look());
     // Zoom: ⌘/Ctrl + scroll and trackpad pinches (which arrive as ctrl + wheel); a
     // plain scroll still scrolls the page. Double-click zooms in, Shift out.
-    this.svg.addEventListener("wheel", (e) => {
+    canvas.addEventListener("wheel", (e) => {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       this.zoomBy(Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
     }, { passive: false });
-    this.svg.addEventListener("dblclick", (e) => {
-      if ((e.target as Element).closest("[data-k]")) return;
+    canvas.addEventListener("dblclick", (e) => {
+      if (this.under(e, false)?.key) return;
       e.preventDefault();
-      this.zoomBy(e.shiftKey ? 1 / 1.8 : 1.8, e.clientX, e.clientY);
+      if (e.shiftKey) this.step(false);
+      else this.zoomBy(1.8, e.clientX, e.clientY, true);
     });
-    this.svg.addEventListener("pointerdown", (e) => this.onPointerDown(e));
+    // The names find their places afterwards: moving them now would ask for another round of measuring.
+    new ResizeObserver(() => { this.wake(); requestAnimationFrame(() => this.caption()); }).observe(canvas);
+    canvas.addEventListener("pointerdown", (e) => this.onPointerDown(e));
     // Looking closer is a click: browsers don't fire one after a pan.
-    this.svg.addEventListener("click", (e) => this.onClick(e));
-    this.svg.addEventListener("pointermove", (e) => this.onPointerMove(e));
+    canvas.addEventListener("click", () => this.onClick());
+    canvas.addEventListener("pointermove", (e) => this.onPointerMove(e));
     for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
-      this.svg.addEventListener(type, (e) => this.onPointerUp(e as PointerEvent));
+      canvas.addEventListener(type, (e) => this.onPointerUp(e as PointerEvent));
     }
+    // One finger scrolls the page. Two are for the drawing: apart is closer, together aside is round.
+    for (const type of ["touchstart", "touchmove"] as const) canvas.addEventListener(type, (e) => this.onTouches(e), { passive: false });
+    for (const type of ["touchend", "touchcancel"] as const) canvas.addEventListener(type, () => { this.pinch = null; });
+    canvas.addEventListener("pointerenter", () => this.picture.ready());
+    this.el.addEventListener("focusin", () => this.picture.ready());
     this.el.addEventListener("keydown", (e) => this.onKey(e, true));
     this.el.addEventListener("keyup", (e) => this.onKey(e, false));
+    // Whoever sits at an instrument plays it, wherever they have just pressed: a button at the foot must not take the
+    // keyboard with it. But not where somebody writes, and only the notes: Space and the arrows are the button's own.
+    document.addEventListener("keydown", (e) => {
+      if (this.joined === null || !(e.target instanceof Element) || this.el.contains(e.target) || e.target.closest(WRITES) || !this.plays(e.code)) return;
+      this.onKey(e, true);
+      if (e.defaultPrevented) this.el.focus({ preventScroll: true });
+    });
     // Focus leaving the Stage takes its held letters and pointers with it (their keyup
     // goes elsewhere); MIDI notes stay — their note-offs arrive wherever focus is.
     window.addEventListener("blur", () => this.releaseInput());
     this.el.addEventListener("focusout", (e) => {
       if (!this.el.contains(e.relatedTarget as Node | null)) this.releaseInput();
     });
+    const view = this, { picture } = this;
+    let told = () => {};
+    picture.onMove = () => { this.follows(); told(); };
+    picture.onStale = () => this.wake();
+    const handle: StageHandle = {
+      place: (at) => { this.el.classList.toggle("placed", at !== null); picture.give(at); },
+      draw: (t) => view.follow(true, t),
+      get fineness() { return picture.fineness; }, set fineness(n) { picture.fineness = n; },
+      whereIs: (player, what) => picture.whereIs(player, what),
+      whoIsAt: (x, y) => { const hit = picture.hit(x, y, false); return hit && { player: hit.seat.player.id, key: hit.key }; },
+      get onMove() { return told; }, set onMove(f) { told = f; },
+      get state() {
+        const those = (seat: Seat, are: (s: Struck) => boolean) => [...seat.struck].filter(([, s]) => are(s)).map(([key]) => key);
+        return {
+          whole: view.stays(), pictures: picture.drawn, arrived: picture.arrived, still: picture.stands,
+          players: view.seats.map((seat) => ({
+            id: seat.player.id, figure: seat.key.split(" ")[0]!, box: picture.box(seat.player.id), sounds: those(seat, (s) => s.sounds > 0.1), yours: those(seat, (s) => s.hand > 0.1 && !s.held), held: those(seat, (s) => (s.held ?? 0) > 0.99), next: [...(picture.next.get(seat.player.id) ?? [])],
+            letters: picture.letters?.player === seat.player.id ? [...picture.letters.on.values()].join("") : "",
+          })),
+        };
+      },
+    };
+    Object.assign(this.el, { stage: handle });
   }
+
+  private get seats(): readonly Seat[] { return this.picture.seats; }
 
   // ---------------------------------------------------------------------------
   // Content
@@ -241,44 +309,56 @@ export class StageView {
 
   /**
    * The players to show (src/stage/stage-model.ts). The band is rebuilt only
-   * when the instruments or their ranges change; new notes for the same band
-   * (a re-prime, a tempo change) just replace the timeline.
+   * when something that is drawn changes; new notes for the same band
+   * (a re-prime, a tempo change) just replace the timeline. `now`: another id
+   * for somebody who was here, so that whoever sits there, or looks, stays.
    */
-  setPlayers(players: readonly Player[], title: string, beatSeconds?: number): void {
+  setPlayers(players: readonly Player[], title: string, beatSeconds?: number, now?: ReadonlyMap<string, string>): void {
+    players = players.map((p) => (p.figure === "harp" ? { ...p, fifths: this.fifths } : p));
     if (beatSeconds && beatSeconds > 0) this.lookahead = Math.min(1, Math.max(0.2, beatSeconds));
-    const signature = JSON.stringify([title, players.map((p) => [p.id, p.figure, p.low, p.high])]);
-    if (this.stage && signature === this.signature) {
-      const byId = new Map(players.map((p) => [p.id, p]));
-      for (const placed of this.stage.placed) {
-        const p = byId.get(placed.player.id);
-        if (p) placed.player = p;
-      }
-      this.lastT = NaN;
-      return;
-    }
+    const signature = JSON.stringify([title, players.map((p) => [p.id, p.program, p.label, p.seat, p.low, p.high, p.fifths])]);
+    const same = this.seats.length > 0 && signature === this.signature;
     this.signature = signature;
-    this.title = title;
-    this.stage = players.length ? buildStage(players, title) : null;
-    if (this.focus && !this.stage?.placed.some((p) => p.player.id === this.focus)) this.focus = null;
-    if (this.joined && !this.stage?.placed.some((p) => p.player.id === this.joined)) this.setJoined(null);
-    this.lights.clear();
-    this.lastT = NaN;
-    if (!this.el.hidden) this.draw();
+    this.picture.setPlayers(players, same);
+    const moved = [this.focus, this.joined].some((id) => id !== null && now?.has(id));
+    if (moved) {
+      const still = (id: string | null) => (id === null ? null : now!.get(id) ?? id);
+      [this.focus, this.joined] = [still(this.focus), still(this.joined)];
+      this.picture.yours = this.joined;
+    }
+    if (same && !moved) return this.wake();
+    this.el.hidden = !players.length; // nobody has come yet
+    if (this.focus && !this.seatOf(this.focus)) this.focus = null;
+    if (this.joined && !this.seatOf(this.joined)) this.setJoined(null);
+    // A note held on an instrument that has gone, or become another one, is let go; one that is still there stays down, whatever its player is called now.
+    const called = (h: Hold) => now?.get(h.obj) ?? h.obj;
+    for (const [id, h] of [...this.held]) if (this.seatOf(called(h))?.player.program !== h.program) this.unhold(id);
+    if (same) for (const id of this.downs.keys()) { const [obj, key] = id.split("\n"); this.picture.press(obj!, key!, false); }
+    this.downs.clear();
+    for (const h of this.held.values()) { h.obj = called(h); for (const key of h.keys) this.down(h.obj, key, 1); }
+    this.caption();
+    this.letters();
+    this.aim();
+    this.warmWindow();
+    this.wake();
   }
 
   get visible(): boolean {
-    return !this.el.hidden;
+    return !this.room.hidden;
   }
 
+  /** Show the drawing, or the caption alone. */
   setVisible(on: boolean): void {
-    if (on === !this.el.hidden) return;
-    this.el.hidden = !on;
+    if (on === this.visible) return;
+    this.room.hidden = !on;
     if (on) {
-      this.draw();
-      this.loop();
+      this.caption();
+      this.letters();
+      this.wake();
     } else {
-      cancelAnimationFrame(this.raf);
-      this.raf = 0;
+      this.rest();
+      this.picture.leave();
+      this.caption();
       // Hidden, the Stage can't show your part: hand it back to the band.
       this.setJoined(null);
       this.releaseAll();
@@ -286,182 +366,200 @@ export class StageView {
   }
 
   // ---------------------------------------------------------------------------
-  // Drawing
+  // Looking
   // ---------------------------------------------------------------------------
 
-  private draw(): void {
-    if (!this.stage) {
-      this.art.innerHTML = "";
-      this.hint.textContent = "the band appears when the score has notes";
-      this.readout.textContent = "";
-      return;
-    }
-    const rendered = renderScene(this.stage.scene, 0);
-    this.art.innerHTML = rendered.svg;
-    this.index.clear();
-    for (const g of this.art.querySelectorAll<SVGGElement>("g[data-obj]")) {
-      const keys = new Map<string, Element[]>();
-      for (const el of g.querySelectorAll<SVGGElement>("[data-k]")) {
-        const k = el.dataset.k!;
-        const list = keys.get(k);
-        if (list) list.push(el);
-        else keys.set(k, [el]);
-      }
-      this.index.set(g.dataset.obj!, keys);
-    }
-    for (const [obj, l] of this.lights) {
-      for (const cls of ["on", "yours", "next"] as const) for (const k of l[cls]) this.mark(obj, k, cls, true);
-    }
-    for (const id of this.downs.keys()) {
-      const [obj, k] = id.split("\n");
-      this.mark(obj, k, "down", true);
-    }
-    let band: Rect | null = null;
-    for (const r of rendered.objects.values()) {
-      band = band ? [Math.min(band[0], r[0]), Math.min(band[1], r[1]), Math.max(band[2], r[2]), Math.max(band[3], r[3])] : r;
-    }
-    this.bandRect = band ?? rendered.bounds;
-    this.objectRects = rendered.objects;
-    this.frame(false);
-    this.caption();
-    this.drawKeyLabels();
+  /** Where the camera has to go for what is looked at. */
+  private aim(): void {
+    const at = this.focus ? this.seats.findIndex((s) => s.player.id === this.focus) : -1;
+    this.picture.calm = Boolean(calm?.matches);
+    this.picture.camera?.go(at < 0 ? null : at, this.whole, at < 0 ? null : this.myHands(this.seats[at]!));
+  }
+  /** Look at the band, or at the player who was pressed, from wherever one is. */
+  private look(): void {
+    this.aim();
+    this.picture.glide();
+    this.turned();
+  }
+  /** The picture has another view: say what one can do from here, and draw it. */
+  private turned(): void {
+    const { camera } = this.picture;
+    this.el.classList.toggle("near", !this.stays());
+    this.el.classList.toggle("with", this.focus !== null);
+    if (camera && this.back.hidden !== this.stays()) this.caption();
+    this.wake();
   }
 
-  /** The viewBox for the band or a close-up, eased there unless `animate` is false. */
-  private frame(animate = true): void {
-    const placed = this.focused();
-    const r = (placed && (this.whole ? this.objectRects.get(placed.player.id) : this.playRect(placed) ?? this.focusRect(placed))) || this.bandRect;
-    const w = r[2] - r[0], h = r[3] - r[1];
-    const pad = placed ? 0.1 : 0.06;
-    // Headroom for the captions over the drawing.
-    const target: Rect = [r[0] - pad * w, r[1] - (placed ? pad : 0.14) * h, r[2] + pad * w, r[3] + (placed ? pad : 0.1) * h];
-    this.fitBox = target;
-    cancelAnimationFrame(this.viewAnim);
-    if (!animate || reducedMotion()) {
-      this.setViewBox(target);
-      return;
-    }
-    const from = this.viewBox, t0 = performance.now(), ms = 380;
-    const step = () => {
-      const u = Math.min(1, (performance.now() - t0) / ms), e = u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2;
-      this.setViewBox(from.map((v, i) => v + (target[i] - v) * e) as unknown as Rect);
-      if (u < 1) this.viewAnim = requestAnimationFrame(step);
-    };
-    this.viewAnim = requestAnimationFrame(step);
+  /** There is nowhere to go back to: this is the whole band. */
+  private stays(): boolean {
+    return !this.focus && (this.picture.camera?.free ?? true);
   }
 
-  /** Joined at a keyboard: the keys the letters reach (the window moves with the octave). */
-  private playRect(placed: Placed): Rect | null {
-    if (placed.player.id !== this.joined || !LABELLED.has(placed.figure.kind)) return null;
-    const keys = this.index.get(placed.player.id);
-    const base = this.baseFor(placed);
-    let r: Rect | null = null;
+  /** Joined: where one plays. At a keyboard that is the keys the letters reach (the window moves with the octave). */
+  private myHands(seat: Seat): Near | null {
+    if (seat.player.id !== this.joined) return null;
+    if (!LABELLED.has(seat.figure.kind)) return seat.hands ?? null;
+    const base = this.baseFor(seat), out: Vec3[] = [];
     for (let p = base; p <= base + SPAN[this.layout]; p++) {
-      for (const k of placed.figure.light([p])) {
-        const el = keys?.get(k)?.[0] as SVGGraphicsElement | undefined;
-        if (!el) continue;
-        const b = el.getBBox();
-        if (!(b.width > 0)) continue;
-        r = r ? [Math.min(r[0], b.x), Math.min(r[1], b.y), Math.max(r[2], b.x + b.width), Math.max(r[3], b.y + b.height)] : [b.x, b.y, b.x + b.width, b.y + b.height];
-      }
+      const key = seat.figure.light([p])[0], { min, max } = seat.figure.parts.find((part) => part.key === key)?.box ?? {};
+      if (min && max) for (const x of [min[0], max[0]]) for (const y of [min[1], max[1]]) for (const z of [min[2], max[2]]) out.push(inRoom(seat.body, inSpace([x, y, z])));
     }
-    return r;
+    return out.length ? { points: out, ahead: seat.near.ahead } : null;
   }
 
-  /** The screen rect of a figure's close-up box. */
-  private focusRect(placed: Placed): Rect {
-    const view = new View(0, this.stage!.scene.center, this.stage!.scene.eye);
-    const { min, max } = placed.focus;
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const x of [min[0], max[0]]) for (const y of [min[1], max[1]]) for (const z of [min[2], max[2]]) {
-      const [sx, sy] = view.P([x, y, z]);
-      x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
-    }
-    return [x0, y0, x1, y1];
+  /** Zoom by `factor` (> 1 in), at once, about a point of the window or the middle. Out past the whole band there is nothing. */
+  zoomBy(factor: number, clientX?: number, clientY?: number, slowly = false): void {
+    const { picture } = this, { camera } = picture;
+    if (!camera || (factor <= 1 && this.stays())) return;
+    const from = picture.take(slowly);
+    // From the band toward somebody, and not between their chairs.
+    if (clientX === undefined && factor > 1 && !this.focus) camera.closer(from, factor);
+    else camera.zoom(from, factor, ...(clientX === undefined || clientY === undefined ? [] : picture.place(clientX, clientY)));
+    this.moved(slowly);
   }
 
-  private setViewBox(r: Rect): void {
-    this.viewBox = r;
-    this.svg.setAttribute("viewBox", `${r[0].toFixed(2)} ${r[1].toFixed(2)} ${(r[2] - r[0]).toFixed(2)} ${(r[3] - r[1]).toFixed(2)}`);
-    // Zoomed well in, small labels (note names, fingers) are worth showing anywhere.
-    this.el.classList.toggle("zoomed", (this.fitBox[2] - this.fitBox[0]) / (r[2] - r[0]) > 1.9);
+  /** One press of + or −. */
+  private step(closer: boolean): void {
+    if (closer || !this.stays()) this.zoomBy(closer ? 1.5 : 1 / 1.5, undefined, undefined, true);
   }
 
-  /** Drawing units per screen pixel (the viewBox is letterboxed with `meet`). */
-  private unitsPerPixel(): number {
-    const w = this.svg.clientWidth || 1, h = this.svg.clientHeight || 1;
-    return Math.max((this.viewBox[2] - this.viewBox[0]) / w, (this.viewBox[3] - this.viewBox[1]) / h);
+  /** To another side. As wide as the picture is half way round. */
+  private turnBy(dx: number, dy: number): void {
+    const { picture } = this;
+    picture.camera?.turn(picture.take(), (-dx * 170) / Math.max(1, picture.canvas.clientWidth), (dy * 90) / Math.max(1, picture.canvas.clientHeight));
+    this.moved(false);
   }
 
-  /** Zoom by `factor` (> 1 in) about a screen point, or the middle; never past 16× or below the fit. */
-  zoomBy(factor: number, clientX?: number, clientY?: number): void {
-    cancelAnimationFrame(this.viewAnim);
-    const [x0, y0, x1, y1] = this.viewBox;
-    const fitW = this.fitBox[2] - this.fitBox[0];
-    const w = Math.min(fitW * 1.25, Math.max(fitW / 16, (x1 - x0) / factor));
-    const k = w / (x1 - x0);
-    let cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-    if (clientX !== undefined && clientY !== undefined) {
-      const ctm = this.svg.getScreenCTM();
-      if (ctm) {
-        const p = new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse());
-        cx = p.x; cy = p.y;
-      }
-    }
-    // Keep the point under the cursor where it is.
-    this.setViewBox([cx - (cx - x0) * k, cy - (cy - y0) * k, cx + (x1 - cx) * k, cy + (y1 - cy) * k]);
-  }
-
-  private panBy(dxPx: number, dyPx: number): void {
-    const u = this.unitsPerPixel();
-    const [x0, y0, x1, y1] = this.viewBox;
-    this.setViewBox([x0 - dxPx * u, y0 - dyPx * u, x1 - dxPx * u, y1 - dyPx * u]);
+  /** Somebody who has zoomed out to the whole band has left the player they were close to. */
+  private moved(slowly: boolean): void {
+    const { camera } = this.picture;
+    if (camera?.free) {
+      this.picture.glide();
+      if (this.focus) { this.focus = null; this.whole = false; if (!this.leaves()) this.caption(); }
+    } else if (slowly) this.picture.glide();
+    this.turned();
   }
 
   private caption(): void {
+    const hadFocus = this.el.contains(document.activeElement);
     const placed = this.focused();
-    const n = placed ? this.stage!.placed.indexOf(placed) + 1 : 0;
-    this.fig.textContent = placed ? `Fig. 1.${n}` : "Fig. 1";
     const joinedHere = Boolean(placed && placed.player.id === this.joined);
-    const joinedPlayer = this.joined ? this.placedById(this.joined)?.player : undefined;
-    this.name.textContent = placed
-      ? `${placed.player.label}${joinedHere ? " · you" : ""}`
-      : `${this.title}${joinedPlayer ? ` · you: ${joinedPlayer.label}` : ""}`;
-    this.back.hidden = !placed;
+    this.nameWho(placed?.player);
+    this.back.hidden = this.stays();
+    this.back.textContent = this.seats.length > 1 ? "back to the band" : "step back";
     this.mode.hidden = !placed;
     this.mode.textContent = this.whole ? "hands" : "whole";
     this.mode.setAttribute("aria-pressed", String(this.whole));
-    this.join.hidden = !placed || !this.host.join || !(this.host.canJoin?.(placed.player) ?? true);
-    this.join.textContent = joinedHere ? "leave" : "join";
+    this.join.hidden = !placed || !this.visible || !this.host.join || !(this.host.canJoin?.(placed.player) ?? true);
+    this.join.textContent = joinedHere ? "give it back" : "play it yourself";
     this.join.setAttribute("aria-pressed", String(joinedHere));
     this.midi.hidden = !joinedHere || typeof navigator === "undefined" || !("requestMIDIAccess" in navigator);
     const target = this.target();
     const pitched = Boolean(target && target.figure.kind !== "drums");
-    this.keysBtn.hidden = !placed || !pitched;
+    this.keysBtn.hidden = !joinedHere || !pitched || !hasKeyboard();
     this.keysBtn.textContent = `keys: ${LAYOUT_NAMES[this.layout]}`;
     this.el.classList.toggle("close", Boolean(placed));
     this.el.classList.toggle("joined", Boolean(this.joined));
-    const range = target && pitched ? ` ${noteName(this.baseFor(target))}–${noteName(this.baseFor(target) + SPAN[this.layout])}` : "";
-    const how = this.layout === "typing" ? `keys a–' ·${range} · z x or ← → octave` : `keys z–/ q–] ·${range} · ← → octave`;
-    this.hint.textContent = this.notice || (joinedHere
-      ? `your part: play the dashed notes · ${how} · esc leaves`
-      : placed
-        ? `press or type to play · ${how} · join to take this part · esc steps back`
-        : "press an instrument to look closer · ⌘-scroll or double-click to zoom");
-    this.svg.setAttribute("aria-label", placed ? `${placed.player.label}, seen from the player's seat` : `The band: ${this.stage?.placed.map((p) => p.player.label).join(", ")}`);
-    // A control that just hid itself must not take keyboard focus away with it.
-    const active = document.activeElement;
-    if (active instanceof HTMLElement && active.hidden && this.el.contains(active)) this.el.focus({ preventScroll: true });
-    this.lastT = NaN;
+    const range = target && pitched ? `${noteName(this.baseFor(target))} to ${noteName(this.baseFor(target) + SPAN[this.layout], this.fifths)}` : "";
+    const how = !pitched ? "z to . play the kit" : this.layout === "typing" ? `a to ' play ${range}, z and x an octave` : `z to / and q to ] play ${range}, ← and → an octave`;
+    // Said to whoever has only fingers, at the first instrument they go up to: nothing in sight says so.
+    if (placed && !hasKeyboard()) this.told ||= placed.player.id;
+    this.hint.textContent = this.notice || (hasKeyboard() ? (joinedHere ? how : "") : placed && this.told === placed.player.id ? "one finger plays it, two turn it" : "");
+    this.picture.canvas.setAttribute("aria-label", placed ? `${placed.player.label}, seen from the player's seat` : `The band: ${this.seats.map((s) => s.player.label).join(", ")}`);
+    // A control that just hid itself must not take keyboard focus away with it. In
+    // Chromium the focus has already gone to <body> by now; in WebKit it is still on the control.
+    const active = document.activeElement as HTMLElement | null;
+    if (hadFocus && (active?.hidden || !this.el.contains(active))) this.el.focus({ preventScroll: true });
   }
 
+  /** What each plays on, by name if they have one; and, for the one you are close to, whether they are heard. */
+  private nameWho(one: Player | undefined): void {
+    this.names.clear();
+    const shown = one ? [one] : this.seats.map(({ player }) => player);
+    const items = shown.map((player) => {
+      const instrument = inWords(labelOf(player.program));
+      // "Cello: cello" says nothing twice.
+      const whose = player.named && !instrument.includes(player.label.toLowerCase()) ? `${player.label}: ` : "";
+      return { player, parts: [whose, this.host.menu?.(player) ?? inWords(shortName(instrument)), ...(one ? this.host.words?.(player) ?? [] : [])].filter((part) => part !== "") };
+    });
+    // A menu that is open must not be taken off the page.
+    const same = items.length === this.who.children.length && items.every(({ player, parts }, i) => {
+      const item = this.who.children[i] as HTMLElement;
+      return item.dataset.who === player.id && item.children.length === parts.length && parts.every((part, k) => (typeof part === "string" ? item.children[k]!.textContent === part : item.children[k] === part));
+    });
+    if (!same) this.who.replaceChildren(...items.map(({ player, parts }) => el("span", { className: "stage-name", attrs: { "data-who": player.id } },
+      ...parts.map((part) => (typeof part === "string" ? el("span", { text: part, className: part.endsWith(": ") ? "whose" : "" }) : part)))));
+    this.sized.disconnect();
+    for (const item of this.who.children) {
+      this.names.set((item as HTMLElement).dataset.who!, item as HTMLElement);
+      this.sized.observe(item);
+    }
+    this.underEach();
+  }
+
+  /** Every name goes under its instrument, if the whole band is looked at and there is room for all of them. */
+  private underEach(): void {
+    const items = [...this.who.children] as HTMLElement[];
+    const under = this.visible && this.stays() && items.length > 0;
+    if (under !== this.who.classList.contains("under")) {
+      this.who.classList.toggle("under", under);
+      if (under) this.room.append(this.who);
+      else this.words.prepend(this.who);
+    }
+    this.room.classList.toggle("named", under);
+    this.feet = under ? items.map((item) => ({ item, half: item.offsetWidth / 2 + APART_PX / 2, player: item.dataset.who!, stood: null })) : [];
+    if (!under) return;
+    // Judged from where the camera comes to rest, not from wherever it is just now.
+    const rest = this.feet.map((foot) => ({ foot, half: foot.half, at: this.picture.footOf(foot.player, true) })), edge = this.picture.canvas.clientWidth / 2;
+    if (!rest.every((p): p is typeof p & { at: number } => p.at !== null)) return;
+    rest.sort((a, b) => a.at - b.at);
+    const x = near(rest, edge);
+    if (!x) return this.inARow();
+    rest.forEach(({ foot }, i) => this.stand(foot, x[i]!));
+  }
+  /** The names go with their instruments as the camera moves. */
+  private follows(): void {
+    const at = this.feet.map(({ player }) => this.picture.footOf(player, false));
+    if (at.some((x) => x === null)) return;
+    standing(this.feet.map(({ half, stood }, i) => ({ at: at[i]!, half, stood })), this.picture.canvas.clientWidth / 2).forEach((x, i) => this.stand(this.feet[i]!, x));
+  }
+  /** `x`: pixels from the picture's middle, or null for not now. */
+  private stand(foot: StageView["feet"][number], x: number | null): void {
+    foot.stood = x;
+    foot.item.style.visibility = x === null ? "hidden" : "";
+    if (x !== null) foot.item.style.left = `calc(50% + ${x.toFixed(1)}px)`;
+  }
+  /** Letters that grow or arrive late: the names are measured again, after the measuring that said so. */
+  private readonly sized = new ResizeObserver(() => {
+    if (this.feet.some(({ item, half }) => Math.abs(item.offsetWidth / 2 + APART_PX / 2 - half) > 1)) requestAnimationFrame(() => this.underEach());
+  });
+  private inARow(): void {
+    for (const { item } of this.feet) item.style.visibility = "";
+    this.feet = [];
+    this.who.classList.remove("under");
+    this.room.classList.remove("named");
+    this.words.prepend(this.who);
+  }
+
+  /** Whose line the caption is: the instrument you are close to, or the only one there is. */
+  private subject(): Seat | undefined {
+    return this.focused() ?? (this.seats.length === 1 ? this.seats[0] : undefined);
+  }
+
+  /** Go to a player, or (null) back to the whole band, from wherever the drawing has been moved to. */
   setFocus(id: string | null): void {
-    if (id === this.focus) return;
+    if (id === this.focus) return this.look();
     this.focus = id;
     if (!id) this.whole = false;
     this.caption();
-    this.frame(true);
+    if (!this.leaves()) this.look();
     this.warmWindow();
+  }
+  /** The seat is where one is: whoever goes back to the band, or to somebody else, has left it, by whatever way. */
+  private leaves(): boolean {
+    if (this.joined === null || this.joined === this.focus) return false;
+    this.setJoined(null);
+    return true;
   }
 
   /** Fetch the samples the letters reach on the instrument in view, so a first press is not late. */
@@ -472,80 +570,82 @@ export class StageView {
     this.host.warm?.(target.player.program, base, base + SPAN[this.layout]);
   }
 
-  private focused(): Placed | undefined {
-    return this.stage?.placed.find((p) => p.player.id === this.focus);
+  private focused(): Seat | undefined {
+    return this.seatOf(this.focus);
   }
 
   // ---------------------------------------------------------------------------
   // Following the music
   // ---------------------------------------------------------------------------
 
-  private loop(): void {
-    if (this.raf) return;
-    const tick = () => {
-      this.raf = 0;
-      if (this.el.hidden) return;
-      this.update();
-      this.raf = requestAnimationFrame(tick);
+  /** Every frame while something moves. Then it sleeps, until the host says that it goes on or is somewhere else, somebody presses something, or the page changes. */
+  wake(): void {
+    this.rest();
+    if (!this.visible) return;
+    // A film draws when it wants to; between its pictures nobody else does.
+    if (!this.picture.directed || this.host.position().running) this.follow();
+    if (this.host.position().running || this.picture.moving) this.raf = requestAnimationFrame(() => this.wake());
+    else {
+      const again = this.picture.idle();
+      if (again < Infinity) this.idle = window.setTimeout(() => this.wake(), again);
+    }
+  }
+  private rest(): void {
+    cancelAnimationFrame(this.raf);
+    clearTimeout(this.idle);
+  }
+  private now(t?: number): Now {
+    const at = this.host.position();
+    return t === undefined ? { ...at, waiting: waiting(at) } : { t, running: true, begun: true, waiting: false };
+  }
+
+  /** The picture of now (or of `t`), and what the caption says of it. */
+  private follow(atOnce = false, t?: number): void {
+    if (!this.seats.length) return;
+    const now = this.now(t), near = this.focused();
+    this.picture.calm = Boolean(calm?.matches);
+    const moment = (player: Player, ahead = 0): Moment => {
+      if (now.waiting) return NOTHING;
+      const m = momentAt(player, now.t, ahead);
+      return player.id === this.joined ? m : { ...m, yours: [] };
     };
-    this.raf = requestAnimationFrame(tick);
-  }
-
-  private update(): void {
-    if (!this.stage) return;
-    const { t, running } = this.host.position();
-    if (!running && t === this.lastT) return;
-    this.lastT = t;
-    for (const placed of this.stage.placed) {
-      const m = momentAt(placed.player, t, running ? this.lookahead : 0);
-      const fig = placed.figure;
-      const on = new Set(fig.light(m.on));
-      const yours = new Set(fig.light(m.yours));
-      const next = new Set(fig.light(m.next).filter((k) => !on.has(k)));
-      this.apply(placed.player.id, { on, yours, next });
-      if (fig.kind === "bowed") this.art.querySelector(`g[data-obj="${CSS.escape(placed.player.id)}"]`)?.classList.toggle("odd", m.started % 2 === 1);
+    const next = new Map<string, ReadonlySet<string>>();
+    for (const seat of this.seats) {
+      // What comes next is for the hand that plays it, close up. Across a band it reads as another note sounding.
+      const m = moment(seat.player, now.running && seat === near ? this.lookahead : 0);
+      this.names.get(seat.player.id)?.classList.toggle("lit", m.on.length > 0);
+      const lit = new Set(seat.figure.light([...m.on, ...m.yours]));
+      if (m.next.length) next.set(seat.player.id, new Set(seat.figure.light(m.next).filter((k) => !lit.has(k))));
     }
-    // The readout follows the instrument you are looking at, or the melody (the first player).
-    const placed = this.focused() ?? this.stage.placed[0];
-    const m = placed ? momentAt(placed.player, t) : null;
-    const name = (pitches: number[]) => placed?.figure.kind === "drums"
-      ? [...new Set(placed.figure.light(pitches).map((k) => k.slice(2)))].join(" ")
-      : [...new Set(pitches)].sort((a, b) => a - b).map(noteName).join(" ");
-    // A muted voice's notes are the player's own part: say so.
-    const notes = m ? (m.on.length ? name(m.on) : m.yours.length ? `your part: ${name(m.yours)}` : "") : "";
-    const text = `${(placed?.player.label ?? "").toLowerCase()} · ${running ? notes || "rest" : t > 0 ? "paused" : "ready"}`;
+    this.picture.next = next;
+    this.picture.draw(now, atOnce);
+    this.el.dataset.state = now.waiting ? "ready" : now.running ? "playing" : "paused";
+    // The caption says who sounds; for one player, which notes, and whether they are yours to play.
+    const one = this.subject();
+    const m = one ? moment(one.player) : null;
+    const name = (pitches: number[]) => one?.figure.kind === "drums"
+      ? [...new Set(one.figure.light(pitches).map((k) => k.slice(2)))].join(" ")
+      : [...new Set(pitches)].sort((a, b) => a - b).map((p) => noteName(p, this.fifths)).join(" ");
+    const text = m ? name(m.on.length ? m.on : m.yours) : "";
     if (this.readout.textContent !== text) this.readout.textContent = text;
-  }
-
-  /** Exactly these parts carry each class; leaving `on` fades back (a CSS transition). */
-  private apply(obj: string, next: Lights): void {
-    const prev = this.lights.get(obj) ?? { on: new Set<string>(), yours: new Set<string>(), next: new Set<string>() };
-    for (const cls of ["on", "yours", "next"] as const) {
-      for (const k of prev[cls]) if (!next[cls].has(k)) this.mark(obj, k, cls, false);
-      for (const k of next[cls]) if (!prev[cls].has(k)) this.mark(obj, k, cls, true);
-    }
-    this.lights.set(obj, next);
-  }
-
-  private mark(obj: string, key: string, cls: string, on: boolean): void {
-    for (const el of this.index.get(obj)?.get(key) ?? []) el.classList.toggle(cls, on);
+    this.readout.classList.toggle("yours", Boolean(m && !m.on.length && m.yours.length));
   }
 
   // ---------------------------------------------------------------------------
   // Playing
   // ---------------------------------------------------------------------------
 
-  private placedById(id: string): Placed | undefined {
-    return this.stage?.placed.find((p) => p.player.id === id);
+  private seatOf(id: string | null): Seat | undefined {
+    return this.seats.find((s) => s.player.id === id);
   }
 
   /** Hold `keys` of `placed` down under `id` and sound `pitch`; returns the hold's serial. */
-  private hold(id: string, placed: Placed, keys: string[], pitch: number | null, velocity?: number, midi = false): number {
+  private hold(id: string, placed: Seat, keys: string[], pitch: number | null, velocity?: number, midi = false): number {
     if (this.held.has(id)) this.unhold(id);
     const obj = placed.player.id, program = placed.player.program;
     for (const k of keys) this.down(obj, k, 1);
-    this.held.set(id, { obj, keys, serial: ++this.serial, program, pitch: pitch ?? undefined, midi });
-    if (pitch !== null) this.host.noteOn(program, pitch, velocity);
+    this.held.set(id, { obj, struck: obj, keys, serial: ++this.serial, program, pitch: pitch ?? undefined, midi });
+    if (pitch !== null) this.host.noteOn(program, pitch, velocity, obj);
     return this.serial;
   }
 
@@ -555,7 +655,7 @@ export class StageView {
     if (!h || (serial !== undefined && h.serial !== serial)) return;
     this.held.delete(id);
     for (const k of h.keys) this.down(h.obj, k, -1);
-    if (h.program !== undefined && h.pitch !== undefined) this.host.noteOff(h.program, h.pitch);
+    if (h.program !== undefined && h.pitch !== undefined) this.host.noteOff(h.program, h.pitch, h.struck);
   }
 
   private down(obj: string, key: string, delta: number): void {
@@ -563,16 +663,17 @@ export class StageView {
     const n = (this.downs.get(id) ?? 0) + delta;
     if (n <= 0) {
       this.downs.delete(id);
-      this.mark(obj, key, "down", false);
+      this.picture.press(obj, key, false);
+      this.wake();
     } else {
       this.downs.set(id, n);
-      if (n === 1 && delta > 0) this.mark(obj, key, "down", true);
+      if (n === 1 && delta > 0) { this.picture.press(obj, key, true); this.wake(); }
     }
   }
 
   /** Press part `key` of `obj` (a pointer): it goes down and sounds. Returns the hold's serial. */
   private pressKey(obj: string, key: string): number {
-    const placed = this.placedById(obj);
+    const placed = this.seatOf(obj);
     if (!placed) return 0;
     const pitch = placed.figure.pitchOf(key);
     const keys = pitch === null ? [key] : placed.figure.light([pitch]);
@@ -599,34 +700,53 @@ export class StageView {
   private releaseAll(): void {
     for (const id of [...this.held.keys()]) this.unhold(id);
     this.pointers.clear();
-    this.sustained.clear();
-    this.pedal = false;
+    this.pedals.clear();
+  }
+
+  /** What a press there means. Close to somebody only they are played: whoever stands beside them is somebody to go to. */
+  private under({ clientX, clientY }: MouseEvent, touch: boolean): Hit | null {
+    const hit = this.picture.hit(clientX, clientY, touch);
+    return hit?.key && this.focus && hit.seat.player.id !== this.focus ? { seat: hit.seat, key: null } : hit;
   }
 
   private onPointerDown(e: PointerEvent): void {
     if (e.button !== 0) return;
-    const target = e.target as Element;
-    const part = target.closest<SVGGElement>("[data-k]");
-    const objEl = target.closest<SVGGElement>("[data-obj]");
-    if (!part || !objEl) {
-      // Not a key: a mouse drag here pans the drawing (touch keeps scrolling the page).
-      if (e.pointerType === "mouse") {
-        // Captured only once it moves: a capture retargets the click to the <svg>.
-        this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
-      }
+    const touch = e.pointerType !== "mouse", hit = this.under(e, touch);
+    this.goes = hit && !hit.key ? hit.seat.player.id : null;
+    if (!hit?.key) {
+      // Not a key: a mouse drag here turns the drawing (touch keeps scrolling the page).
+      // Captured only once it moves: a capture retargets the click.
+      if (!touch) this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
       return;
     }
-    const obj = objEl.dataset.obj!, key = part.dataset.k!;
-    const touch = e.pointerType !== "mouse";
-    const p = { obj, key, at: performance.now(), x: e.clientX, y: e.clientY, touch, serial: 0 };
+    const obj = hit.seat.player.id, { key } = hit;
+    const p = { obj, key, at: performance.now(), x: e.clientX, y: e.clientY, touch, plays: false, serial: 0 };
     this.pointers.set(e.pointerId, p);
-    if (touch) return; // a tap candidate: plays on lift, if it was not a scroll
+    // A finger may be about to scroll the page: it plays when it lifts, if it has not. Whoever has sat down
+    // at this instrument plays it, with as many fingers as they have, and is heard when they land.
+    if (touch && obj !== this.joined) return;
+    p.plays = true;
     e.preventDefault();
     this.el.focus({ preventScroll: true });
     p.serial = this.pressKey(obj, key);
     try {
-      this.svg.setPointerCapture(e.pointerId);
+      this.picture.canvas.setPointerCapture(e.pointerId);
     } catch { /* the pointer is already gone */ }
+  }
+
+  /** Two fingers on the drawing. A page that is being scrolled already is let go on. */
+  private onTouches(e: TouchEvent): void {
+    const playing = [...this.pointers.values()].some((p) => p.plays && p.touch);
+    if (playing && e.cancelable) e.preventDefault();
+    if (playing || e.touches.length !== 2 || !e.cancelable) { this.pinch = null; return; }
+    e.preventDefault();
+    // They are no taps. What a mouse holds down stays down until it lets go.
+    for (const [id, p] of this.pointers) if (p.touch) this.pointers.delete(id);
+    const [a, b] = [e.touches[0]!, e.touches[1]!], now = { apart: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 }, was = this.pinch;
+    this.pinch = now;
+    if (!was || !(was.apart > 0)) return;
+    this.zoomBy(now.apart / was.apart, now.x, now.y);
+    if (Math.hypot(now.x - was.x, now.y - was.y) > 0.5) this.turnBy(now.x - was.x, now.y - was.y);
   }
 
   /** Mouse: slide across keys without lifting (a glissando). Touch: moving past the slop makes it a scroll. */
@@ -634,38 +754,38 @@ export class StageView {
     const d = this.drag;
     if (d && d.id === e.pointerId) {
       if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return;
-      if (!d.moved) try { this.svg.setPointerCapture(e.pointerId); } catch { /* gone */ }
-      d.moved = true;
-      this.panBy(e.clientX - d.x, e.clientY - d.y);
+      if (!d.moved) try { this.picture.canvas.setPointerCapture(e.pointerId); } catch { /* gone */ }
+      d.moved = true; this.goes = null;
+      this.turnBy(e.clientX - d.x, e.clientY - d.y);
       d.x = e.clientX; d.y = e.clientY;
       return;
     }
     const p = this.pointers.get(e.pointerId);
-    if (!p) return;
-    if (p.touch) {
+    if (!p) {
+      if (e.pointerType === "mouse") { const hit = this.under(e, false); this.picture.canvas.style.cursor = hit?.key || (hit && hit.seat.player.id !== this.focus) ? "pointer" : ""; }
+      return;
+    }
+    if (!p.plays) {
       if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > TAP_SLOP_PX) this.pointers.delete(e.pointerId);
       return;
     }
-    const el = document.elementFromPoint(e.clientX, e.clientY);
-    const part = el?.closest<SVGGElement>("[data-k]");
-    const obj = part?.closest<SVGGElement>("[data-obj]")?.dataset.obj;
-    if (!part || obj !== p.obj || part.dataset.k === p.key) return;
+    const hit = this.picture.hit(e.clientX, e.clientY, p.touch);
+    if (!hit?.key || hit.seat.player.id !== p.obj || hit.key === p.key) return;
     this.releaseKey(p.obj, p.key, p.serial);
-    p.key = part.dataset.k!;
+    p.key = hit.key;
     p.at = performance.now();
     p.serial = this.pressKey(p.obj, p.key);
   }
 
   private onPointerUp(e: PointerEvent): void {
     if (this.drag && this.drag.id === e.pointerId) {
-      this.dragged = this.drag.moved;
       this.drag = null;
       return;
     }
     const p = this.pointers.get(e.pointerId);
     if (!p) return;
     this.pointers.delete(e.pointerId);
-    if (p.touch) {
+    if (!p.plays) {
       // A tap: it lifted where it landed and the browser never took it for a pan.
       if (e.type !== "pointerup") return;
       const serial = this.pressKey(p.obj, p.key);
@@ -675,20 +795,23 @@ export class StageView {
     this.releaseLater(p.obj, p.key, p.at, p.serial);
   }
 
-  /** Press an instrument to look closer; press the paper to step back. */
-  private onClick(e: MouseEvent): void {
-    // The end of a drag is not a click.
-    if (this.dragged) { this.dragged = false; return; }
-    const target = e.target as Element;
-    if (target.closest("[data-k]")) return;
-    const objEl = target.closest<SVGGElement>("[data-obj]");
-    // Pressing an instrument looks closer; stepping back is ✕ or Esc (a click on the
-    // paper would leave the close-up mid-way through a double-click zoom).
-    if (objEl && objEl.dataset.obj !== this.focus) this.setFocus(objEl.dataset.obj!);
+  /** Press an instrument to look closer. */
+  private onClick(): void {
+    // Stepping back is a word or Esc (a click on the paper would leave the close-up mid-way through a double-click zoom).
+    const { goes } = this;
+    this.goes = null;
+    if (goes && goes !== this.focus) this.setFocus(goes);
+  }
+
+  /** Is this key of the keyboard a note on the instrument? */
+  private plays(code: string): boolean {
+    const target = this.target();
+    return Boolean(target && (target.figure.kind === "drums" ? DRUM_KEYS : LAYOUTS[this.layout])[code] !== undefined);
   }
 
   private onKey(e: KeyboardEvent, down: boolean): void {
     const code = e.code || e.key;
+    if (e.target instanceof HTMLSelectElement) return; // its letters choose from its list
     // A release always counts, modifiers or not: a key let go with ⌘ or Shift down
     // must not leave its note ringing (holds are named by physical key, which Shift
     // doesn't change).
@@ -703,7 +826,7 @@ export class StageView {
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const joined = this.joined !== null;
-    if (e.key === "Escape" && (this.joined || this.focus)) {
+    if (e.key === "Escape" && (this.joined || !this.stays())) {
       e.preventDefault();
       if (this.joined) this.setJoined(null);
       else this.setFocus(null);
@@ -724,7 +847,7 @@ export class StageView {
       if (!e.repeat) this.playHold(target, `key:${code}`, DRUM_KEYS[code], this.velocity);
       return;
     }
-    if (target && pitched && (e.key === "ArrowLeft" || e.key === "ArrowRight" || (this.layout === "typing" && (code === "KeyZ" || code === "KeyX")))) {
+    if (target && pitched && ((joined && (e.key === "ArrowLeft" || e.key === "ArrowRight")) || (this.layout === "typing" && (code === "KeyZ" || code === "KeyX")))) {
       e.preventDefault();
       this.shiftOctave(target, e.key === "ArrowLeft" || code === "KeyZ" ? -12 : 12);
       return;
@@ -735,21 +858,29 @@ export class StageView {
       this.flash(`velocity ${this.velocity}`);
       return;
     }
-    if (e.key === "+" || e.key === "=") { e.preventDefault(); this.zoomBy(1.6); return; }
-    if (e.key === "-" || e.key === "_") { e.preventDefault(); this.zoomBy(1 / 1.6); return; }
-    if (e.key === "0") { e.preventDefault(); this.frame(true); return; }
-    if (/^[1-9]$/.test(e.key) && this.stage) {
-      const placed = this.stage.placed[Number(e.key) - 1];
+    if (e.key === "+" || e.key === "=") { e.preventDefault(); this.step(true); return; }
+    if (e.key === "-" || e.key === "_") { e.preventDefault(); this.step(false); return; }
+    if (e.key === "0") { e.preventDefault(); this.look(); return; }
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); this.goAlong(e.key === "ArrowRight" ? 1 : -1); return; }
+    if (/^[1-9]$/.test(e.key)) {
+      const placed = this.seats[Number(e.key) - 1];
       if (placed) { e.preventDefault(); this.setFocus(placed.player.id); }
     }
   }
 
-  private shiftOctave(target: Placed, by: number): void {
+  /** To the next player as they stand there from left to right, or to the first of them. */
+  private goAlong(by: 1 | -1): void {
+    const row = [...this.seats].sort((a, b) => a.place[3] - b.place[3]), now = row.findIndex((s) => s.player.id === this.focus);
+    const next = row[now < 0 ? (by > 0 ? 0 : row.length - 1) : (now + by + row.length) % row.length];
+    if (next && row.length > 1) this.setFocus(next.player.id);
+  }
+
+  private shiftOctave(target: Seat, by: number): void {
     this.bases.set(target.player.id, this.clampBase(this.baseFor(target) + by));
     this.caption();
-    this.drawKeyLabels();
+    this.letters();
     this.warmWindow();
-    if (target.player.id === this.joined && !this.whole) this.frame(true);
+    if (target.player.id === this.joined && !this.whole) this.look();
   }
 
   setLayout(layout: Layout): void {
@@ -758,15 +889,15 @@ export class StageView {
     this.layout = layout;
     try { localStorage.setItem(LAYOUT_PREF_KEY, layout); } catch { /* storage blocked */ }
     this.caption();
-    this.drawKeyLabels();
+    this.letters();
     this.warmWindow();
     const target = this.target();
-    if (target && target.player.id === this.joined && !this.whole) this.frame(true);
+    if (target && target.player.id === this.joined && !this.whole) this.look();
   }
 
   /** The instrument letters and MIDI play: the part you joined, the one in view, or the melody. */
-  private target(): Placed | undefined {
-    return (this.joined ? this.placedById(this.joined) : undefined) ?? this.focused() ?? this.stage?.placed[0];
+  private target(): Seat | undefined {
+    return (this.joined ? this.seatOf(this.joined) : undefined) ?? this.focused() ?? this.seats[0];
   }
 
   /** Keep the letter window on the samples (A0–C8): its lowest C between C1 and the top that still fits. */
@@ -776,7 +907,7 @@ export class StageView {
   }
 
   /** Where `placed`'s letter window starts: a C, set so the window centres on the part's range. */
-  private baseFor(placed: Placed): number {
+  private baseFor(placed: Seat): number {
     const moved = this.bases.get(placed.player.id);
     if (moved !== undefined) return this.clampBase(moved);
     const { low, high } = placed.player;
@@ -785,7 +916,7 @@ export class StageView {
   }
 
   /** Hold `pitch` on `placed` under the name `hold` (a letter, a MIDI note) until it is let go. */
-  private playHold(placed: Placed, hold: string, pitch: number, velocity?: number, midi = false): void {
+  private playHold(placed: Seat, hold: string, pitch: number, velocity?: number, midi = false): void {
     this.hold(hold, placed, placed.figure.light([pitch]), pitch, velocity, midi);
   }
 
@@ -795,42 +926,47 @@ export class StageView {
 
   /** Take over `id`'s part, or hand it back (null). */
   setJoined(id: string | null): void {
-    const placed = id ? this.placedById(id) : undefined;
+    const placed = id ? this.seatOf(id) : undefined;
     if (id && (!placed || !(this.host.canJoin?.(placed.player) ?? true))) return;
     if (id === this.joined) return;
     this.releaseAll();
-    this.joined = id;
+    this.joined = this.picture.yours = id;
     this.host.join?.(placed?.player ?? null);
     if (placed && this.focus !== placed.player.id) this.setFocus(placed.player.id);
-    else if (!this.el.hidden) this.frame(true);
+    else if (this.visible) this.look();
     this.caption();
-    this.drawKeyLabels();
-    if (placed) this.warmWindow();
+    this.letters();
+    if (!placed) return;
+    this.warmWindow();
+    // Whoever asked for it with a press plays from here on: a letter must not be meant for the word that was pressed.
+    if (navigator.userActivation?.isActive ?? true) this.el.focus({ preventScroll: true });
+  }
+
+  /** Whoever the drawing is close to. */
+  get closeTo(): Player | null {
+    return this.focused()?.player ?? null;
   }
 
   get joinedPart(): string | null {
     return this.joined;
   }
 
+  /** You take over the part of whoever is close, or of the first who can be joined; or hand it back. */
+  playAlong(on: boolean): void {
+    const can = (seat: Seat | undefined) => (seat && (this.host.canJoin?.(seat.player) ?? true) ? seat.player.id : null);
+    this.setJoined(on ? can(this.focused()) ?? this.seats.map(can).find(Boolean) ?? null : null);
+  }
+
   /** Each mapped key of the joined keyboard carries the character the user's own keyboard prints there. */
-  private drawKeyLabels(): void {
-    this.labels.innerHTML = "";
-    const placed = this.joined ? this.placedById(this.joined) : undefined;
-    if (!placed || !LABELLED.has(placed.figure.kind) || this.el.hidden) return;
-    const base = this.baseFor(placed);
-    let out = "";
-    for (const [code, offset] of Object.entries(LAYOUTS[this.layout])) {
-      const pitch = base + offset;
-      const key = placed.figure.light([pitch])[0];
-      const el = key && this.index.get(placed.player.id)?.get(key)?.[0];
-      if (!el) continue;
-      const at = keyTop(el);
-      if (!at) continue;
-      const black = [1, 3, 6, 8, 10].includes(pitch % 12);
-      const label = (this.layoutMap?.get(code) ?? printed(code)).toUpperCase();
-      out += `<text class="kbd${black ? " b" : ""}" x="${at.x.toFixed(2)}" y="${(at.y + at.size * 0.35).toFixed(2)}" font-size="${at.size.toFixed(2)}" text-anchor="middle">${escapeXml(label)}</text>`;
+  private letters(): void {
+    const seat = this.seatOf(this.joined), on = new Map<string, string>();
+    // Without such a keyboard they would be read as the names of the notes.
+    if (seat && hasKeyboard() && LABELLED.has(seat.figure.kind)) for (const [code, offset] of Object.entries(LAYOUTS[this.layout])) {
+      const key = seat.figure.light([this.baseFor(seat) + offset])[0];
+      if (key) on.set(key, (this.layoutMap?.get(code) ?? printed(code)).toUpperCase());
     }
-    this.labels.innerHTML = out;
+    this.picture.letters = seat && on.size ? { player: seat.player.id, on } : null;
+    this.wake();
   }
 
   private flash(text: string): void {
@@ -848,10 +984,15 @@ export class StageView {
       const access = this.midiAccess ?? (this.midiAccess = await nav.requestMIDIAccess!());
       const attach = () => {
         const names: string[] = [];
+        const here = new Set<number>();
         for (const input of access.inputs.values()) {
-          input.onmidimessage = (m) => { if (m.data) this.onMidi(m.data); };
+          const id = this.midiInputs.get(input) ?? this.midiInputs.set(input, this.midiCount++).get(input)!;
+          here.add(id);
+          input.onmidimessage = (m) => { if (m.data) this.onMidi(m.data, id); };
           names.push(input.name ?? "keyboard");
         }
+        // A keyboard that was pulled out holds nothing down.
+        for (const [id, h] of [...this.held]) if (h.midi && !here.has(Number(id.split(":")[1]))) this.unhold(id);
         this.flash(names.length ? `midi: ${names.join(", ")}` : "midi: no keyboard found — plug one in");
       };
       attach();
@@ -861,48 +1002,23 @@ export class StageView {
     }
   }
 
-  private onMidi(data: Uint8Array): void {
-    const [status, d1, d2] = data;
-    const cmd = status & 0xf0;
+  /** Each keyboard, and each of its channels, has keys and a pedal of its own. */
+  private onMidi(data: Uint8Array, from: number): void {
+    const [status, d1, d2] = data, cmd = status & 0xf0, by = `midi:${from}:${status & 0x0f}:`, down = this.pedals.get(by);
     // MIDI plays only the part you joined; a note-off still releases what it started.
-    const placed = this.joined ? this.placedById(this.joined) : undefined;
-    const off = cmd === 0x80 || (cmd === 0x90 && d2 === 0);
-    if (off) {
-      if (this.pedal) this.sustained.add(d1);
-      else this.unhold(`midi:${d1}`);
-      return;
-    }
-    if (!placed) return;
-    if (cmd === 0x90) {
-      this.sustained.delete(d1);
-      this.playHold(placed, `midi:${d1}`, d1, d2, true);
-    } else if (cmd === 0xb0 && d1 === 64) {
-      this.pedal = d2 >= 64;
-      if (!this.pedal) {
-        for (const p of this.sustained) this.unhold(`midi:${p}`);
-        this.sustained.clear();
-      }
-    }
+    const placed = this.joined ? this.seatOf(this.joined) : undefined;
+    if (cmd === 0x80 || (cmd === 0x90 && d2 === 0)) {
+      if (down) down.add(d1);
+      else this.unhold(by + d1);
+    } else if (cmd === 0xb0 && d1 === 64 && d2 < 64) {
+      this.pedals.delete(by);
+      for (const p of down ?? []) this.unhold(by + p);
+    } else if (!placed) return;
+    else if (cmd === 0x90) {
+      down?.delete(d1);
+      this.playHold(placed, by + d1, d1, d2, true);
+    } else if (cmd === 0xb0 && d1 === 64 && !down) this.pedals.set(by, new Set());
   }
-}
-
-/**
- * Where a key's letter goes: on its top face (the lightest face, tone `l`),
- * part-way from the middle toward the front edge (the lowest on screen), sized
- * to the key's width there. Front of a white key, clear of the black keys.
- */
-function keyTop(el: Element): { x: number; y: number; size: number } | null {
-  const d = el.querySelector("path.f.l")?.getAttribute("d");
-  const nums = d?.match(/-?\d+(?:\.\d+)?/g)?.map(Number);
-  if (!nums || nums.length < 8) return null;
-  const pts: [number, number][] = [];
-  for (let i = 0; i + 1 < nums.length; i += 2) pts.push([nums[i], nums[i + 1]]);
-  const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cy = pts.reduce((a, p) => a + p[1], 0) / pts.length;
-  // The front edge: the two corners lowest on screen.
-  const [f1, f2] = [...pts].sort((a, b) => b[1] - a[1]);
-  const fx = (f1[0] + f2[0]) / 2, fy = (f1[1] + f2[1]) / 2;
-  const width = Math.hypot(f1[0] - f2[0], f1[1] - f2[1]);
-  return { x: cx + (fx - cx) * 0.45, y: cy + (fy - cy) * 0.45, size: width * 0.62 };
 }
 
 function readLayout(): Layout {

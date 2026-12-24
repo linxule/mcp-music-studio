@@ -1,19 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { STRUDEL_GUIDES } from "../src/strudel-guide";
-import gmNames from "./fixtures/gm-sound-names.json";
-import strudelSounds from "../src/shared/data/strudel-sounds.json";
 import { extractBlocks, parses, type GuideBlock } from "./guide-blocks";
 import { evalStrudel, queryHaps, setupStrudel } from "./strudel-eval";
-import { evalStrudelSandboxed } from "../src/shared/strudel-eval";
-import { TTS_SAMPLE_PREFIX } from "../src/shared/tts";
+import { missing } from "../src/ears/sounds";
+import { UNHEARD } from "../src/ears/faults";
 
-/**
- * The audiovisual topics (stage, film, interactive, …) draw on canvases and
- * use the stage runtime. They run where the production validator runs them:
- * the vm sandbox, with its inert browser and stage stand-ins.
- */
-const USES_BROWSER = /\bdocument\.|\bwindow\.|\bonFrame\(|\bonEvent\(|\bonTap\(|\bsay\(|\bsing\(|\bcycle\(\)|\b(?:fader|pad|xy|tilt|mic|remember|openStage)\(/;
-const evaluate = (code: string) => (USES_BROWSER.test(code) ? evalStrudelSandboxed(code) : evalStrudel(code));
+const USES_BROWSER = /\bdocument\.|\bwindow\.|\bonFrame\(|\bonEvent\(|\bonTap\(|\bsay\(|\bsing\(|\bcycle\(\)|\b(?:fader|pad|xy|tilt|mic|remember|openStage|score)\(/;
+const evaluate = evalStrudel;
 
 /**
  * RUN the guide's examples.
@@ -27,8 +20,8 @@ const evaluate = (code: string) => (USES_BROWSER.test(code) ? evalStrudelSandbox
  *
  * That threw inside `queryArc`, so it silenced the whole Minimal Techno
  * template, and nothing in the suite noticed. This file evaluates each example
- * with the real @strudel/core + mini + tonal + transpiler (pinned to what
- * @strudel/repl@1.3.0 depends on) and asserts it actually produces haps.
+ * with the real @strudel/core + mini + tonal + transpiler, the ones the
+ * player is built with, and asserts it actually produces haps.
  *
  * What this certifies: parsing, name resolution, and event structure/timing.
  * What it does NOT: audio. superdough, @strudel/draw and Hydra are stubbed.
@@ -62,12 +55,6 @@ const NEEDS_SAMPLES = "needs samples()";
  * weakening the assertion for everything.
  */
 const EXPECTED_SILENT = new Set<string>([]);
-
-const registeredSounds = new Set<string>([
-  ...(strudelSounds.samples as string[]),
-  ...(strudelSounds.synths as string[]),
-  ...(gmNames as string[]),
-]);
 
 type Category = "run" | "fragment" | "setup" | "placeholder";
 
@@ -128,17 +115,45 @@ describe("strudel guide examples actually run", () => {
     const { pattern } = await evaluate(block.code);
     if (!pattern) return; // reported by the previous assertion
     const { haps } = queryHaps(pattern, CYCLES);
-    const unknown = new Set<string>();
+    const unknown = new Set<string>(), scores = [...block.code.matchAll(/\bscore\('(\w+)'/g)].map(([, name]) => name);
     for (const hap of haps) {
       const s = (hap as any)?.value?.s;
-      // say() lines are samples the Worker renders at runtime.
-      if (typeof s === "string" && !registeredSounds.has(s) && !s.startsWith(TTS_SAMPLE_PREFIX)) unknown.add(s);
+      if (typeof s === "string" && !scores.includes(s) && missing(s, (hap as any).value.bank)) unknown.add(s);
     }
     expect(
       [...unknown],
       `sounds prebake() never registers — superdough throws "sound not found" ` +
         `and the layer is silent:\n${block.code}`,
     ).toEqual([]);
+  });
+});
+
+describe("calls shown by themselves run too", () => {
+  // `.lpq(8)     a whistle at that point`, `.iter(4), .ply(2)`: each is run on a tune. Hydra's chains are not Strudel's.
+  const calls = Object.entries(STRUDEL_GUIDES).filter(([topic]) => topic !== "hydra" && topic !== "stage").flatMap(([topic, text]) =>
+    text.split("\n").filter((line) => /^\.[a-z]/i.test(line)).flatMap((line) => line.split(/ {2,}/)[0]!.split(/,\s+(?=\.[a-z])/i))
+      .map((call) => { let end = call.length; while (end && !(parses(`x${call.slice(0, end)}`) && call[end - 1] === ")")) end--; return call.slice(0, end); })
+      .filter(Boolean).map((call) => ({ topic, call })));
+
+  it("finds them", () => expect(calls.length).toBeGreaterThanOrEqual(60));
+
+  it.each(calls.map(({ topic, call }) => [`${topic}: ${call}`, call]))("%s", async (_name, call) => {
+    const { pattern, error } = await evaluate(`n("0 2 4 7").scale("C3:minor").s("sawtooth").room(.2)${call}`);
+    expect(error).toBeUndefined();
+    expect(queryHaps(pattern!, 16).haps.length).toBeGreaterThan(0);
+  });
+});
+
+describe("what the guides teach is heard", () => {
+  it("no control that Strudel has and its sound engine never reads", () => {
+    const taught = Object.entries(STRUDEL_GUIDES).flatMap(([topic, text]) =>
+      [...text.split("## Does nothing in this player")[0]!.matchAll(/\.([a-z]\w*)\s*\(/gi)].filter(([, name]) => Object.hasOwn(UNHEARD, name!)).map(([call]) => `${topic}: ${call}`));
+    expect(taught).toEqual([]);
+  });
+  it("and what is said to do nothing is one of those", () => {
+    const named = [...STRUDEL_GUIDES.effects.split("## Does nothing in this player")[1]!.matchAll(/\.([a-z]\w*)/g)].map(([, name]) => name!);
+    expect(named.length).toBeGreaterThan(8);
+    expect(named.filter((name) => !Object.hasOwn(UNHEARD, name))).toEqual([]);
   });
 });
 
@@ -168,6 +183,7 @@ describe("strudel guide method names exist", () => {
     // Plain JavaScript inside an onPaint painter (visuals), chained on
     // haps.filter(…) — an Array method, not a Pattern one.
     "forEach",
+    "map", // patterns: a string of the guitar at a time
   ]);
 
   const METHOD_CALL = /(?:^|[^\w.$'"])\.([a-zA-Z_$][\w$]*)\s*\(/gm;
@@ -191,6 +207,19 @@ describe("strudel guide method names exist", () => {
   });
 });
 
+describe("strudel guide chord dictionaries exist", () => {
+  const text = STRUDEL_GUIDES.advanced;
+  const named = new Set([
+    ...[...text.matchAll(/\.dict\("([^"]+)"\)/g)].map((m) => m[1]!),
+    ...[...text.split("Voicing dictionaries:")[1]!.split(". ")[0]!.matchAll(/"([^"]+)"/g)].map((m) => m[1]!),
+  ]);
+  it("finds them", () => expect(named.size).toBeGreaterThanOrEqual(6));
+  it.each([...named])("%s has a voicing", async (name) => {
+    const { pattern } = await evalStrudel(`chord("<C C7>").dict('${name}').voicing()`);
+    expect(queryHaps(pattern!, 2).haps.length).toBeGreaterThan(0);
+  });
+});
+
 describe("strudel guide chord symbols resolve", () => {
   /** `voicing("...")` / `.chord("...")` arguments across the guides. */
   const CHORD_CALL = /(?:^|[^\w.])(?:\.)?(?:voicing|chord)\(\s*(["'])([^"'\n]*)\1/g;
@@ -208,6 +237,16 @@ describe("strudel guide chord symbols resolve", () => {
       }
     }
   }
+
+  // `Names: C Cm C7 …. Cmaj7, Cmin7, Cdim and Csus4 are not known`, and the endings in "Chords by the book".
+  const [known, unknown] = STRUDEL_GUIDES.patterns.split("Names: ")[1]!.split("are not known")[0]!.split(". ");
+  for (const [name] of known!.matchAll(/\bC\S*/g)) symbols.set(name, "patterns");
+  for (const ending of STRUDEL_GUIDES.advanced.split('Endings that "ireal" knows: ')[1]!.split(". ")[0]!.split(/\s+/)) symbols.set(`C${ending}`, "advanced");
+  const holes = unknown!.match(/\bC[a-z]\w*/g)!;
+  it.each(holes)("%s is the hole that it is said to be", async (name) => {
+    const { pattern } = await evalStrudel(`chord("${name}").voicing()`);
+    expect(queryHaps(pattern!, 1).haps).toEqual([]);
+  });
 
   it("finds chord symbols to check", () => {
     expect(symbols.size).toBeGreaterThan(0);

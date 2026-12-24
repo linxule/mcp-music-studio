@@ -12,6 +12,8 @@ export interface Sound {
   /** Offset of its note in the ABC, or -1 for the band. */
   id: number;
   voice: number;
+  /** For a second line in a voice, that voice: the same player plays both. */
+  over?: number;
   program: number;
   pitch: number;
   /** Seconds from the start of the music; below zero while counting in. */
@@ -24,6 +26,8 @@ export interface Sound {
   fades: number;
   /** Pitch it slides to before it is let go. */
   slideTo?: number;
+  /** With the finger, on a bowed instrument. */
+  plucked?: true;
 }
 
 /** General MIDI volume that counts as an ordinary note. */
@@ -112,6 +116,8 @@ export function soundsOf(performance: Performance): Sound[] {
           id: note.id, voice: v, program: note.program, pitch, at, hold: stroke.hold, release: last ? RELEASE : QUICK_RELEASE,
           gain: base * level(at), fades: base * level(at + stroke.hold),
           ...(last && note.slideTo !== null && p === 0 ? { slideTo: note.slideTo } : {}),
+          ...(note.plucked ? { plucked: true } : {}),
+          ...(voice.over === null ? {} : { over: voice.over }),
         }));
       });
     });

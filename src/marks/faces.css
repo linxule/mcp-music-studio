@@ -1,0 +1,4 @@
+/* The faces by rule, for a page of ours that measures nothing and runs little or no program. A player in a
+   chat takes them from faces.ts: its host may not allow a font from a style sheet. */
+@font-face { font-family: "Studio Text"; src: url("./faces/text.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Studio Title"; src: url("./faces/title.woff2") format("woff2"); font-weight: 300; font-display: swap; }

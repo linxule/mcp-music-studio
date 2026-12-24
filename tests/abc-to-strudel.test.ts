@@ -13,6 +13,7 @@ import { ABC_GUIDES } from "../src/abc-guide";
 import { handleConvertAbcToStrudel } from "../server";
 import { readScore } from "../src/score/read";
 import { readAbcFixture as fixture } from "./helpers/abc-harness";
+import { listenTo } from "./helpers/ears";
 
 function convert(abc: string, args: { voice?: number; sound?: string } = {}) {
   return convertAbcToStrudel({ abcNotation: abc, ...args }, readScore(abc));
@@ -215,8 +216,8 @@ describe("convert-abc-to-strudel — musical detail", () => {
     );
   });
 
-  it("omits setcps when the ABC has no Q:", () => {
-    expect(ok(fixture("05-lyrics.abc")).code).not.toContain("setcps");
+  it("takes the sheet player's tempo when the ABC has no Q:", () => {
+    expect(ok(fixture("05-lyrics.abc")).code).toMatch(/^setcps\(180\/60\/4\)\n/);
   });
 
   // play-live-pattern's `bpm` parameter rewrites setcps as bpm/60/4. That is
@@ -248,7 +249,7 @@ describe("convert-abc-to-strudel — musical detail", () => {
   });
 
   it("honours the sound parameter", () => {
-    expect(ok(fixture("01-simple-melody.abc")).code).toContain('.s("gm_piano")');
+    expect(ok(fixture("01-simple-melody.abc")).code).toContain('.s("piano").bank("studio")');
     expect(ok(fixture("01-simple-melody.abc"), { sound: "gm_flute" }).code).toContain(
       '.s("gm_flute")',
     );
@@ -256,11 +257,35 @@ describe("convert-abc-to-strudel — musical detail", () => {
 });
 
 describe("convert-abc-to-strudel — voices", () => {
-  it("defaults to voice 1 and reports the others", () => {
+  it("gives the whole tune, a named line for each voice", async () => {
     const result = ok(fixture("02-multiple-voices.abc"));
     expect(result.voiceCount).toBe(2);
     expect(result.bars[0]).toBe("[c4 e4 g4 c5]");
-    expect(result.dropped.join(" ")).toContain("1 other voice");
+    expect(result.dropped.join(" ")).not.toContain("other voice");
+    const { heard } = await listenTo(result.code);
+    expect(heard.parts).toHaveLength(2);
+    expect(new Set(heard.parts.map((p) => p.name)).size).toBe(2);
+    // What each plays is what it plays alone.
+    for (const [i, part] of heard.parts.entries()) {
+      const alone = (await listenTo(ok(fixture("02-multiple-voices.abc"), { voice: i + 1 }).code)).heard.parts[0]!;
+      expect(part.notes.map((n) => [n.from, n.to, n.pitch])).toEqual(alone.notes.map((n) => [n.from, n.to, n.pitch]));
+    }
+  });
+
+  it("says what is missing when only one is asked for", () => {
+    expect(ok(fixture("02-multiple-voices.abc"), { voice: 1 }).dropped.join(" ")).toContain("1 other voice");
+  });
+
+  it.each(["note", "s", "const", "Chords", "stack", "Viola d'amore", "1", "Vl.", "Ténor", "ピアノ"])("a voice called %s still makes code that runs", async (name) => {
+    const { code } = ok(`X:1\nM:4/4\nL:1/4\nQ:1/4=100\nV:1 name="${name}"\nV:2 name="${name}"\nK:C\nV:1\n"C"C E G c|\nV:2\nC,4|`);
+    expect((await listenTo(code)).heard.parts).toHaveLength(3);
+  });
+
+  it("the chords lie under the tune", async () => {
+    const { code } = ok(`X:1\nM:4/4\nL:1/4\nK:C\n"C"C E G c|"F"A c A F|`);
+    const { heard: { parts } } = await listenTo(code);
+    const loud = (words: string) => parts.find((p) => p.id.endsWith(words))!.notes[0]!.gain;
+    expect(loud("1")).toBeLessThan(loud("0") / 1.5);
   });
 
   it("converts the requested voice", () => {
@@ -338,7 +363,7 @@ describe("convert-abc-to-strudel — lossiness reporting", () => {
     const result = ok(fixture("09-grace-dynamics.abc"));
     expect(result.dropped).toContain("grace notes");
     expect(result.dropped).toContain("dynamics and ornaments");
-    expect(result.text).toContain("Dropped:");
+    expect(result.text).toContain("Not the same as in the score:");
   });
 
   it("names lyrics and repeats", () => {
@@ -537,9 +562,9 @@ describe("C2 — what the conversion used to lose in silence", () => {
   });
 
   describe("(b) %%MIDI program picks the Strudel sound", () => {
-    it("maps program 73 to the flute", () => {
+    it("maps program 73 to the flute, the one that sheet music plays", () => {
       const result = ok("X:1\nM:4/4\nL:1/4\nK:C\n%%MIDI program 73\nC D E F|]\n");
-      expect(result.code).toContain('.s("gm_flute")');
+      expect(result.code).toContain('.s("flute")');
       expect(result.dropped).toEqual([]);
     });
 
@@ -552,8 +577,8 @@ describe("C2 — what the conversion used to lose in silence", () => {
       const abc =
         "X:1\nM:4/4\nL:1/4\nK:C\nV:1\n%%MIDI program 73\nC D E F|]\n" +
         "V:2\n%%MIDI program 42\nC, D, E, F,|]\n";
-      expect(ok(abc, { voice: 1 }).code).toContain('.s("gm_flute")');
-      expect(ok(abc, { voice: 2 }).code).toContain('.s("gm_cello")');
+      expect(ok(abc, { voice: 1 }).code).toContain('.s("flute")');
+      expect(ok(abc, { voice: 2 }).code).toContain('.s("cello")');
     });
 
     it("lets the sound argument override the tune's program", () => {
@@ -563,7 +588,7 @@ describe("C2 — what the conversion used to lose in silence", () => {
 
     it("reports a program number that is not a GM instrument", () => {
       const result = ok("X:1\nM:4/4\nL:1/4\nK:C\n%%MIDI program 200\nC D E F|]\n");
-      expect(result.code).toContain('.s("gm_piano")');
+      expect(result.code).toContain('.s("piano").bank("studio")');
       expect(result.dropped.join(" ")).toContain("not a GM program");
     });
 
@@ -699,7 +724,7 @@ describe("C3 — only real chord symbols become chords", () => {
 
   it("quotes a title that contains a quote", () => {
     const result = ok('X:1\nT:She said "hi"\nM:4/4\nL:1/4\nK:C\nC D E F|]\n');
-    expect(result.text.startsWith('"She said \\"hi\\"" — ')).toBe(true);
+    expect(result.text.startsWith(`"She said 'hi'" — `)).toBe(true);
   });
 
   it("emits source that parses as JavaScript", () => {

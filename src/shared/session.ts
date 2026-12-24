@@ -24,6 +24,8 @@
 // =============================================================================
 
 /** 16 chars of base32: 80 random bits. The id is a bearer capability. */
+import { oneLine as cleaned, quoted, theirs } from "./theirs.js";
+
 export const SESSION_ID_RE = /^[a-z2-7]{16}$/;
 const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
 
@@ -206,14 +208,16 @@ export interface SessionData {
   heartbeat: Heartbeat | null;
   /** The code the session opened with, so a second screen has something to load. */
   seed?: string | null;
+  /** The last player that came: kept apart too, for what it can do and how old it is. */
+  joined?: Extract<SessionEvent, { t: "joined" }> | null;
   /** The widget's answer for the newest rev — kept apart from the log, which is trimmed. */
   lastApplied?: Extract<SessionEvent, { t: "applied" }> | null;
   /** When the listener ended the session (End session); null/absent while it is open. */
   endedAt?: number | null;
   endedCycle?: number | null;
   /** The piece's remembered state as the widget last sent it — replaced whole, never in the log. */
-  /** The number of the last event taken from each of the last few players. */
-  taken?: Record<string, number>;
+  /** The numbers of the events taken from each of the last few players, as stretches without a hole. */
+  taken?: Record<string, Stretch[]>;
   remembered?: {
     at: number;
     list: RememberedEntry[];
@@ -255,6 +259,7 @@ export function newSession(id: string, now: number, seed?: string): SessionData 
     rev: 0,
     pattern: null,
     heartbeat: null,
+    joined: null,
     lastApplied: null,
   };
 }
@@ -284,18 +289,14 @@ const clamp01 = (v: unknown): number => {
   const n = finite(v);
   return n === null ? 0 : Math.min(1, Math.max(0, n));
 };
-const text = (v: unknown, max = SESSION_MAX_TEXT_CHARS): string | null =>
-  typeof v === "string" ? v.slice(0, max) : null;
-/**
- * Piece-written text on one line: control characters and line breaks become
- * spaces, so a label can't forge lines of the log ("\n- the human passed…").
- */
-const oneLine = (v: unknown, max = REMEMBER_MAX_TEXT_CHARS): string | null => {
-  if (typeof v !== "string") return null;
-  // eslint-disable-next-line no-control-regex
-  const t = v.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
-  return t ? t.slice(0, max) : null;
-};
+/** What a widget, or a piece in it, wrote: always on one line, so that it cannot forge lines of the log ("\n- the human passed…"). */
+const text = (v: unknown, max = SESSION_MAX_TEXT_CHARS): string | null => (typeof v === "string" ? cleaned(v, max) : null);
+const oneLine = (v: unknown, max = REMEMBER_MAX_TEXT_CHARS): string | null => text(v, max) || null;
+
+/** The name that a piece gave a control, or something it remembers. */
+const named = (name: string) => `'${cleaned(name, 32).replace(/['"]/g, "’")}'`;
+/** fader, pad, xy. */
+const kindOf = (v: unknown): string => (typeof v === "string" && /^[a-z]{1,8}$/.test(v) ? v : "?");
 
 /** Depth of a parsed JSON value (a scalar is 0; `[]` and `{}` are 1). Stops counting past `limit`. */
 function jsonDepth(v: unknown, limit: number): number {
@@ -370,14 +371,39 @@ export function coerceRememberState(raw: unknown, max = REMEMBER_STATE_SCAN): Re
   return latestRememberState(raw, max)?.list ?? null;
 }
 
-/** Without the events this player has sent before: it sends again what it had no answer to, and the answer may be all that was lost. */
+type Stretch = [from: number, to: number];
+/** More holes than this in what a player sent are not waited for. */
+const MOST_STRETCHES = 16;
+
+function joinedUp(stretches: Stretch[]): Stretch[] {
+  const joined: Stretch[] = [];
+  for (const [from, to] of stretches.toSorted((a, b) => a[0] - b[0])) {
+    const last = joined.at(-1);
+    if (last && from <= last[1] + 1) last[1] = Math.max(last[1], to);
+    else joined.push([from, to]);
+  }
+  while (joined.length > MOST_STRETCHES) joined.splice(0, 2, [joined[0]![0], joined[1]![1]]);
+  return joined;
+}
+
+/**
+ * Without the events this player has sent before: it sends again what it had no answer to, and the
+ * answer may be all that was lost. The last request of a closing player can overtake the one before
+ * it, and leaves out what it has no room for, so the highest number alone does not tell.
+ */
 function notTaken(data: SessionData, batch: unknown, client: unknown): unknown {
   const player = text(client, 40);
   if (!player || !Array.isArray(batch)) return batch;
-  const { [player]: last = 0, ...others } = data.taken ?? {};
+  const { [player]: before, ...others } = data.taken ?? {};
+  // A session from before 0.16.0 has the highest number here.
+  const taken: Stretch[] = Array.isArray(before) ? before : [[0, before ?? 0]];
   const numberOf = (e: unknown) => finite((e as { n?: unknown } | null)?.n);
-  data.taken = Object.fromEntries([...Object.entries(others), [player, Math.max(last, ...batch.map((e) => numberOf(e) ?? 0))]].slice(-REMEMBER_SEEN_PLAYERS));
-  return batch.filter((e) => (numberOf(e) ?? Infinity) > last);
+  const numbers = batch.map(numberOf).filter((n) => n !== null && n !== undefined) as number[];
+  data.taken = Object.fromEntries([...Object.entries(others), [player, joinedUp([...taken, ...numbers.map((n): Stretch => [n, n])])]].slice(-REMEMBER_SEEN_PLAYERS));
+  return batch.filter((e) => {
+    const n = numberOf(e);
+    return n == null || !taken.some(([from, to]) => n >= from && n <= to);
+  });
 }
 
 /**
@@ -435,7 +461,7 @@ const showValue = (v: number | [number, number]): string =>
  * holding the id can post), so every field is re-typed and bounded; unknown
  * kinds are dropped.
  */
-export function coerceEvents(raw: unknown, max = 64): NewEvent[] {
+export function coerceEvents(raw: unknown, max = SESSION_MAX_EVENTS): NewEvent[] {
   if (!Array.isArray(raw)) return [];
   const out: NewEvent[] = [];
   for (const item of raw.slice(0, max)) {
@@ -448,7 +474,7 @@ export function coerceEvents(raw: unknown, max = 64): NewEvent[] {
           host: text(e.host, 80) ?? undefined,
           platform: text(e.platform, 40) ?? undefined,
           caps: Array.isArray(e.caps)
-            ? e.caps.filter((c): c is string => typeof c === "string").slice(0, 20).map((c) => c.slice(0, 40))
+            ? e.caps.filter((c): c is string => typeof c === "string").slice(0, 20).map((c) => cleaned(c, 40))
             : undefined,
           widget: typeof e.widget === "string" && /^\d+\.\d+\.\d+[\w.-]{0,16}$/.test(e.widget) ? e.widget : undefined,
         });
@@ -497,7 +523,7 @@ export function coerceEvents(raw: unknown, max = 64): NewEvent[] {
         const value = controlValue(e.value);
         const source = e.source === "sensor" || e.source === "manual" ? e.source : undefined;
         if (name && value !== null) {
-          out.push({ t: "control", name, kind: text(e.kind, 8) ?? "?", value, cycle: finite(e.cycle), ...(source ? { source } : {}) });
+          out.push({ t: "control", name, kind: kindOf(e.kind), value, cycle: finite(e.cycle), ...(source ? { source } : {}) });
         }
         break;
       }
@@ -526,7 +552,7 @@ export function coerceEvents(raw: unknown, max = 64): NewEvent[] {
           if (!name || value === null) continue;
           list.push({
             name,
-            kind: text(item.kind, 8) ?? "?",
+            kind: kindOf(item.kind),
             value,
             min: finite(item.min) ?? undefined,
             max: finite(item.max) ?? undefined,
@@ -563,6 +589,7 @@ export function appendEvents(
     if (++bodies > SESSION_MAX_EDIT_BODIES) e.code = null;
   }
   for (const e of added) {
+    if (e.t === "joined") data.joined = e;
     if (e.t !== "applied") continue;
     const prev = data.lastApplied;
     // A stopped second screen's "loaded" never overwrites a playing player's
@@ -668,14 +695,12 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
+/** The last player that joined. A session from before 0.16 has it in its log only, and not for ever. */
+const lastJoin = (data: SessionData) =>
+  data.joined ?? data.events.findLast((e): e is Extract<SessionEvent, { t: "joined" }> => e.t === "joined");
+
 /** The player's widget version as it reported it when it joined (absent before 0.10.1). */
-export function widgetVersion(data: SessionData): string | null {
-  for (let i = data.events.length - 1; i >= 0; i--) {
-    const e = data.events[i];
-    if (e.t === "joined") return e.widget ?? null;
-  }
-  return null;
-}
+export const widgetVersion = (data: SessionData): string | null => lastJoin(data)?.widget ?? null;
 
 /**
  * An error naming a function the widget only gained in a later release means
@@ -735,7 +760,7 @@ export function describeRemembered(data: SessionData, now: number): string | nul
   const row = (r: RememberedEntry, jsonCap: number | null, textCap: number | null) => {
     const text = r.text && textCap !== null && r.text.length > textCap ? `${r.text.slice(0, textCap)}…` : r.text;
     const json = jsonCap !== null && r.json.length > jsonCap ? `${r.json.slice(0, jsonCap)}… (cut; ${r.json.length} chars)` : r.json;
-    return `- '${r.name}'${text ? ` — "${text}"` : ""} = ${json}`;
+    return `- ${named(r.name)}${text ? ` — ${quoted(text, REMEMBER_MAX_TEXT_CHARS + 1)}` : ""} = ${json}`;
   };
   const render = (jsonCap: number | null, textCap: number | null, note: string) =>
     [head, ...current.map((r) => row(r, jsonCap, textCap)), ...(earlier.length ? [KEPT, ...earlier.map((r) => row(r, jsonCap, textCap))] : [])].join("\n") + note;
@@ -762,9 +787,8 @@ export function describeSession(data: SessionData, now: number, since = data.rea
         `reach it, and this log is deleted in about ${left} min. To play on together, open a new one with play-live-pattern(session: true).`,
     );
   }
-  const joins = data.events.filter((e): e is Extract<SessionEvent, { t: "joined" }> => e.t === "joined");
   const hb = data.heartbeat;
-  const join = joins[joins.length - 1];
+  const join = lastJoin(data);
 
   if (!join && !hb) {
     lines.push(
@@ -774,9 +798,9 @@ export function describeSession(data: SessionData, now: number, since = data.rea
     );
   } else {
     const where = join
-      ? [join.host, join.platform].filter(Boolean).join(" · ") || "a widget"
+      ? [join.host, join.platform].flatMap((x) => (x ? [theirs(x)] : [])).join(" · ") || "a widget"
       : "a widget";
-    const caps = join?.caps?.length ? ` (host offers: ${join.caps.join(", ")})` : "";
+    const caps = join?.caps?.length ? ` (host offers: ${join.caps.map((c) => theirs(c, 40)).join(", ")})` : "";
     const heard = hb ? `last checked in ${ago(now - hb.at)}` : "has not checked in since";
     const stale = hb && now - hb.at > SESSION_WIDGET_STALE_MS;
     const est = estimatedCycle(hb, now);
@@ -793,11 +817,11 @@ export function describeSession(data: SessionData, now: number, since = data.rea
     const widget = join?.widget ?? null;
     const build = widget
       ? ` (widget ${widget}${serviceVersion ? `, service ${serviceVersion}` : ""})`
-      : serviceVersion
+      : join && serviceVersion
         ? ` (widget older than 0.10.1 — it does not report its version; service ${serviceVersion})`
         : "";
-    lines.push(`Session ${data.id}: player on ${where}${caps}${build}, joined ${join ? ago(now - join.at) : "?"}, ${heard}${state}.`);
-    if (serviceVersion && (!widget || compareVersions(widget, serviceVersion) < 0)) {
+    lines.push(`Session ${data.id}: player on ${where}${caps}${build}, ${join ? `joined ${ago(now - join.at)}, ` : ""}${heard}${state}.`);
+    if (join && serviceVersion && (!widget || compareVersions(widget, serviceVersion) < 0)) {
       lines.push(
         "The player is an OLDER widget than this service (its host cached it): functions added since, like tilt() or mic(), " +
           "may be missing there. If that bites, open a new player with play-live-pattern(session: true).",
@@ -813,7 +837,7 @@ export function describeSession(data: SessionData, now: number, since = data.rea
           ? applied.cycle === null
             ? describeLoadedStopped(data, applied, now)
             : `Your latest update (rev ${applied.rev}) applied at cycle ${cyc(applied.cycle)}.`
-          : `Your latest update (rev ${applied.rev}) FAILED in the widget: ${applied.error ?? "unknown error"} — the previous pattern kept playing.`
+          : `Your latest update (rev ${applied.rev}) FAILED in the widget: ${quoted(applied.error ?? "unknown error", 300)} — the previous pattern kept playing.`
         : (() => {
             const sched = [...data.events]
               .reverse()
@@ -845,13 +869,13 @@ export function describeSession(data: SessionData, now: number, since = data.rea
           [...now.values()]
             .map((c) =>
               c.sensor
-                ? `${c.name} (${c.sensor === "tilt" ? "tilt: x left→right, y" : "mic loudness 0–1"}) ${showValue(c.value)}, ` +
+                ? `${named(c.name)} (${c.sensor === "tilt" ? "tilt: x left→right, y" : "mic loudness 0–1"}) ${showValue(c.value)}, ` +
                   (c.source === "sensor" ? "played by the device" : "played by hand — the sensor isn't available")
                 : c.kind === "pad"
-                  ? `${c.name} (pad) ${c.value === 1 ? "on" : "off"}`
+                  ? `${named(c.name)} (pad) ${c.value === 1 ? "on" : "off"}`
                   : c.kind === "fader"
-                    ? `${c.name} (fader ${c.min ?? 0}–${c.max ?? 1}) ${showValue(c.value)}`
-                    : `${c.name} (xy) ${showValue(c.value)}`,
+                    ? `${named(c.name)} (fader ${c.min ?? 0}–${c.max ?? 1}) ${showValue(c.value)}`
+                    : `${named(c.name)} (xy) ${showValue(c.value)}`,
             )
             .join("; ") +
           ". Read them in code with fader('name') / pad('name') / xy('name') / tilt() / mic() — same names keep their values across updates.",
@@ -882,11 +906,11 @@ export function describeSession(data: SessionData, now: number, since = data.rea
     const last = kept[kept.length - 1];
     const n = kept.reduce((sum, e) => sum + (e.count ?? 1), 0);
     const times = n > 1 ? ` (${n} changes${first.cycle !== null && last.cycle !== null && first.cycle !== last.cycle ? `, cycles ${cyc(first.cycle)}–${cyc(last.cycle)}` : ""})` : "";
-    const label = last.text ? `: "${last.text}"` : "";
+    const label = last.text ? `: ${quoted(last.text, REMEMBER_MAX_TEXT_CHARS)}` : "";
     lines.push(
       first.by === "ai"
-        ? `- ${last.cycle !== null ? `cycle ${cyc(last.cycle)}: ` : ""}your merge applied to '${first.name}'${label}${times}.`
-        : `- ${atCycle(last.cycle)}: the human changed '${first.name}'${label}${times}.`,
+        ? `- ${last.cycle !== null ? `cycle ${cyc(last.cycle)}: ` : ""}your merge applied to ${named(first.name)}${label}${times}.`
+        : `- ${atCycle(last.cycle)}: the human changed ${named(first.name)}${label}${times}.`,
     );
     kept = [];
   };
@@ -901,12 +925,12 @@ export function describeSession(data: SessionData, now: number, since = data.rea
     if (first.kind === "pad") {
       const presses = moves.filter((m) => m.value === 1);
       lines.push(
-        `- the human pressed pad '${first.name}' ${presses.length} time${presses.length === 1 ? "" : "s"} ` +
+        `- the human pressed pad ${named(first.name)} ${presses.length} time${presses.length === 1 ? "" : "s"} ` +
           `(${presses.every((m) => m.cycle !== null) && presses.length ? presses.map((m) => cyc(m.cycle)).join(", ") : span}); now ${last.value === 1 ? "on" : "off"}.`,
       );
     } else {
       const who = first.source === "sensor" ? "the device moved" : "the human moved";
-      lines.push(`- ${who} ${first.kind} '${first.name}' ${moves.length === 1 ? "to" : `${moves.length} times, ending at`} ${showValue(last.value)} (${span}).`);
+      lines.push(`- ${who} ${first.kind} ${named(first.name)} ${moves.length === 1 ? "to" : `${moves.length} times, ending at`} ${showValue(last.value)} (${span}).`);
     }
     moves = [];
   };
@@ -944,13 +968,13 @@ export function describeSession(data: SessionData, now: number, since = data.rea
     flushTaps();
     switch (e.t) {
       case "joined":
-        lines.push(`- a player joined (${[e.host, e.platform].filter(Boolean).join(" · ") || "unknown host"}).`);
+        lines.push(`- a player joined (${[e.host, e.platform].flatMap((x) => (x ? [theirs(x)] : [])).join(" · ") || "unknown host"}).`);
         break;
       case "report":
         // The widget repeats itself across re-renders; one line per distinct report.
         if (reports.has(e.text)) break;
         reports.add(e.text);
-        lines.push(`- widget report: ${e.text}`);
+        lines.push(`- widget report: ${quoted(e.text, SESSION_MAX_TEXT_CHARS)}`);
         break;
       case "update":
         lines.push(
@@ -961,9 +985,9 @@ export function describeSession(data: SessionData, now: number, since = data.rea
         lines.push(
           e.ok
             ? e.cycle === null
-              ? `- rev ${e.rev} ${ARRIVED_STOPPED}${e.report ? ` (${e.report})` : "."}`
-              : `- rev ${e.rev} applied at cycle ${cyc(e.cycle)}${e.report ? `: ${e.report}` : "."}`
-            : `- rev ${e.rev} failed: ${e.error ?? "unknown error"} (the previous pattern kept playing).`,
+              ? `- rev ${e.rev} ${ARRIVED_STOPPED}${e.report ? ` (${quoted(e.report, SESSION_MAX_TEXT_CHARS)})` : "."}`
+              : `- rev ${e.rev} applied at cycle ${cyc(e.cycle)}${e.report ? `: ${quoted(e.report, SESSION_MAX_TEXT_CHARS)}` : "."}`
+            : `- rev ${e.rev} failed: ${quoted(e.error ?? "unknown error", 300)} (the previous pattern kept playing).`,
         );
         break;
       case "edit":

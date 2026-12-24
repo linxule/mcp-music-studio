@@ -3,7 +3,6 @@
 // bundling the Strudel guides and gallery.
 
 import { z } from "zod";
-import { DEFAULT_ABC_NOTATION } from "../abc-guide.js";
 import { STYLE_NAMES } from "../music-logic.js";
 import { MAX_SOURCE_CHARS } from "./input-bounds.js";
 
@@ -11,7 +10,6 @@ export const playSheetInputSchema = z.object({
   abcNotation: z
     .string()
     .max(MAX_SOURCE_CHARS)
-    .default(DEFAULT_ABC_NOTATION)
     .describe(
       'ABC notation string. Include chord symbols ("C", "Am7") above notes for auto-accompaniment with style presets.',
     ),

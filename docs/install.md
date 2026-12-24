@@ -1,33 +1,30 @@
 # Install and client setup
 
-The remote URL above works without any local setup. If you prefer running locally (offline use, lower latency), install via npm:
+The hosted server needs no installation: add `https://music-studio.linxule.com/mcp` to your app as a remote MCP server.
 
-## CLI One-Liners
+You can also run the server on your own computer, with Node 20.11 or newer. Then the AI is told more about each pattern before it answers, and every piece can open in your browser by itself. It is not for working offline: the recorded instruments and most other sounds come from the web.
+
+## In a terminal
 
 ```bash
 # Claude Code
 claude mcp add music-studio -- npx -y mcp-music-studio --stdio
 
 # Codex CLI
-codex mcp add -- npx -y mcp-music-studio --stdio
+codex mcp add music-studio -- npx -y mcp-music-studio --stdio
 
-# Gemini CLI
-gemini mcp add -- npx -y mcp-music-studio --stdio
+# Gemini CLI (here the two dashes stand after npx)
+gemini mcp add music-studio npx -- -y mcp-music-studio --stdio
 
 # OpenCode
 opencode mcp add music-studio -- npx -y mcp-music-studio --stdio
 ```
 
-## JSON Config (Claude Desktop, Cursor, Windsurf, etc.)
+A terminal cannot show the player. Add `--render-mode browser` to the end of the line, and each piece opens in your browser as soon as it is written. Without it you get a link for a short piece; for a longer one, the AI asks first, because that link stores the piece online.
 
-<details>
-<summary>Claude Desktop — edit config file</summary>
+## In an app
 
-| OS | Path |
-|----|------|
-| macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
-| Windows | `%APPDATA%\Claude\claude_desktop_config.json` |
-| Linux | `~/.config/Claude/claude_desktop_config.json` |
+Add this to the app's MCP file:
 
 ```json
 {
@@ -39,12 +36,22 @@ opencode mcp add music-studio -- npx -y mcp-music-studio --stdio
   }
 }
 ```
-</details>
 
-<details>
-<summary>VS Code / Trae / PearAI</summary>
+| App | File |
+|-----|------|
+| Claude Desktop, macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
+| Claude Desktop, Windows | `%APPDATA%\Claude\claude_desktop_config.json` |
+| Claude Desktop, Linux | `~/.config/Claude/claude_desktop_config.json` |
+| Cursor | `~/.cursor/mcp.json` |
+| Devin Desktop (was Windsurf) | `~/.config/devin/mcp_config.json`; in Windsurf `~/.codeium/windsurf/mcp_config.json` |
 
-Add to `.vscode/mcp.json` — note: uses `"servers"` not `"mcpServers"`:
+**VS Code** calls the list `servers`, not `mcpServers`. One command adds it for you:
+
+```bash
+code --add-mcp '{"name":"music-studio","command":"npx","args":["-y","mcp-music-studio","--stdio"]}'
+```
+
+For one project only, write it into `.vscode/mcp.json`:
 
 ```json
 {
@@ -56,96 +63,30 @@ Add to `.vscode/mcp.json` — note: uses `"servers"` not `"mcpServers"`:
   }
 }
 ```
-</details>
 
-<details>
-<summary>Cursor</summary>
+**On Windows**, `npx` is a `.cmd` file and needs a shell around it: `"command": "cmd"` and `"args": ["/c", "npx", "-y", "mcp-music-studio", "--stdio"]`.
 
-Add to `~/.cursor/mcp.json`:
+## Render modes
 
-```json
-{
-  "mcpServers": {
-    "music-studio": {
-      "command": "npx",
-      "args": ["-y", "mcp-music-studio", "--stdio"]
-    }
-  }
-}
-```
-</details>
+Apps that support MCP Apps show the player in the chat. For the others (Cherry Studio, terminals) there is `--render-mode`:
 
-<details>
-<summary>Windsurf</summary>
-
-Add to `~/.codeium/windsurf/mcp_config.json`:
-
-```json
-{
-  "mcpServers": {
-    "music-studio": {
-      "command": "npx",
-      "args": ["-y", "mcp-music-studio", "--stdio"]
-    }
-  }
-}
-```
-</details>
-
-<details>
-<summary>Windows</summary>
-
-On Windows, `npx` is a `.cmd` file and requires a shell wrapper:
-
-```json
-{
-  "mcpServers": {
-    "music-studio": {
-      "command": "cmd",
-      "args": ["/c", "npx", "-y", "mcp-music-studio", "--stdio"]
-    }
-  }
-}
-```
-</details>
-
-<details>
-<summary>Render modes (for non-ext-apps clients)</summary>
-
-Clients that support ext-apps render the interactive UI inline automatically (`auto` mode). For clients that don't (Cherry Studio, CLI environments), use `--render-mode`:
-
-| Mode | Behavior |
+| Mode | What happens |
 |------|----------|
-| `auto` (default) | Inline UI for Claude Desktop, VS Code |
-| `browser` | Saves the player as an HTML file and opens it in the system browser |
-| `html` | Returns HTML as embedded resource |
+| `auto` (default) | The player is in the chat where the app can show it. Elsewhere you get a link, as above |
+| `browser` | Saves the player, with your piece in it, as one HTML file and opens it in your browser. The files are in `~/Desktop/mcp-music-studio`, or where `--output-dir` says |
+| `html` | Returns a small HTML page as an embedded resource. The page loads the player from the web |
 
-```json
-{
-  "mcpServers": {
-    "music-studio": {
-      "command": "npx",
-      "args": ["-y", "mcp-music-studio", "--stdio", "--render-mode", "browser"]
-    }
-  }
-}
-```
+`browser` and `html` give you the same player as the chat, for scores and for patterns: it waits for Play, saves files itself, and can join a live session.
 
-Clients without a widget also get a **click-to-play link** in the tool result, served by the hosted worker — no local render mode needed.
-</details>
+## HTTP mode
 
-<details>
-<summary>HTTP mode (<code>--host</code>, <code>--allow-origin</code>)</summary>
-
-Without `--stdio` the server listens over Streamable HTTP. That endpoint is **unauthenticated**, so it binds `127.0.0.1:3001` by default and only accepts browser requests from loopback origins.
+Without `--stdio` the server listens over Streamable HTTP, at `http://127.0.0.1:3001/mcp`. That endpoint is **unauthenticated**, so by default it is reached from this computer only, and browser pages from elsewhere are refused.
 
 | Flag | Default | Purpose |
 |------|---------|---------|
-| `--host ADDR` | `127.0.0.1` | Bind address. A non-loopback value prints a warning and turns off the SDK's DNS-rebinding protection — put a proxy that authenticates in front of it |
-| `--allow-origin ORIGIN` | loopback pages only | Extra CORS origins (comma-separated, repeatable; `*` opts back into a wildcard) |
+| `--host ADDR` | `127.0.0.1` | Bind address. Any other than this computer's own prints a warning and turns off the SDK's DNS-rebinding protection — put a proxy that authenticates in front of it |
+| `--allow-origin ORIGIN` | pages from this computer | The web origins that may call it, instead of the default (comma-separated, repeatable; `*` allows all) |
 | `PORT` (env) | `3001` | Listen port |
-
-</details>
 
 ---
 

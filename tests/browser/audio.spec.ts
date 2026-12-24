@@ -76,7 +76,6 @@ test("ABC renders, plays, stops, and exports audible WAV and score MIDI", async 
   await audible(frame);
   await frame.locator("#play").click();
   await silent(frame);
-  await frame.locator("#more-toggle").click();
   await frame.locator("#save-wav").click();
   assertWav(await exported(page, "audio/wav"));
   await frame.locator("#save-midi").click();
@@ -85,12 +84,12 @@ test("ABC renders, plays, stops, and exports audible WAV and score MIDI", async 
   expect(midi.includes(Buffer.from("MTrk"))).toBe(true);
 });
 
-test("Strudel visual preset remains audible, records WAV, and stops", async ({ page }) => {
+test("Strudel visual preset remains audible, saves WAV, and stops", async ({ page }) => {
   const frame = await mount(page, "strudel", {
     code: 'note("c3 e3 g3 c4").s("sine").gain(0.3)',
     visuals: "pianoroll", bpm: 120, autoplay: false,
   });
-  await expect(frame.locator("#status")).toContainText("Ready — click Play");
+  await expect(frame.locator("#status")).toContainText("Ready");
   await expect(frame.locator("#play-btn")).toBeEnabled();
   await frame.locator("#play-btn").click();
   await audible(frame);
@@ -100,11 +99,9 @@ test("Strudel visual preset remains audible, records WAV, and stops", async ({ p
     const c = document.querySelector<HTMLCanvasElement>("#test-canvas")!;
     return c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data.some((x, i) => i % 4 === 3 && x > 0);
   })).toBe(true);
-  await frame.locator("#record-btn").click();
-  await audible(frame);
-  await frame.locator("#record-btn").click();
-  await expect(frame.locator("#download-btn")).toBeEnabled();
-  await frame.locator("#download-btn").click();
+  // What only plays is saved; it is recorded where a hand has a part in it (scripts/verify-words.mjs).
+  await expect(frame.locator("#record-btn")).toBeHidden();
+  await frame.locator("#save-wav").click();
   assertWav(await exported(page, "audio/wav"));
   await frame.locator("#play-btn").click();
   await silent(frame);

@@ -8,6 +8,7 @@ const read = (rel: string) =>
 const ABC_CSS = read("src/mcp-app.css");
 const ABC_HTML = read("mcp-app.html");
 const STRUDEL = read("src/strudel-app.ts");
+const MARKS_CSS = read("src/marks/marks.css");
 const STRUDEL_CSS = read("src/strudel-app.css");
 
 const rules = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -21,11 +22,12 @@ const body = (source: string, signature: string) => {
 describe("display mode, container sizing, safe-area & responsive layout (both widgets)", () => {
   it.each([["mcp-app", ABC_CSS], ["strudel-app", STRUDEL_CSS]])("%s keeps clear of notches and clips sideways overflow", (label, css) => {
     const cleanCss = rules(css);
-    const main = cleanCss.match(/(^|\n)\.main \{[^}]*\}/)?.[0] ?? "";
+    // The page itself, and what stands at the foot of it.
+    const main = [...cleanCss.matchAll(/(?:^|\n)\.main(?: > \.foot)? \{[^}]*\}/g)].join("");
     for (const side of ["top", "right", "bottom", "left"]) expect(main, `${label} --safe-${side}`).toContain(`var(--safe-${side}, 0px)`);
     const htmlRule = cleanCss.match(/(^|\n)html \{[^}]*\}/)?.[0] ?? "";
     expect(htmlRule).toContain("overflow-x: clip;");
-    expect(htmlRule).toContain("text-size-adjust: 100%;");
+    expect(htmlRule + (rules(MARKS_CSS).match(/\nhtml \{[^}]*\}/)?.[0] ?? "")).toContain("text-size-adjust: 100%;");
   });
 
   // The sheet player's is checked in a browser: scripts/verify-sheet.mjs.
@@ -36,25 +38,24 @@ describe("display mode, container sizing, safe-area & responsive layout (both wi
     expect(source).toContain("const result = await app.requestDisplayMode({ mode: wanted });");
     expect(source).toMatch(/displayMode === "fullscreen" \? "inline" : "fullscreen"/);
     expect(source).toContain("if (result?.mode) displayMode = result.mode;");
-    expect(source).toMatch(/\} catch \{\s*setStatus\(\s*\n?\s*"Fullscreen isn't available here/);
+    expect(source).toMatch(/\} catch \{\s*setStatus\("this app has no room for more"/);
     expect(source).toContain("if (availableDisplayModes && !availableDisplayModes.includes(wanted))");
     expect(source).toMatch(/if \(ctx\.displayMode\) \{\s*\n\s*displayMode = ctx\.displayMode;/);
     expect(source).toContain("availableDisplayModes = ctx.availableDisplayModes;");
     expect(source).toContain("function syncFullscreenButton()");
-    expect(source).toMatch(/setAttribute\("aria-pressed", String\(isFullscreen\)\)/);
+    expect(source).toContain('controls.showFullscreen(displayMode === "fullscreen");');
 
     expect(source).toContain("resolveFrameSize(");
     expect(source).toContain("if (ctx.displayMode || ctx.containerDimensions) syncFrameSize();");
     expect(source).toMatch(/if \(result\?\.mode\) displayMode = result\.mode;\s*syncFullscreenButton\(\);\s*syncFrameSize\(\);/);
 
-    expect(source).toContain("applyHostFonts(ctx.styles.css.fonts)");
     expect(source).toContain("applySafeAreaInsets(ctx.safeAreaInsets)");
     expect(source).not.toMatch(/mainEl\.style\.padding/);
   });
 
-  it("falls back to system fonts when host sends none", () => {
-    expect(read("src/global.css")).toContain("font-family: var(--font-sans, system-ui, -apple-system, sans-serif);");
-    expect(STRUDEL_CSS).toContain("font-family: var(--font-sans, system-ui, -apple-system, sans-serif);");
+  it("brings its own faces, with one of the system's behind each", () => {
+    for (const [name, last] of [["text", "serif"], ["title", "serif"], ["mono", "monospace"]])
+      expect(MARKS_CSS).toMatch(new RegExp(`--${name}: "Studio [^;]*, ${last};`));
   });
 
   it("the sheet player's height never feeds back into itself, and its page scrolls by hand", () => {
@@ -66,20 +67,18 @@ describe("display mode, container sizing, safe-area & responsive layout (both wi
     expect(read("src/abc-guide.ts")).toContain("Put section labels on the first bar of a line and keep them short");
   });
 
-  it("strudel widget wraps toolbar, sizes stage cleanly, and keeps editor wrapping/theme ephemeral", () => {
+  it("strudel widget wraps its words, grows only to its cap, and keeps editor wrapping/theme ephemeral", () => {
     const css = rules(STRUDEL_CSS);
-    expect(css).toMatch(/\.toolbar \{[^}]*flex-wrap: wrap;/);
-    expect(css).toMatch(/\.control-btn \{[^}]*white-space: nowrap;/);
+    expect(css).toMatch(/\.last \.more \{[^}]*flex-wrap: wrap;/);
+    expect(rules(MARKS_CSS)).toMatch(/\.last \.press \{[^}]*white-space: nowrap;/);
+    expect(css).not.toMatch(/max-height:\s*\d+vh/);
     expect(css).not.toMatch(/min-height:\s*3\d\dpx/);
-    expect(css).toContain("height: var(--frame-max-height, 100%)");
+    expect(css).toContain("max-height: var(--frame-max-height, none)");
     expect(css).toContain('[data-frame="fill"] .main');
-    expect(css).toMatch(/\.cm-editor \{\s*height: 100% !important;/);
+    // The code is as long as it is; the page around it scrolls, never a box inside the page.
+    expect(css).toMatch(/\.cm-editor, \.cm-scroller \{ height: auto !important;/);
     expect(STRUDEL).not.toContain("sibling.style.minHeight");
 
-    expect(STRUDEL.slice(STRUDEL.indexOf("function syncEditorToWidth()"))).toContain(
-      'if (first) changeEditorSetting(editor, "isLineWrappingEnabled", true);',
-    );
-    expect(STRUDEL).toMatch(/currentTheme = null;\s*editorCompact = null;/);
     expect(STRUDEL.slice(STRUDEL.indexOf("function isCompactStage("))).toContain(
       'app.getHostContext()?.platform === "mobile"',
     );
@@ -88,8 +87,8 @@ describe("display mode, container sizing, safe-area & responsive layout (both wi
       /new ResizeObserver\(\(\) => \{\s*syncVizCanvasSize\(\);\s*onResize\(\);/,
     );
     const themeFn = body(STRUDEL, "function applyEditorTheme(");
-    expect(themeFn).toContain('changeEditorSetting(editor, "theme", wanted);');
-    expect(STRUDEL).toContain("const wanted = theme || DEFAULT_EDITOR_THEME;");
+    expect(themeFn).toContain("text.theme(wanted);");
+    expect(themeFn).toContain("const wanted = pendingTheme || themeFor(code, hostIsDark());");
   });
 });
 
@@ -97,9 +96,9 @@ describe("the Strudel widget", () => {
   it("stops on a cancel, and says so", () => {
     const cancel = STRUDEL.slice(STRUDEL.indexOf("app.ontoolcancelled = "));
     const cancelFn = cancel.slice(0, cancel.indexOf("\n};\n"));
-    expect(cancelFn).toContain("renderGeneration++;");
+    expect(cancelFn).toContain("overtake();");
     expect(cancelFn).toContain('pendingPartialCode = "";');
-    expect(cancelFn).toContain("getEditor()?.stop?.();");
-    expect(STRUDEL).toMatch(/if \(!started && !widgetState\.isRecording && !statusEl\.classList\.contains\("error"\)\) \{\s*setStatus\("Ready", "normal"\);/);
+    expect(cancelFn).toContain("getEditor()?.stop();");
+    expect(body(STRUDEL, "function followMusic(")).toContain('if (!playing && !widgetState.isRecording && (nobodyMisses || !statusEl.classList.contains("error"))) setStatus("Ready", "normal");');
   });
 });

@@ -289,8 +289,8 @@ describe("Opus gauntlet fixes", () => {
     expect(runs).toEqual(["B"]);
   });
 
-  it("the clock is what is heard now, a latency behind the scheduler", () => {
-    const { env } = createBrowserStageEnv({ getScheduler: () => ({ now: () => 8, latency: 0.1, cps: 2 }), isPlaying: () => true, tapArea: {} as HTMLElement, reportError: () => {} });
+  it("the clock is what is heard now, not what has been asked for", () => {
+    const { env } = createBrowserStageEnv({ clock: () => ({ heard: 7.8, asked: 8, cps: 2 }), isPlaying: () => true, tapArea: {} as HTMLElement, reportError: () => {} });
     expect(env.audibleCycle()).toBeCloseTo(7.8);
   });
 
@@ -299,7 +299,7 @@ describe("Opus gauntlet fixes", () => {
     const reportSpeech = vi.fn();
     vi.stubGlobal("samples", samples);
     vi.stubGlobal("fetch", async () => new Response("the month's budget is used up", { status: 429 }));
-    const { env, speechReady } = createBrowserStageEnv({ getScheduler: () => null, isPlaying: () => false, tapArea: {} as HTMLElement, reportError: () => {}, ttsOrigin: "https://example.test", reportSpeech });
+    const { env, speechReady } = createBrowserStageEnv({ clock: () => null, isPlaying: () => false, tapArea: {} as HTMLElement, reportError: () => {}, ttsOrigin: "https://example.test", reportSpeech });
     env.registerSample!("say_1", "https://example.test/tts?text=hi");
     await speechReady(1000);
     vi.unstubAllGlobals();
@@ -315,7 +315,7 @@ describe("Opus gauntlet fixes", () => {
       getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 200 }),
     };
     const { env } = createBrowserStageEnv({
-      getScheduler: () => null,
+      clock: () => null,
       isPlaying: () => false,
       tapArea: area,
       reportError: () => {},

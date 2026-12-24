@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { safeJsonForScript } from "../src/shared/safe-json";
 import { smallPage, wholePage } from "../src/shared/standalone";
-import { generateStrudelPlayerHtml } from "../src/strudel-browser-fallback";
 
 // safeJsonForScript is shared, not copied: two implementations of one escape drift apart.
 
@@ -11,9 +10,9 @@ const SRC = join(import.meta.dirname, "..", "src");
 const read = (name: string) => readFileSync(join(SRC, name), "utf8");
 
 describe("every page with a payload in it", () => {
-  it.each(["strudel-browser-fallback.ts", "shared/standalone.ts"])("%s uses the shared helper", (file) => {
-    expect(read(file)).toMatch(/import \{ safeJsonForScript \} from "\.\/(shared\/)?safe-json\.js"/);
-    expect(read(file)).not.toMatch(/function safeJsonForScript/);
+  it("uses the shared helper", () => {
+    expect(read("shared/standalone.ts")).toMatch(/import \{ safeJsonForScript \} from "\.\/safe-json\.js"/);
+    expect(read("shared/standalone.ts")).not.toMatch(/function safeJsonForScript/);
   });
 });
 
@@ -35,19 +34,7 @@ describe("the escaping the pages actually rely on", () => {
   // tags is the check that catches a breakout regardless of what it says.
   const scriptTags = (html: string) => (html.match(/<\/?script/gi) ?? []).length;
 
-  it("keeps a breakout payload inert in the Strudel page", () => {
-    const benign = generateStrudelPlayerHtml({ code: 's("bd")' });
-    const hostile = generateStrudelPlayerHtml({ code: BREAKOUT });
-
-    expect(scriptTags(hostile)).toBe(scriptTags(benign));
-    const match = hostile.match(
-      /<script type="application\/json" id="init-data">([\s\S]*?)<\/script>/,
-    );
-    // Still the exact pattern the user wrote, after the round trip.
-    expect(JSON.parse(match![1]!).code).toBe(BREAKOUT);
-  });
-
-  it.each([["whole", (args: object) => wholePage("<html><head></head><body></body></html>", args)], ["small", smallPage]])("keeps a breakout payload inert in the %s sheet page", (_which, page) => {
+  it.each([["whole", (args: object) => wholePage("<html><head></head><body></body></html>", args)], ["small", (args: object) => smallPage("score", args)]])("keeps a breakout payload inert in the %s page", (_which, page) => {
     const hostile = page({ abcNotation: `X:1\nT:${BREAKOUT}\nK:C\nCDEF|` });
     expect(scriptTags(hostile)).toBe(scriptTags(page({ abcNotation: "X:1\nT:Fine\nK:C\nCDEF|" })));
     expect(JSON.parse(hostile.match(/<script id="piece" type="application\/json">([\s\S]*?)<\/script>/)![1]!).abcNotation).toContain(BREAKOUT);
@@ -55,5 +42,12 @@ describe("the escaping the pages actually rely on", () => {
 
   it("puts a piece into the page as it is, dollar signs and all", () => {
     expect(wholePage("<head></head>", { title: "$& $1 $$" })).toContain('"$\\u0026 $1 $$"');
+  });
+
+  it("carries Strudel as one script, whatever is written in it", () => {
+    const page = wholePage("<head></head>", { title: "x" }, 'const s = "</script><b>$&", t = "</SCRIPT>";');
+    expect(page.match(/<\/script>/gi)).toHaveLength(2);
+    expect(page).toContain('const s = "<\\/script><b>$&", t = "<\\/SCRIPT>";');
+    expect(wholePage("<head></head>", { title: "x" }).match(/<\/script>/gi)).toHaveLength(1);
   });
 });

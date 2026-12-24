@@ -11,9 +11,10 @@ import {
   MAX_REMEMBER_PER_EVALUATION,
   MAX_REMEMBER_WAITING,
 } from "../src/shared/remember-store";
-import { settle, spliceAt } from "../src/shared/splice";
-import { evalStrudelSandboxed, queryHaps } from "../src/shared/strudel-eval";
+import { evalStrudel, queryHaps } from "../src/shared/strudel-eval";
 import { validateStrudelInProcess } from "../src/shared/strudel-validate-core";
+import type { Piece } from "../src/strudel/engine";
+import { Transport } from "../src/strudel/transport";
 import { STRUDEL_GALLERY } from "../src/strudel-gallery";
 import { STAGE_GUIDES } from "../src/strudel-guide-stage";
 import { createStageHarness } from "./helpers/studio-harness";
@@ -310,63 +311,22 @@ describe("remember() — transactions at the swap's bar & provisional activation
   });
 });
 
-describe("remember() — splice integration & query exception recovery", () => {
-  it("#3: a query crossing the bar plays old state before and merged state from the bar", () => {
+describe("remember() — a swap on its bar", () => {
+  it("#3: the last notes before the bar hear the old state, the first ones after it the merged one", () => {
     const h = createStageHarness();
     let old: any;
     h.run(() => { old = h.g.remember("n", 0); });
-    const oldPat = signal(() => old.value).segment(16);
     let next: any;
     const token = h.run(() => { next = h.g.remember("n", 0, { merge: () => 9 }); }, { deferState: true });
-    const spliced = spliceAt(oldPat, signal(() => next.value).segment(16), 1, stack as any, -Infinity, () => h.stage.activateState(token, 1));
-    const got = onsets(spliced, 0.9, 1.1);
-    expect(got).toContain("0.9375:0");
-    expect(got).toContain("1:9");
+    let now = 1, tick = () => {};
+    const heard: string[] = [];
+    const transport = new Transport({ now: () => now, onNote: (hap) => heard.push(`${Number(hap.whole!.begin)}:${hap.value}`), setInterval: (f) => { tick = f; }, clearInterval: () => {} });
+    const piece = (state: () => any) => ({ pattern: signal(() => state().value).segment(16), cps: 0.5 }) as unknown as Piece;
+    transport.play(piece(() => old));
+    transport.play(piece(() => next), { at: 1, onArrive: () => h.stage.activateState(token, 1) });
+    for (let i = 0; i < 30; i++) { now += 0.1; tick(); }
+    expect(heard.slice(0, 18)).toEqual(Array.from({ length: 18 }, (_, i) => `${i / 16}:${i < 16 ? 0 : 9}`));
     expect(old.value).toBe(9);
-  });
-
-  it("P2c & settle: query exceptions never re-run pre-bar arcs after hook, and settle() fires unfired hooks", () => {
-    let state = 0;
-    let fires = 0;
-    let thrown = false;
-    const reader = signal(() => state).segment(16);
-    const flaky = new (Pattern as any)((st: any) => {
-      if (!thrown) { thrown = true; throw new Error("one-time"); }
-      return reader.query(st);
-    });
-    const hooked: any = spliceAt(reader, flaky, 1, stack, -Infinity, () => { fires++; state = 9; });
-    const seen: string[] = [];
-    for (const [b, e] of [[0.9, 1.1], [1.1, 1.3]] as const) {
-      try { for (const hap of hooked.queryArc(b, e)) seen.push(`${Number(hap.whole.begin)}:${hap.value}`); } catch {}
-    }
-    expect(fires).toBe(1);
-    expect(seen.filter((s) => Number(s.split(":")[0]) < 1 && s.endsWith(":9"))).toEqual([]);
-
-    // Pre-bar exception leaves hook unfired until retry succeeds
-    let preFires = 0;
-    let preState = 0;
-    let preThrown = false;
-    const preReader = signal(() => preState).segment(16);
-    const flakyOld = new (Pattern as any)((st: any) => {
-      if (!preThrown) { preThrown = true; throw new Error("one-time"); }
-      return preReader.query(st);
-    });
-    const plainStack = (...pats: any[]) => new (Pattern as any)((st: any) => pats.flatMap((p) => p.query(st)));
-    const preHooked: any = spliceAt(flakyOld, preReader, 1, plainStack as any, -Infinity, () => { preFires++; preState = 9; });
-    const q = (b: number, e: number) => preHooked.query(new (State as any)(new (TimeSpan as any)(b, e)));
-    expect(() => q(0.9, 1.1)).toThrow();
-    expect(preFires).toBe(0);
-    const values = q(0.9, 1.1).map((hap: any) => `${Number(hap.whole.begin)}:${hap.value}`);
-    expect(preFires).toBe(1);
-    expect(values).toContain("0.9375:0");
-    expect(values).toContain("1:9");
-
-    // settle() fires unfired boundary hook once
-    let sFires = 0;
-    const sHooked: any = spliceAt(signal(() => 0).segment(4), signal(() => 0).segment(4), 2, stack, -Infinity, () => sFires++);
-    expect(settle(sHooked, 2.5)).not.toBe(sHooked);
-    settle(sHooked, 3);
-    expect(sFires).toBe(1);
   });
 });
 
@@ -546,7 +506,7 @@ describe("remember() — attribution, snapshot, frozen JSON & validation", () =>
 
 describe("remember() through the real transpiler, validator, and gallery pieces", () => {
   it("evaluates with Strudel's transpiler untouched and resets per validation run", async () => {
-    const { pattern, error } = await evalStrudelSandboxed(`
+    const { pattern, error } = await evalStrudel(`
       const d = remember("notes", { n: 60, mode: "up" }, { merge: v => { v.n = 64 }, label: 'up a third' })
       note(signal(() => d.value.mode === 'up' ? d.value.n : 0).segment(1))
     `);
@@ -558,8 +518,8 @@ describe("remember() through the real transpiler, validator, and gallery pieces"
       onFrame(() => d.set(d.value + 1))
       note(signal(() => 60 + d.value).segment(1))
     `;
-    const a = await evalStrudelSandboxed(countCode);
-    const b = await evalStrudelSandboxed(countCode);
+    const a = await evalStrudel(countCode);
+    const b = await evalStrudel(countCode);
     expect(queryHaps(a.pattern, 1).haps[0].value.note).toBe(61);
     expect(queryHaps(b.pattern, 1).haps[0].value.note).toBe(61);
   });
@@ -588,13 +548,7 @@ describe("remember() through the real transpiler, validator, and gallery pieces"
     const lazyRes = await validate(lazyCode);
     expect(lazyRes.ok).toBe(true);
     expect(lazyRes.warnings?.join(" ") ?? "").not.toMatch(/declared twice/);
-    expect(queryHaps((await evalStrudelSandboxed(lazyCode)).pattern, 1).haps.map((x: any) => x.value.note)).toEqual([99]);
-
-    const loopCode = "remember('n', 0, { merge: () => { const t = Date.now(); while (Date.now() - t < 600) {} return 1 } })\ns(\"bd\")";
-    const started = Date.now();
-    const { error } = await evalStrudelSandboxed(loopCode, { timeoutMs: 80 });
-    expect(Date.now() - started).toBeLessThan(500);
-    expect(String((error as Error)?.message ?? error)).toMatch(/timed out/i);
+    expect(queryHaps((await evalStrudel(lazyCode)).pattern, 1).haps.map((x: any) => x.value.note)).toEqual([99]);
   });
 
   it("#4: Trade a Beat and the guide recipe play every lit cell", async () => {
@@ -603,7 +557,7 @@ describe("remember() through the real transpiler, validator, and gallery pieces"
     const steps = (row: number[]) => row.flatMap((v, i) => (v ? [i / 8] : []));
 
     const piece = STRUDEL_GALLERY.find((p) => p.id === "trade-a-beat")!;
-    const { pattern, error } = await evalStrudelSandboxed(piece.code);
+    const { pattern, error } = await evalStrudel(piece.code);
     expect(error).toBeUndefined();
     const { haps } = queryHaps(pattern, 1);
     expect(rowOnsets(haps, "bd")).toEqual(steps([1, 0, 0, 0, 1, 0, 1, 0]));
@@ -614,7 +568,7 @@ describe("remember() through the real transpiler, validator, and gallery pieces"
     const text = (STAGE_GUIDES as Record<string, string>).interactive;
     const start = text.indexOf("await initHydra()\nconst ROWS");
     const end = text.indexOf("\n\n", text.indexOf("stack(...ROWS.map", start));
-    const guideRes = await evalStrudelSandboxed(text.slice(start, end));
+    const guideRes = await evalStrudel(text.slice(start, end));
     expect(guideRes.error).toBeUndefined();
     const guideHaps = queryHaps(guideRes.pattern, 1).haps;
     expect(rowOnsets(guideHaps, "sd")).toEqual(steps([0, 0, 1, 0, 0, 0, 1, 0]));

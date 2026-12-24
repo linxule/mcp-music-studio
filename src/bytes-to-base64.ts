@@ -1,3 +1,10 @@
+/** Browsers of the last years do both ways themselves, in a twentieth of the time: a minute of sound is 11 MB, and music plays meanwhile. */
+type Native = { toBase64?(): string };
+export function base64ToBytes(text: string): Uint8Array<ArrayBuffer> {
+  const { fromBase64 } = Uint8Array as { fromBase64?(text: string): Uint8Array<ArrayBuffer> };
+  return fromBase64 ? fromBase64.call(Uint8Array, text) : Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+}
+
 /**
  * Base64-encode raw bytes for host-mediated downloads (`app.downloadFile`).
  *
@@ -5,6 +12,8 @@
  * `String.fromCharCode(...)`.
  */
 export function bytesToBase64(bytes: Uint8Array): string {
+  const native = (bytes as Native).toBase64?.();
+  if (native !== undefined) return native;
   let binary = "";
   const chunk = 8192;
   for (let i = 0; i < bytes.length; i += chunk) {
@@ -57,6 +66,8 @@ export async function bytesToBase64Async(
   bytes: Uint8Array,
   maybeYield: () => Promise<void> = timeSlicer(),
 ): Promise<string> {
+  const native = (bytes as Native).toBase64?.();
+  if (native !== undefined) return native;
   const parts: string[] = [];
   for (let i = 0; i < bytes.length; i += ASYNC_SLICE_BYTES) {
     if (i > 0) await maybeYield();

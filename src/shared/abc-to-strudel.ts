@@ -1,18 +1,22 @@
 // =============================================================================
 // convert-abc-to-strudel — bridge the two studio modes
 //
-// Turns one voice of a scored ABC tune into a Strudel mini-notation pattern, so a
-// play-sheet-music composition can be remixed live with play-live-pattern.
+// Turns a scored ABC tune into Strudel mini-notation, a named line for each voice, so
+// a play-sheet-music composition can be remixed live with play-live-pattern.
 //
 // Time, pitch, ties and tuplets come from the Score. This file only writes
 // Strudel: a bar is one cycle, and a note's share of it is its `@` weight.
 // =============================================================================
 
+import { oneLine, quoted, several, theirs } from "./theirs.js";
+import { GM_PROGRAM_SOUNDS } from "./gm-sounds.js";
 import { DRUMS } from "../sound/gm.js";
-import { ZERO, add, equal, sub, toNumber, type Ratio } from "../score/ratio.js";
+import { notATune } from "../score/check.js";
+import { ZERO, add, equal, ratio, sub, toNumber, type Ratio } from "../score/ratio.js";
 import type { Score, ScoreBar, ScoreNote, ScoreVoice } from "../score/read.js";
 import { signIn } from "../score/unroll.js";
-import { asciiChordSymbol, irealChordSymbol, isChordSymbol } from "./harmony.js";
+import { asRecorded, INSTRUMENTS } from "../strudel/instrument-names.js";
+import { asciiChordSymbol, irealChordSymbol, isChordSymbol, slashBass } from "./harmony.js";
 
 // -----------------------------------------------------------------------------
 // Public API types
@@ -20,7 +24,7 @@ import { asciiChordSymbol, irealChordSymbol, isChordSymbol } from "./harmony.js"
 
 export interface AbcToStrudelArgs {
   abcNotation: string;
-  /** 1-based voice index across all staves of the tune. */
+  /** One voice only, counted from 1 across all staves. All of them when it is left out. */
   voice?: number;
   /** Strudel sound for the melody line (a GM soundfont name). */
   sound?: string;
@@ -30,7 +34,7 @@ export interface AbcToStrudelSuccess {
   ok: true;
   /** Runnable Strudel code (setcps + note + optional chord lines). */
   code: string;
-  /** One mini-notation group per bar, e.g. `[c4@2 d4 e4]`. */
+  /** One mini-notation group per bar, e.g. `[c4@2 d4 e4]`. Of the first voice, as are the chords. */
   bars: string[];
   /**
    * Chord symbols per bar in ABC/lead-sheet spelling, carried forward when a bar
@@ -39,7 +43,7 @@ export interface AbcToStrudelSuccess {
    * respelled for Strudel's voicing dictionary (`Cmaj7` there is `C^7`).
    */
   chords: string[];
-  /** Features that could not survive the conversion. */
+  /** What the pattern does not play as the sheet player does. Empty only when it plays the same notes at the same time. */
   dropped: string[];
   /** How many voices the tune has, across all staves. */
   voiceCount: number;
@@ -62,67 +66,7 @@ export const CHORD_STRUDEL_SOUND = "gm_epiano1";
 // Sound names
 // -----------------------------------------------------------------------------
 
-/**
- * GM program number → Strudel soundfont name, indexed by program (0–127).
- *
- * ABC's `%%MIDI program 73` and Strudel's `gm_flute` name the same instrument;
- * without this table a flute part converted to a piano with nothing said about
- * it. The names are Strudel's own spellings — several differ from the GM
- * caption (program 0 is `gm_piano`, not `gm_acoustic_grand_piano`; 4 is
- * `gm_epiano1`; 23 is `gm_bandoneon`) — and a test checks every one of them
- * against the pinned REPL bundle's sound list.
- */
-export const GM_PROGRAM_SOUNDS: readonly string[] = [
-  // 0–7 piano
-  "gm_piano", "gm_piano" /* gm_bright_acoustic_piano is not in the REPL bundle */, "gm_piano" /* gm_electric_grand_piano is not in the REPL bundle */, "gm_piano" /* gm_honky_tonk_piano is not in the REPL bundle */,
-  "gm_epiano1", "gm_epiano2", "gm_harpsichord", "gm_clavinet",
-  // 8–15 chromatic percussion
-  "gm_celesta", "gm_glockenspiel", "gm_music_box", "gm_vibraphone",
-  "gm_marimba", "gm_xylophone", "gm_tubular_bells", "gm_dulcimer",
-  // 16–23 organ
-  "gm_drawbar_organ", "gm_percussive_organ", "gm_rock_organ", "gm_church_organ",
-  "gm_reed_organ", "gm_accordion", "gm_harmonica", "gm_bandoneon",
-  // 24–31 guitar
-  "gm_acoustic_guitar_nylon", "gm_acoustic_guitar_steel", "gm_electric_guitar_jazz",
-  "gm_electric_guitar_clean", "gm_electric_guitar_muted", "gm_overdriven_guitar",
-  "gm_distortion_guitar", "gm_guitar_harmonics",
-  // 32–39 bass
-  "gm_acoustic_bass", "gm_electric_bass_finger", "gm_electric_bass_pick", "gm_fretless_bass",
-  "gm_slap_bass_1", "gm_slap_bass_2", "gm_synth_bass_1", "gm_synth_bass_2",
-  // 40–47 strings
-  "gm_violin", "gm_viola", "gm_cello", "gm_contrabass",
-  "gm_tremolo_strings", "gm_pizzicato_strings", "gm_orchestral_harp", "gm_timpani",
-  // 48–55 ensemble
-  "gm_string_ensemble_1", "gm_string_ensemble_2", "gm_synth_strings_1", "gm_synth_strings_2",
-  "gm_choir_aahs", "gm_voice_oohs", "gm_synth_choir", "gm_orchestra_hit",
-  // 56–63 brass
-  "gm_trumpet", "gm_trombone", "gm_tuba", "gm_muted_trumpet",
-  "gm_french_horn", "gm_brass_section", "gm_synth_brass_1", "gm_synth_brass_2",
-  // 64–71 reed
-  "gm_soprano_sax", "gm_alto_sax", "gm_tenor_sax", "gm_baritone_sax",
-  "gm_oboe", "gm_english_horn", "gm_bassoon", "gm_clarinet",
-  // 72–79 pipe
-  "gm_piccolo", "gm_flute", "gm_recorder", "gm_pan_flute",
-  "gm_blown_bottle", "gm_shakuhachi", "gm_whistle", "gm_ocarina",
-  // 80–87 synth lead
-  "gm_lead_1_square", "gm_lead_2_sawtooth", "gm_lead_3_calliope", "gm_lead_4_chiff",
-  "gm_lead_5_charang", "gm_lead_6_voice", "gm_lead_7_fifths", "gm_lead_8_bass_lead",
-  // 88–95 synth pad
-  "gm_pad_new_age", "gm_pad_warm", "gm_pad_poly", "gm_pad_choir",
-  "gm_pad_bowed", "gm_pad_metallic", "gm_pad_halo", "gm_pad_sweep",
-  // 96–103 synth effects
-  "gm_fx_rain", "gm_fx_soundtrack", "gm_fx_crystal", "gm_fx_atmosphere",
-  "gm_fx_brightness", "gm_fx_goblins", "gm_fx_echoes", "gm_fx_sci_fi",
-  // 104–111 ethnic
-  "gm_sitar", "gm_banjo", "gm_shamisen", "gm_koto",
-  "gm_kalimba", "gm_bagpipe", "gm_fiddle", "gm_shanai",
-  // 112–119 percussive
-  "gm_tinkle_bell", "gm_agogo", "gm_steel_drums", "gm_woodblock",
-  "gm_taiko_drum", "gm_melodic_tom", "gm_synth_drum", "gm_reverse_cymbal",
-  // 120–127 sound effects
-  "gm_guitar_fret_noise", "gm_breath_noise", "gm_seashore", "gm_bird_tweet",
-  "gm_telephone", "gm_helicopter", "gm_applause", "gm_gunshot",
-];
+export { GM_PROGRAM_SOUNDS };
 
 /** Strudel soundfont name for a GM program number, or null if out of range. */
 export function soundForProgram(program: number): string | null {
@@ -221,6 +165,8 @@ interface ChordEvent {
   abc: string;
   /** Spelling Strudel's voicing dictionary accepts, e.g. `C^7`. Null when it has none. */
   ireal: string | null;
+  /** The note under a slash chord, `f#2` for `D/F#`. */
+  bass: string | null;
 }
 
 export function normalizeChordSymbol(name: string): string {
@@ -234,12 +180,12 @@ function readChords(notes: readonly ScoreNote[], bar: ScoreBar, dropped: Set<str
     if (!raw) continue;
     const abc = normalizeChordSymbol(raw);
     if (!isChordSymbol(abc)) {
-      dropped.add(`chord symbol "${raw}" (not a chord tonal can read)`);
+      dropped.add(`chord symbol ${quoted(raw, 40)} (not a chord tonal can read)`);
       continue;
     }
     const ireal = irealChordSymbol(abc);
-    if (!ireal) dropped.add(`chord symbol "${abc}" has no Strudel voicing (that cycle is silent)`);
-    if (events.at(-1)?.abc !== abc) events.push({ at: sub(note.at, bar.at), abc, ireal });
+    if (!ireal) dropped.add(`chord symbol ${quoted(abc, 40)} has no Strudel voicing (that cycle is silent)`);
+    if (events.at(-1)?.abc !== abc) events.push({ at: sub(note.at, bar.at), abc, ireal, bass: slashBass(abc) });
   }
   return events;
 }
@@ -253,8 +199,9 @@ function renderChords(events: readonly ChordEvent[], length: Ratio, spelling: (e
 // Conversion
 // -----------------------------------------------------------------------------
 
+interface Metre { num: number; den: number }
 /** `C` is 4/4, `C|` is 2/2, and free time is counted as 4/4. */
-function metre(signature: string): { num: number; den: number } {
+function metre(signature: string): Metre {
   if (signature === "C|") return { num: 2, den: 2 };
   const [, top, bottom] = /^([\d+]+)\/(\d+)$/.exec(signature) ?? [];
   return top ? { num: top.split("+").reduce((sum, n) => sum + Number(n), 0), den: Number(bottom) } : { num: 4, den: 4 };
@@ -279,8 +226,24 @@ function steps(notes: readonly ScoreNote[], before: ScoreNote | undefined, octav
   return slots;
 }
 
-function reportLosses(score: Score, voice: ScoreVoice, n: number, voices: ScoreVoice[], dropped: Set<string>): void {
-  const { notes, bars } = voice;
+const MOST_BARS = 4;
+/** A length as the tune counts: four eighths in 6/8 are 4/8, and in 4/4 they are 2/4. */
+const counted = ({ n, d }: Ratio, den: number): string => { const by = BigInt(den); return by % d === 0n ? `${(n * by) / d}/${den}` : `${n}/${d}`; };
+/** Bars that are not as long as a cycle lasts, and are made to. A pickup at either end has words of its own, and so has a new metre. */
+function uneven({ bars }: ScoreVoice, { num, den }: Metre): string | null {
+  const cycle = ratio(num, den);
+  const changes = new Set(bars.map((b) => b.signature)).size > 1, short = (bar: ScoreBar) => toNumber(bar.length) < toNumber(cycle);
+  const its = bars.filter((bar, i) => !equal(bar.length, changes && bar.meter ? bar.meter : cycle) && !(bars.length > 1 && (i === 0 || i === bars.length - 1) && short(bar)));
+  if (!its.length) return null;
+  const said = its.slice(0, MOST_BARS).map((bar) => `bar ${bar.index + 1} is ${counted(bar.length, den)} long`), more = its.length - said.length;
+  const all = more ? [...said, `${more} more bar${more > 1 ? "s are" : " is"} not as long as the others`] : said;
+  return `${all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all.at(-1)}, and each` : `${all[0]} and`} is made one cycle, as long as a bar of ${num}/${den}`;
+}
+
+function reportLosses(score: Score, voice: ScoreVoice, n: number, one: Metre, dropped: Set<string>): void {
+  const { notes, bars } = voice, cycle = ratio(one.num, one.den);
+  const odd = uneven(voice, one);
+  if (odd) dropped.add(`${score.voices.filter((v) => v.over === null).length > 1 ? `voice ${n}: ` : ""}${odd}`);
   if (bars.some((b) => b.ending || (b.open + b.close).includes(":"))) dropped.add("repeats and alternate endings (bars are emitted in source order)");
   if ([...bars.flatMap((b) => b.marks ?? []), ...notes.flatMap((x) => [...x.marks, ...x.text])].some((words) => /^d[cs]/.test(signIn(words) ?? ""))) dropped.add("D.C. and D.S. (bars are emitted in source order)");
   if (new Set(bars.map((b) => b.signature)).size > 1) dropped.add("meter changes (every bar becomes one cycle)");
@@ -297,92 +260,144 @@ function reportLosses(score: Score, voice: ScoreVoice, n: number, voices: ScoreV
   const directives = score.directives.filter((d) => d.voice === null || d.voice === voice.id);
   for (const { command, params } of directives) {
     const value = Number(params.at(-1));
-    if (command === "program" && soundForProgram(value) === null) dropped.add(`%%MIDI program ${params.join(" ")} (not a GM program)`);
-    if (command === "transpose" && value % 12 !== 0) dropped.add(`%%MIDI transpose ${params.join(" ")} (only whole octaves are carried over)`);
+    if (command === "program" && soundForProgram(value) === null) dropped.add(`%%MIDI program ${theirs(params.join(" "), 40)} (not a GM program)`);
+    if (command === "transpose" && value % 12 !== 0) dropped.add(`%%MIDI transpose ${theirs(params.join(" "), 40)} (only whole octaves are carried over)`);
   }
   const others = new Set(directives.map((d) => d.command).filter((c) => c !== "program" && c !== "channel" && !c.endsWith("transpose")));
-  if (others.size) dropped.add(`%%MIDI ${[...others].join(", ")} (ABC's own accompaniment — write it as extra Strudel layers instead)`);
-  if (voices.length > 1) dropped.add(`${voices.length - 1} other voice${voices.length === 2 ? "" : "s"} (re-run with voice: 2…${voices.length})`);
+  if (others.size) dropped.add(`%%MIDI ${several([...others].map((c) => theirs(c, 24)))} (ABC's own accompaniment — write it as extra Strudel layers instead)`);
 
-  const { num, den } = metre(bars[0]!.signature);
-  const short = (bar: ScoreBar) => toNumber(bar.length) < num / den - 1e-9;
+  const short = (bar: ScoreBar) => toNumber(bar.length) < toNumber(cycle) - 1e-9;
   if (bars.length > 1 && short(bars[0]!)) dropped.add("pickup bar is stretched to a full cycle");
   if (bars.length > 1 && short(bars.at(-1)!)) dropped.add("final bar is a pickup — Strudel will stretch it to a full cycle");
 }
 
-export function convertAbcToStrudel(args: AbcToStrudelArgs, score: Score): AbcToStrudelResult {
-  if (!args.abcNotation?.trim()) return { ok: false, error: "No ABC notation supplied." };
-  const errors = score.problems.filter((p) => p.severe).map((p) => (p.line === undefined ? p.message : `Line ${p.line}: ${p.message}`));
-  if (errors.length) return { ok: false, error: `ABC notation has errors:\n${[...new Set(errors)].join("\n")}` };
+interface Line {
+  n: number;
+  bars: string[];
+  chords: string[];
+  voicings: string[];
+  /** What slash chords want under them, a string for each bar; `~` where there is nothing. */
+  basses: string[];
+  /** Its first note's. */
+  program: number;
+}
 
-  const voices = score.voices.filter((v) => v.over === null);
-  const n = Math.max(1, Math.floor(args.voice ?? 1));
-  const voice = voices[n - 1];
-  if (!voices.length) return { ok: false, error: "No music staves found in that ABC." };
-  if (!voice) return { ok: false, error: `Voice ${n} not found — this tune has ${voices.length} voice${voices.length === 1 ? "" : "s"}.` };
-  if (!voice.notes.some((note) => note.pitches.length))
-    return { ok: false, error: `Voice ${n} has no playable notes. Check the voice number, or that the ABC body has music after the K: line.` };
-
-  const dropped = new Set<string>();
+/** One voice, a string for each bar. */
+function lineOf(score: Score, voice: ScoreVoice, n: number, dropped: Set<string>): Line {
   const transposes = score.directives.filter((d) => d.command === "transpose" && (d.voice === null || d.voice === voice.id));
   const octaves = (note: ScoreNote) => {
     const by = Number(transposes.findLast((d) => d.offset < note.id)?.params.at(-1) ?? 0) / 12;
     return Number.isInteger(by) ? by : 0;
   };
-
-  const bars: string[] = [];
-  const chords: string[] = [];
-  const voicings: string[] = [];
-  const REST: ChordEvent = { at: ZERO, abc: "~", ireal: null };
-  let chord = REST;
+  const line: Line = { n, bars: [], chords: [], voicings: [], basses: [], program: voice.notes.find((x) => x.pitches.length)!.program };
+  let chord: ChordEvent = { at: ZERO, abc: "~", ireal: null, bass: null };
   let last: ScoreNote | undefined;
   const inBar = voice.bars.map((): ScoreNote[] => []);
   for (const note of voice.notes) inBar[note.bar]!.push(note);
   for (const bar of voice.bars) {
     const notes = inBar[bar.index]!;
-    bars.push(notes.some((note) => note.pitches.length) ? renderBar(steps(notes, last, octaves, dropped), bar.signature) : "~");
+    line.bars.push(notes.some((note) => note.pitches.length) ? renderBar(steps(notes, last, octaves, dropped), bar.signature) : "~");
     last = notes.at(-1);
     // A chord lasts until the next one, so a bar that begins before its first symbol begins with the last bar's.
     const events = readChords(notes, bar, dropped);
     if (!events.length || !equal(events[0]!.at, ZERO)) events.unshift({ ...chord, at: ZERO });
-    chords.push(renderChords(events, bar.length, (e) => e.abc));
-    voicings.push(renderChords(events, bar.length, (e) => e.ireal ?? "~"));
+    line.chords.push(renderChords(events, bar.length, (e) => e.abc));
+    line.voicings.push(renderChords(events, bar.length, (e) => e.ireal ?? "~"));
+    line.basses.push(events.some((e) => e.bass) ? renderChords(events, bar.length, (e) => e.bass ?? "~") : "~");
     chord = events.at(-1)!;
   }
-  reportLosses(score, voice, n, voices, dropped);
+  return line;
+}
 
+/** `gm_electric_bass_finger` is `electricBassFinger`. */
+const camel = (words: string) => (words.replace(/^gm_/, "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").match(/[A-Za-z][A-Za-z0-9]*/g) ?? []).map((w, i) => (i ? w.charAt(0).toUpperCase() : w.charAt(0).toLowerCase()) + w.slice(1)).join("").slice(0, 24);
+
+/** What a voice is called in the code: what its author called it, or else its instrument. Never a word that Strudel or JavaScript has. */
+function nameLines(lines: readonly Line[], voices: readonly ScoreVoice[]): string[] {
+  const taken = new Set(["chords", "basses"]);
+  return lines.map(({ n, program }) => {
+    const own = camel(voices[n - 1]!.name ?? "");
+    const word = `${program === DRUMS ? "drums" : own.length > 3 ? own : camel(INSTRUMENTS.find((it) => it.program === program)?.name ?? GM_PROGRAM_SOUNDS[program] ?? "part")}Line`;
+    let name = word;
+    for (let i = 2; taken.has(name); i++) name = `${word}${i}`;
+    taken.add(name);
+    return name;
+  });
+}
+
+/** Nobody reads more losses than this. */
+const MOST_DROPPED = 16;
+/** A chord has four or five notes where the tune has one: at the same gain it would be louder. */
+const CHORD_GAIN = 0.4;
+
+export function convertAbcToStrudel(args: AbcToStrudelArgs, score: Score): AbcToStrudelResult {
+  if (!args.abcNotation?.trim()) return { ok: false, error: "No ABC notation supplied." };
+  const errors = score.problems.filter((p) => p.severe).map((p) => (p.line === undefined ? oneLine(p.message, 240) : `Line ${p.line}: ${oneLine(p.message, 240)}`));
+  if (errors.length) return { ok: false, error: `ABC notation has errors:\n${[...new Set(errors)].slice(0, 16).join("\n")}` };
+
+  const words = notATune(score);
+  if (words) return { ok: false, error: words };
+
+  const voices = score.voices.filter((v) => v.over === null), sounds = (v: ScoreVoice) => v.notes.some((note) => note.pitches.length);
+  if (!voices.length) return { ok: false, error: "No music staves found in that ABC." };
+  const only = args.voice === undefined ? null : Math.max(1, Math.floor(args.voice));
+  if (only && !voices[only - 1]) return { ok: false, error: `Voice ${only} not found — this tune has ${voices.length} voice${voices.length === 1 ? "" : "s"}.` };
+  if (!(only ? sounds(voices[only - 1]!) : voices.some(sounds)))
+    return { ok: false, error: `${only ? `Voice ${only}` : "That ABC"} has no playable notes. Check ${only ? "the voice number, or " : ""}that the ABC body has music after the K: line.` };
+
+  const dropped = new Set<string>();
+  const parts = voices.flatMap((voice, i) => ((only ? i === only - 1 : sounds(voice)) ? [lineOf(score, voice, i + 1, dropped)] : []));
+  const lead = parts[0]!, harmony = parts.find(({ chords }) => chords.some((c) => c !== "~"));
   // One bar is one cycle, so the speed comes from the bar's length in quarter notes.
-  const { num, den } = metre(voice.bars[0]!.signature);
-  const quarters = (num * 4) / den;
-  const tempo = score.tempo[0]!;
-  const lines = tempo.written ? [`setcps(${Math.round(240 / tempo.secondsPerWhole)}/60/${quarters})`] : [];
+  const { num, den } = metre(voices[lead.n - 1]!.bars[0]!.signature), quarters = (num * 4) / den;
+  for (const { n } of parts) reportLosses(score, voices[n - 1]!, n, { num, den }, dropped);
+  for (const { message, line } of score.problems) dropped.add(`${line === undefined ? "" : `Line ${line}: `}${oneLine(message, 240)}`);
+  const left = voices.length - parts.length;
+  if (only && left) dropped.add(`${left} other voice${left === 1 ? "" : "s"} (leave out \`voice\` for all of them)`);
+
+  // Where the tune has no tempo, the one that the sheet player takes: it is to sound the same.
+  const tempo = score.tempo[0]!, perMinute = Number((240 / tempo.secondsPerWhole).toFixed(2)), setcps = `setcps(${perMinute}/60/${quarters})`;
+  // Three quarters are a bar of 3/4 and one of 6/8: whoever makes a score of it again reads which.
+  const lines = [num === 4 && den === 4 ? setcps : `${setcps} // ${num}/${den}`];
 
   // An explicit `sound`, then the tune's own instrument. A double-quoted string is
   // mini-notation to Strudel, so a sound has to be one bare word.
   const asked = args.sound?.trim() ?? "";
   const usable = SAFE_SOUND.test(asked);
   if (asked && !usable)
-    dropped.add(`sound ${jsString(asked)} is not a usable Strudel sound name (letters, digits, _ : - only) — using ${DEFAULT_STRUDEL_SOUND}`);
-  const { program } = voice.notes.find((x) => x.pitches.length)!;
-  const sound = usable ? asked : asked ? DEFAULT_STRUDEL_SOUND : soundForProgram(program)!;
+    dropped.add(`sound ${quoted(asked, 40)} is not a usable Strudel sound name (letters, digits, _ : - only) — using ${DEFAULT_STRUDEL_SOUND}`);
+  /** The real instrument, where the sheet music plays one too: a tune sounds the same there and here. */
+  const played = (part: Line) => part === lead && asked ? `.s(${jsString(usable ? asked : DEFAULT_STRUDEL_SOUND)})` : asRecorded(part.program) ?? `.s(${jsString(soundForProgram(part.program)!)})`;
+  const written = (part: Line) => (part.program === DRUMS ? `s("<${part.bars.join(" ")}>")` : `note("<${part.bars.join(" ")}>")${played(part)}`);
+  const asChords = `.s(${jsString(CHORD_STRUDEL_SOUND)}).gain(${CHORD_GAIN})`;
+  const chordLine = harmony && `chord("<${harmony.voicings.join(" ")}>").voicing()${asChords}`;
+  // `D/F#` says two things: a chord, and who is under it. In one string `/` would slow the pattern down.
+  const bassLine = harmony?.basses.some((b) => b !== "~") && `note("<${harmony.basses.join(" ")}>")${asChords}`;
+  const beside = [...(chordLine ? [{ name: "chords", line: chordLine }] : []), ...(bassLine ? [{ name: "basses", line: bassLine }] : [])];
 
   // Strudel plays only the last expression, so a melody and its chords go in one stack.
-  const layers = [program === DRUMS ? `s("<${bars.join(" ")}>")` : `note("<${bars.join(" ")}>").s(${jsString(sound)})`];
-  if (chords.some((c) => c !== "~")) layers.push(`chord("<${voicings.join(" ")}>").voicing().s(${jsString(CHORD_STRUDEL_SOUND)})`);
-  lines.push(layers.length === 1 ? layers[0]! : `stack(\n  ${layers.join(",\n  ")}\n)`);
+  if (parts.length > 1) {
+    const names = nameLines(parts, voices);
+    parts.forEach((part, i) => lines.push(`const ${names[i]} = ${written(part)}`));
+    for (const { name, line } of beside) lines.push(`const ${name} = ${line}`);
+    lines.push(`stack(${[...names, ...beside.map((it) => it.name)].join(", ")})`);
+  } else lines.push(beside.length ? `stack(\n  ${[written(lead), ...beside.map((it) => it.line)].join(",\n  ")}\n)` : written(lead));
   const code = lines.join("\n");
 
+  const which = parts.length > 1 ? `${parts.length === voices.length ? `all ${parts.length}` : `${parts.length} of ${voices.length}`} voices` : `voice ${lead.n} of ${voices.length}`;
   const header =
-    `${score.title ? `${jsString(score.title)} — ` : ""}voice ${n} of ${voices.length}, ` +
-    `${bars.length} bar${bars.length === 1 ? "" : "s"} in ${num}/${den}. Each bar is one Strudel cycle. Play it with play-live-pattern.`;
+    `${score.title ? `${quoted(score.title, 120)} — ` : ""}${which}, ` +
+    `${lead.bars.length} bar${lead.bars.length === 1 ? "" : "s"} in ${num}/${den}. Each bar is one Strudel cycle. Play it with play-live-pattern.`;
   // play-live-pattern's `bpm` means bpm/60/4: right for a bar of four quarters, wrong for any other.
-  const tempoNote = !tempo.written ? "" :
+  const tempoNote = !tempo.written ?
+    `\n\nThe tune has no tempo. The sheet player takes ${perMinute} quarter notes a minute then, and so does ${setcps}. Change that number for another` +
+    (quarters === 4 ? ", or pass `bpm`." : `; don't pass \`bpm\` (its bar is ${quarters} quarter-note${quarters === 1 ? "" : "s"}, not 4).`) :
     `\n\nTempo is already set — don't pass \`bpm\` for this pattern` +
     (quarters === 4
       ? "; it would override the tune's own tempo. Edit the setcps() line instead."
       : ` (its bar is ${quarters} quarter-note${quarters === 1 ? "" : "s"}, not 4). Edit the setcps() line instead.`);
   return {
-    ok: true, code, bars, chords, dropped: [...dropped], voiceCount: voices.length,
-    text: `${header}\n\n${code}\n\n${dropped.size ? `Dropped: ${[...dropped].join("; ")}.` : "Lossless for this tune."}${tempoNote}`,
+    ok: true, code, bars: lead.bars, chords: lead.chords, dropped: [...dropped], voiceCount: voices.length,
+    text: `${header}\n\n${code}\n\n${dropped.size ? `Not the same as in the score: ${[...dropped].slice(0, MOST_DROPPED).join("; ")}${dropped.size > MOST_DROPPED ? `; and ${dropped.size - MOST_DROPPED} more` : ""}.` : "Lossless for this tune."}${tempoNote}`,
   };
 }

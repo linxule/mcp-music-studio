@@ -8,6 +8,7 @@
 #   scripts/ci-browser.sh session swap    # just these (names = verify-<name>.mjs)
 #
 #   BROWSER=webkit scripts/ci-browser.sh  # Safari's engine
+#   PART=sound scripts/ci-browser.sh      # a quarter of them: sound, sheet, stage or rest. GitHub runs them side by side
 #
 # Not here: verify-stage (say() needs Workers AI, which --local cannot reach).
 # WebKit skips verify-sensors (Playwright's WebKit has no fake motion sensors or
@@ -25,10 +26,24 @@ mkdir -p "$LOGS"
 CHECKS=("$@")
 if [ ${#CHECKS[@]} -eq 0 ]; then
   if [ "${BROWSER:-chromium}" = "webkit" ]; then
-    CHECKS=(page standalone plain widget session controls remember swap studio share-player share-score sheet score-stage record)
+    CHECKS=(engine fetched page standalone plain widget words lanes keep convert session controls remember swap studio share-player share-score site sheet score-stage record)
   else
-    CHECKS=(page standalone plain widget session controls sensors remember swap studio share-player share-score share-webmcp sheet score-stage record)
+    CHECKS=(engine fetched page standalone plain widget words lanes keep convert session controls sensors remember swap studio share-player share-score share-webmcp site sheet score-stage record)
   fi
+  if [ -n "${PART:-}" ]; then
+    # WebKit on a server without a loudspeaker plays nothing that could be measured, and is not Safari. There only what
+    # it can judge; all of the checks run in both engines on a Mac before a release (scripts/ci-browser.sh without PART).
+    [ "${BROWSER:-chromium}" = "webkit" ] && [ "$(uname)" = Linux ] && silent=" words lanes controls remember " || silent=" "
+    part_of() { case "$1" in engine | fetched | keep) echo sound ;; sheet) echo sheet ;; score-stage) echo stage ;; *) [[ "$silent" == *" $1 "* ]] && echo none || echo rest ;; esac; }
+    mine=(); for name in "${CHECKS[@]}"; do [ "$(part_of "$name")" = "$PART" ] && mine+=("$name"); done
+    [ ${#mine[@]} -gt 0 ] || { echo "✗ there is no part called $PART: sound, sheet, stage or rest"; exit 1; }
+    CHECKS=("${mine[@]}")
+  fi
+fi
+
+# The engine is checked on a page of its own.
+if [[ " ${CHECKS[*]} " == *" engine "* ]]; then
+  INPUT=dev/engine.html bunx vite build > "$LOGS/engine-build.log" 2>&1 || { cat "$LOGS/engine-build.log"; exit 1; }
 fi
 
 pids=()
@@ -46,12 +61,12 @@ pids+=($!)
 bunx vite --config dev/vite.config.ts --host 127.0.0.1 --port "$HARNESS_PORT" --strictPort > "$LOGS/vite.log" 2>&1 &
 pids+=($!)
 
-wait_for() { # url, name
-  for _ in $(seq 1 90); do curl -sf -o /dev/null "$1" && return 0; sleep 1; done
+wait_for() { # url, name, process: somebody else's server on the same port would answer as well
+  for _ in $(seq 1 90); do kill -0 "$3" 2>/dev/null || break; curl -sf -m 5 -o /dev/null "$1" && return 0; sleep 1; done # -m: a server that takes the call and never answers is asked again
   echo "✗ $2 did not come up at $1"; cat "$LOGS/$2.log"; exit 1
 }
-wait_for "http://127.0.0.1:$WORKER_PORT/health" wrangler
-wait_for "http://127.0.0.1:$HARNESS_PORT/" vite
+wait_for "http://127.0.0.1:$WORKER_PORT/health" wrangler "${pids[0]}"
+wait_for "http://127.0.0.1:$HARNESS_PORT/" vite "${pids[1]}"
 
 export HARNESS="http://127.0.0.1:$HARNESS_PORT/"
 export BASE="http://127.0.0.1:$HARNESS_PORT"

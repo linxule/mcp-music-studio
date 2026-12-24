@@ -127,6 +127,11 @@ describe("snapOnset — the measured cases", () => {
     const signal = concat(tone(rate, 0.4, 200), scaled(tone(rate, 0.03, 200), 0.08), tone(rate, 0.4, 170));
     expect(snapOnset(signal, rate, 0.32, 0.8)).toBeCloseTo(0.4, 1);
   });
+  it("a short word that dies away starts where it starts, not at the dip where the next one begins", () => {
+    const dying = tone(rate, 0.1, 180).map((v, i, all) => v * (1 - i / all.length));
+    const signal = concat(tone(rate, 0.2, 150), dying, tone(rate, 0.2, 160));
+    expect(snapOnset(signal, rate, 0.2, 0.3, 0.1)).toBeCloseTo(0.2, 2);
+  });
 });
 
 describe("snapOffset", () => {

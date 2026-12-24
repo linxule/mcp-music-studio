@@ -6,12 +6,13 @@
  * it is. Conventions of real tunes are not findings: a pickup, a bar split by a
  * repeat or double bar, a last bar that gives the pickup its beats back.
  */
+import { quoted, theirs } from "../shared/theirs.js";
 import { ZERO, add, compare, equal, format, sub, type Ratio } from "./ratio.js";
 import type { Score, ScoreBar, ScoreVoice } from "./read.js";
 import { DRUMS, KIT } from "../sound/gm.js";
 
 export interface Finding {
-  kind: "drift" | "bar" | "ending" | "mark" | "drum";
+  kind: "drift" | "bar" | "ending" | "mark" | "drum" | "lyric";
   voice: number;
   bar?: number;
   message: string;
@@ -31,12 +32,11 @@ function mayBeShort(bars: ScoreBar[], i: number): boolean {
 function name(score: Score, v: number): string {
   if (score.voices.length === 1) return "";
   const voice = score.voices[v]!;
-  return `voice ${voice.id}${voice.name && voice.name !== voice.id ? ` (${voice.name})` : ""}, `;
+  return `voice ${theirs(voice.id, 24)}${voice.name && voice.name !== voice.id ? ` (${theirs(voice.name, 32)})` : ""}, `;
 }
 
 const quote = (score: Score, bar: ScoreBar): string => {
-  const text = score.abc.slice(bar.span.start, bar.span.end).replace(/\s+/g, " ").trim();
-  return text.length > 60 ? `${text.slice(0, 57)}...` : text;
+  return quoted(score.abc.slice(bar.span.start, bar.span.end), 60);
 };
 
 /** "1/4" as a musician says it. */
@@ -114,6 +114,22 @@ function checkMarks(score: Score, voice: ScoreVoice, v: number, out: Finding[]):
     out.push({ kind: "mark", voice: v, bar, message: `${name(score, v)}the ${kind} begun in bar ${bar + 1} never ends.` });
 }
 
+/** Written without spaces between the syllables, as nobody would think to, a whole song in these scripts is one word under one note. */
+const SYLLABLES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/gu;
+function checkLyrics(score: Score, voice: ScoreVoice, v: number, out: Finding[]): void {
+  const heaped = voice.notes.find((note) => note.lyrics.some((word) => (word.match(SYLLABLES)?.length ?? 0) >= 5)), word = heaped?.lyrics.find((w) => (w.match(SYLLABLES)?.length ?? 0) >= 5);
+  if (heaped) out.push({ kind: "lyric", voice: v, bar: heaped.bar, message: `${name(score, v)}bar ${heaped.bar + 1} has ${quoted(word, 24)} under one note. In w: a space goes between syllables: each then stands under its own note.` });
+}
+
+/** Words that somebody sent instead of a tune, and what gives them away: no line of a header, and more signs that mean nothing than notes. */
+export function notATune(score: Score): string | null {
+  if (/^\s*(?:[A-Z]:|%%)/m.test(score.abc)) return null;
+  const strange = score.problems.filter((p) => p.offset !== undefined), notes = score.voices.reduce((sum, voice) => sum + voice.notes.length, 0);
+  if (!strange.length || strange.length < notes) return null;
+  const signs = [...new Set(strange.map((p) => score.abc.charAt(p.offset!)))].slice(0, 4).map((sign) => quoted(sign, 4));
+  return `That is not ABC notation: line ${strange[0]!.line ?? 1} has characters that are no notes (${signs.join(", ")}). A tune has a header, such as X:1, M:4/4, L:1/8 and K:C on lines of their own, and its notes after it: get-music-guide, topic 'abc-syntax'.`;
+}
+
 export function checkScore(score: Score): Finding[] {
   if (!score.voices.length) return [];
   const out: Finding[] = [];
@@ -125,6 +141,7 @@ export function checkScore(score: Score): Finding[] {
     out.push(...bars.filter((f) => !drifting.has(`${v}:${f.bar}`)));
     checkMarks(score, voice, v, out);
     checkDrums(score, voice, v, out);
+    checkLyrics(score, voice, v, out);
   });
   return out.sort((a, b) => (a.bar ?? 1e9) - (b.bar ?? 1e9) || a.voice - b.voice);
 }

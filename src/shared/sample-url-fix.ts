@@ -16,28 +16,13 @@
 
 const VCSL_RAW = "https://raw.githubusercontent.com/sgossner/VCSL/master/";
 const VCSL_JSDELIVR = "https://cdn.jsdelivr.net/gh/sgossner/VCSL@master/";
+/** Strudel's list has the eight files of `tom_mallet` one folder too high: each is a 404 there, and the sound was silent. */
+const MISPLACED = "Struck%20Membranophones/";
 
 /** The URL a sample fetch should actually use. */
 export function fixSampleUrl(url: string): string {
   if (!url.startsWith(VCSL_RAW)) return url;
-  const path = url.slice(VCSL_RAW.length);
-  return /,|%2c/i.test(path) ? VCSL_JSDELIVR + path : url;
-}
-
-/** Wrap `scope.fetch` once so every sample loader goes through fixSampleUrl. */
-export function installSampleUrlFix(scope: { fetch?: typeof fetch } & Record<string, unknown>): void {
-  const original = scope.fetch;
-  if (typeof original !== "function" || (original as { __sampleUrlFix?: boolean }).__sampleUrlFix) return;
-  const wrapped = function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
-    if (typeof input === "string") input = fixSampleUrl(input);
-    else if (input instanceof URL) input = new URL(fixSampleUrl(input.href));
-    else if (typeof Request !== "undefined" && input instanceof Request) {
-      const fixed = fixSampleUrl(input.url);
-      // A Request carries method/headers/signal; keep them, change only the URL.
-      if (fixed !== input.url) input = new Request(fixed, input);
-    }
-    return original.call(this ?? scope, input, init);
-  } as typeof fetch & { __sampleUrlFix?: boolean };
-  wrapped.__sampleUrlFix = true;
-  scope.fetch = wrapped;
+  let path = url.slice(VCSL_RAW.length);
+  if (path.startsWith(MISPLACED)) path = `Membranophones/${path}`;
+  return (/,|%2c/i.test(path) ? VCSL_JSDELIVR : VCSL_RAW) + path;
 }

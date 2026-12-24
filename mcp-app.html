@@ -7,27 +7,25 @@
   <title>Music Studio</title>
 </head>
 <body>
+  <!-- What the script adds: the foot, which is first here and last on the page; the band after the title; and the words. -->
   <main class="main">
-    <header class="header">
-      <h1 id="piece-title" class="piece-title" hidden></h1>
-      <div id="transport" class="transport" hidden></div>
-      <div id="toolbar" class="toolbar" hidden></div>
-      <div id="more" class="toolbar" hidden></div>
-      <div id="parts" class="toolbar parts" role="group" aria-label="Parts (press to mute)" hidden></div>
-      <span id="status" class="status" role="status" aria-live="polite">Loading score…</span>
-    </header>
-
-    <section id="editor-pane" class="editor-pane" hidden>
-      <label class="control-label" for="abc-editor">ABC source</label>
-      <textarea id="abc-editor" class="abc-editor" rows="6" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" aria-describedby="editor-hint"></textarea>
-      <p id="editor-message" class="editor-message" role="status" aria-live="polite" hidden></p>
-      <p id="editor-hint" class="editor-hint">The page follows as you type. ⌘/Ctrl+Enter plays.</p>
-    </section>
-
-    <section class="sheet-section" tabindex="0" aria-label="Sheet music">
-      <div id="sheet-music"></div>
-    </section>
-    <footer class="footer"><a id="source-link" href="https://github.com/linxule/mcp-music-studio">Source &amp; licenses</a></footer>
+    <h1 id="piece-title" hidden></h1>
+    <div class="body">
+      <div class="heading">
+        <p id="transport" class="sentence" hidden></p>
+        <span id="status" role="status" aria-live="polite">Loading score…</span>
+      </div>
+      <p id="editor-message" class="mistake mono" role="status" aria-live="polite" hidden></p>
+      <section class="sheet-section" tabindex="0" aria-label="Sheet music">
+        <div id="sheet-music"></div>
+      </section>
+      <section id="editor-pane" class="notation" aria-label="Notation" hidden>
+        <pre aria-hidden="true"></pre>
+        <textarea id="abc-editor" rows="6" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" aria-label="ABC notation" title="The page follows as you type. ⌘ or Ctrl with Enter plays."></textarea>
+        <p class="whole-text"><button type="button" class="press" id="all-notation">Show it as one text</button></p>
+      </section>
+      <footer id="toolbar" class="last" hidden></footer>
+    </div>
   </main>
 
   <script type="module" src="./src/mcp-app.ts"></script>

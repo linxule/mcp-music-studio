@@ -1,8 +1,27 @@
+import { readFileSync, readdirSync } from "node:fs";
 import { BROWSER, engine } from "./engine.mjs";
 
 export { BROWSER, engine };
 
+/**
+ * A local Worker writes its own address over ours in every header, the pages' connect-src among
+ * them, so there (and only there) a page may not fetch the recorded instruments and says so.
+ */
+export const localWorkerNoise = (error, worker) => /127\.0\.0\.1|localhost/.test(worker) && /\/(recordings|sounds)\/\d+\//.test(error);
+
+/** The live player with Strudel in it, as the local server saves one. */
+export const withStrudel = (page) => page.replace("</head>", () => `<script>${strudelFile().text}</script></head>`);
+/** Strudel as it was built: its name and what is in it. */
+export function strudelFile() {
+  const folder = new URL("../../dist/engine/", import.meta.url), [name] = readdirSync(folder);
+  return { name, text: readFileSync(new URL(name, folder), "utf8") };
+}
+
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** What the policy of a player's page refused (dev/vite.config.ts): in a chat it would be missing. */
+const refused = new Set();
+const TELL_REFUSED = `if (location.pathname.startsWith("/widgets/")) addEventListener("securitypolicyviolation", (e) => console.warn("[refused] " + e.effectiveDirective + " " + e.blockedURI))`;
 
 export function createReporter() {
   let failed = 0;
@@ -15,6 +34,7 @@ export function createReporter() {
   const check = (cond, msg, detail = "") =>
     cond ? ok(msg) : fail(detail ? `${msg} — ${detail}` : msg);
   const finish = () => {
+    if (refused.size) fail(`the page's policy refused: ${[...refused].join(", ")}`);
     console.log(failed ? `${failed} failed` : "all passed");
     process.exitCode = failed ? 1 : 0;
   };
@@ -126,7 +146,7 @@ export async function openPage(
   if (deviceScaleFactor !== undefined) contextOptions.deviceScaleFactor = deviceScaleFactor;
   if (acceptDownloads !== undefined) contextOptions.acceptDownloads = acceptDownloads;
   const context = await browser.newContext(contextOptions);
-  for (const script of initScripts) await context.addInitScript(script);
+  for (const script of [TELL_REFUSED, ...initScripts]) await context.addInitScript(script);
   if (permissions) {
     await context.grantPermissions(
       permissions,
@@ -134,6 +154,9 @@ export async function openPage(
     );
   }
   const page = await context.newPage();
+  // SLOW=5: as on a machine five times slower. What fails once in a while on a busy one fails then.
+  if (Number(process.env.SLOW) > 1) await (await context.newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: Number(process.env.SLOW) });
+  page.on("console", (message) => { const [, what] = /^\[refused\] (.*)/.exec(message.text()) ?? []; if (what) refused.add(what); });
   return { context, page };
 }
 

@@ -118,20 +118,24 @@ describe("installStudioReviewPanel (chat host compact button & dev harness panel
     disposeList.push(() => session.dispose());
     return { session, draft };
   }
+  /** The page's own word, and what it is told to say. */
+  function wordOn({ doc, created }: ReturnType<typeof fakeDocument>) {
+    const button = doc.createElement("button") as unknown as HTMLButtonElement;
+    created.length = 0;
+    return { button, say: vi.fn() };
+  }
 
-  it("waits for handshake, shows Ask button beside Send, sends selection message, and cleans up on dispose", async () => {
-    const { doc, byId, created } = fakeDocument(["send-btn", "end-btn"]);
+  it("waits for handshake, sends the selection when the page's word is pressed, and says so", async () => {
+    const dom = fakeDocument(["send-btn", "end-btn"]), { doc, byId, created } = dom;
     vi.stubGlobal("document", doc);
     const { app, sendMessage } = fakeExtApp("Claude");
     const { session } = liveSession({ from: 12, to: 22, text: 's("bd sd")' });
     byId.get("end-btn")!.hidden = false;
-    installStudioReviewPanel(app, session);
+    const word = wordOn(dom), { button } = word;
+    installStudioReviewPanel(app, session, word);
     expect(created).toHaveLength(0);
     await app.connect();
     expect(created.some((el) => el.tagName === "details")).toBe(false);
-    const button = created.find((el) => el.id === "ask-selection-btn")!;
-    expect(button.placedAfter).toBe(byId.get("send-btn"));
-    await vi.waitFor(() => expect(button.hidden).toBe(false));
 
     button.click();
     await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
@@ -141,30 +145,35 @@ describe("installStudioReviewPanel (chat host compact button & dev harness panel
     expect(text).toContain("update-session");
     expect((await session({ action: "get" })).sharedReview).toBeNull();
 
+    await vi.waitFor(() => expect(word.say).toHaveBeenLastCalledWith("Sent to chat"));
+
     session.dispose();
-    expect(button.removed).toBe(true);
+    button.click();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sendMessage).toHaveBeenCalledOnce();
   });
 
-  it("stays hidden when empty, copies in-gesture without ui/message, and refuses stale readback", async () => {
+  it("asks for a selection when there is none, copies in-gesture without ui/message, and refuses stale readback", async () => {
     const emptyDom = fakeDocument(["send-btn"]);
     vi.stubGlobal("document", emptyDom.doc);
     const { app: appEmpty } = fakeExtApp("Claude");
     const { session: sEmpty } = liveSession({ from: 4, to: 4, text: "" });
-    installStudioReviewPanel(appEmpty, sEmpty);
+    const nothing = wordOn(emptyDom);
+    installStudioReviewPanel(appEmpty, sEmpty, nothing);
     await appEmpty.connect();
-    await new Promise((r) => setTimeout(r, 20));
-    expect(emptyDom.created.find((el) => el.id === "ask-selection-btn")!.hidden).toBe(true);
+    nothing.button.click();
+    await vi.waitFor(() => expect(nothing.say).toHaveBeenLastCalledWith("Select some code first"));
 
-    const { doc, created } = fakeDocument(["send-btn"]);
+    const dom = fakeDocument(["send-btn"]), { doc } = dom;
     vi.stubGlobal("document", doc);
     const writeText = vi.fn(async (_t: string) => {});
     vi.stubGlobal("navigator", { clipboard: { writeText } });
     const { app, sendMessage } = fakeExtApp("Some host", {});
     const { session, draft } = liveSession({ from: 12, to: 22, text: 's("bd sd")' });
-    installStudioReviewPanel(app, session);
+    const { button, say } = wordOn(dom);
+    installStudioReviewPanel(app, session, { button, say });
     await app.connect();
-    const button = created.find((el) => el.id === "ask-selection-btn")!;
-    await vi.waitFor(() => expect(button.hidden).toBe(false));
+    await new Promise((r) => setTimeout(r, 20));
 
     button.click();
     expect(writeText).toHaveBeenCalledOnce();
@@ -177,7 +186,7 @@ describe("installStudioReviewPanel (chat host compact button & dev harness panel
     doc.dispatchEvent(new Event("selectionchange"));
     button.click();
     expect(writeText).not.toHaveBeenCalled();
-    expect(button.textContent).toBe("One moment — tap again");
+    expect(say).toHaveBeenLastCalledWith("One moment — tap again");
     await new Promise((r) => setTimeout(r, 20));
     button.click();
     expect(writeText).toHaveBeenCalledOnce();
@@ -189,7 +198,7 @@ describe("installStudioReviewPanel (chat host compact button & dev harness panel
     vi.stubGlobal("document", d1.doc);
     const { app: a1 } = fakeExtApp("MusicStudioDevHost");
     const { session: s1 } = liveSession({ from: 0, to: 0, text: "" });
-    installStudioReviewPanel(a1, s1);
+    installStudioReviewPanel(a1, s1, wordOn(d1));
     s1.dispose();
     await expect(a1.connect()).resolves.toBeUndefined();
     expect(d1.created).toHaveLength(0);
@@ -199,10 +208,9 @@ describe("installStudioReviewPanel (chat host compact button & dev harness panel
     const { app: a2, sendMessage } = fakeExtApp("Claude");
     (a2 as { getHostVersion: () => unknown }).getHostVersion = () => undefined;
     const { session: s2 } = liveSession({ from: 12, to: 22, text: 's("bd sd")' });
-    installStudioReviewPanel(a2, s2);
+    const { button: btn2, say: say2 } = wordOn(d2);
+    installStudioReviewPanel(a2, s2, { button: btn2, say: say2 });
     await a2.connect();
-    const btn2 = d2.created.find((el) => el.id === "ask-selection-btn")!;
-    await vi.waitFor(() => expect(btn2.hidden).toBe(false));
     btn2.click();
     s2.dispose();
     await new Promise((r) => setTimeout(r, 20));
@@ -211,23 +219,22 @@ describe("installStudioReviewPanel (chat host compact button & dev harness panel
     const d3 = fakeDocument(["send-btn"]);
     vi.stubGlobal("document", d3.doc);
     const { app: a3 } = fakeExtApp("MusicStudioDevHost");
-    installStudioReviewPanel(a3, liveSession({ from: 0, to: 0, text: "" }).session);
+    installStudioReviewPanel(a3, liveSession({ from: 0, to: 0, text: "" }).session, wordOn(d3));
     await a3.connect();
     expect(d3.created.find((el) => el.tagName === "details")?.id).toBe("studio-review-panel");
-    expect(d3.created.some((el) => el.id === "ask-selection-btn")).toBe(false);
 
     const d4 = fakeDocument(["send-btn"]);
     vi.stubGlobal("document", d4.doc);
     const { app: a4 } = fakeExtApp("MusicStudioDevHost");
     await a4.connect();
-    installStudioReviewPanel(a4, liveSession({ from: 0, to: 0, text: "" }).session);
+    installStudioReviewPanel(a4, liveSession({ from: 0, to: 0, text: "" }).session, wordOn(d4));
     expect(d4.created.find((el) => el.tagName === "details")?.id).toBe("studio-review-panel");
 
     const d5 = fakeDocument(["send-btn"]);
     d5.doc.documentElement.dataset.studio = "1";
     vi.stubGlobal("document", d5.doc);
     const { app: a5 } = fakeExtApp("Claude");
-    installStudioReviewPanel(a5, liveSession({ from: 0, to: 0, text: "" }).session);
+    installStudioReviewPanel(a5, liveSession({ from: 0, to: 0, text: "" }).session, wordOn(d5));
     await a5.connect();
     expect(d5.created).toHaveLength(0);
   });

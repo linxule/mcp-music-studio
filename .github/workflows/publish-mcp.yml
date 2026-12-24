@@ -34,7 +34,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.2"
+          bun-version: "1.5.0"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -47,6 +47,8 @@ jobs:
       # fixable in place — test before, not after.
       - name: Run tests
         run: bunx vitest run
+        env:
+          FC_SEED: 1 # the same cases every time: luck does not decide about a release (tests/chance.ts)
 
       - name: Install Chromium for audio regression
         run: bunx playwright install --with-deps chromium
@@ -61,6 +63,14 @@ jobs:
           name: browser-audio-failure
           path: test-results/
           retention-days: 7
+
+      # Each of the two sources of Strudel stands in for the other, by a name with its hash. Nothing breaks
+      # if they differ, but then nobody stands in.
+      - name: Compare Strudel with the deployed Worker's
+        run: |
+          FILE=$(ls dist/engine)
+          curl -sf --max-time 60 "https://music-studio.linxule.com/engine/$FILE" | cmp - "dist/engine/$FILE" \
+            || echo "::warning::The deployed Worker does not have this build's $FILE. Is it deployed from this commit?"
 
       - name: Audit dependencies
         run: bun audit

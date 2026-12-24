@@ -1,115 +1,150 @@
-/** @file The controls above the page. They show what they are told and report what is pressed; they decide nothing. */
+/**
+ * @file The controls of the sheet player, and what each is called. At the foot of the page,
+ * always in sight: Play, the bars, and what most people want to do. Over the music: who
+ * plays along with it. Under it: the rest. They show what they are told and report what is
+ * pressed; they decide nothing.
+ */
+import { choice, either, heard, press, sentence, type Choice, type Heard } from "../marks/marks.js";
+import { strip, type Asked } from "../marks/strip.js";
 import { INSTRUMENTS, SOUNDFONTS, STYLE_NAMES } from "../music-logic.js";
+import { GLYPHS } from "../page/glyphs.js";
+import type { Ratio } from "../score/ratio.js";
+import { SOURCE_URL } from "../source-info.js";
+import { inWords } from "../stage/stage-model.js";
 import { el } from "../widget-host.js";
+import type { Passage } from "./timeline.js";
 
-const PLAY = "M8 5.5v13a1 1 0 0 0 1.52.86l10.5-6.5a1 1 0 0 0 0-1.72l-10.5-6.5A1 1 0 0 0 8 5.5z";
-const PAUSE = "M7 5h3.5v14H7zM13.5 5H17v14h-3.5z";
-/** Stands for a program the score asks for that has no name in the menu. */
-export const FROM_SCORE = "__score__";
+/** Styles as a lead sheet would say them. */
+const STYLE_WORDS: Partial<Record<(typeof STYLE_NAMES)[number], string>> = { bossa: "bossa nova" };
+const SOUND_WORDS: Record<keyof typeof SOUNDFONTS, string> = { default: "real instruments", musyngkite: "MusyngKite", dry: "light samples" };
 
-const button = (id: string, text: string, title: string, attrs: Record<string, string> = {}) =>
-  el("button", { id, className: "chip", text, title, attrs: { type: "button", ...attrs } });
-const toggle = (id: string, text: string, title: string) => button(id, text, title, { "aria-pressed": "false" });
+const SVG = "http://www.w3.org/2000/svg";
+/** How far the longest stem reaches over the middle of its head, and the head and a flag under it; and how high that is on the page. */
+const [ABOVE, BELOW, BEAT_PX] = [700, 170, 19];
+/** Whether there is a note as long as this one, with a dot or without. */
+export const isNote = ({ n, d }: Ratio): boolean => (n === 1n && d <= 16n) || (n === 3n && d >= 2n && d <= 16n);
+/** The note a tempo counts in, from the engraving's own font. */
+function noteSign(beat: Ratio): SVGElement {
+  const dotted = beat.n === 3n;
+  const plain = dotted ? Number(beat.d) / 2 : Number(beat.d) / Number(beat.n);
+  const [wide, note] = GLYPHS[plain <= 2 ? "eca3" : plain >= 8 ? "eca7" : "eca5"]!;
+  const [dot, dotShape] = dotted ? GLYPHS.e1e7! : [0, ""];
+  const icon = document.createElementNS(SVG, "svg");
+  const across = wide + (dotted ? dot + 80 : 0);
+  for (const [name, value] of Object.entries({ viewBox: `0 ${-ABOVE} ${across} ${ABOVE + BELOW}`, height: BEAT_PX, width: ((BEAT_PX * across) / (ABOVE + BELOW)).toFixed(1), "aria-hidden": "true", class: "beat" })) icon.setAttribute(name, String(value));
+  for (const [shape, x] of dotted ? ([[note, 0], [dotShape, wide + 80]] as const) : ([[note, 0]] as const)) {
+    const path = document.createElementNS(SVG, "path");
+    path.setAttribute("d", shape);
+    if (x) path.setAttribute("transform", `translate(${x})`);
+    icon.append(path);
+  }
+  return icon;
+}
+/** What somebody plays on, to be chosen where they are drawn. */
+export const instrumentChoice = (): Choice => choice("", "Instrument", Object.keys(INSTRUMENTS).map((name) => [name, name, inWords(name)] as const));
+const BEAT_NAMES: Record<string, string> = { "1/4": "quarter notes", "1/2": "half notes", "1/8": "eighth notes", "3/8": "dotted quarters", "1/1": "whole notes" };
 
-function menu(id: string, label: string, options: [value: string, text: string][], shown = true) {
-  const select = el("select", { id, attrs: { "aria-label": label } });
-  for (const [value, text] of options) select.append(el("option", { text, attrs: { value } }));
-  return { select, chip: el("label", { className: "chip" }, ...(shown ? [el("span", { className: "control-label", text: label })] : []), select) };
+/** "Bars 6 to 8", or what of them. */
+export function passageText({ bars: [from, to], whole }: Pick<Passage, "bars" | "whole">): string {
+  if (from === to) return whole ? `Bar ${from + 1}` : `Part of bar ${from + 1}`;
+  return whole ? `Bars ${from + 1} to ${to + 1}` : `From bar ${from + 1} to bar ${to + 1}`;
 }
 
-/** Seconds as a clock: 1:04, and -0:03 while counting in. */
-export function clockText(seconds: number): string {
-  const whole = Math.floor(Math.abs(seconds) + (seconds < 0 ? 0.999 : 0));
-  return `${seconds < 0 && whole ? "-" : ""}${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+export interface Wanted extends Asked {
+  /** Somebody of the band that a style brings is to be heard, or silent. */
+  part(key: string): void;
 }
 
-export function buildControls(places: { transport: HTMLElement; toolbar: HTMLElement; more: HTMLElement; parts: HTMLElement }) {
-  const icon = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  const picture = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  picture.setAttribute("viewBox", "0 0 24 24");
-  picture.append(icon);
-  const play = el("button", { id: "play", className: "play", attrs: { type: "button" } });
-  play.append(picture);
-  const at = el("span", { id: "clock", className: "clock", text: "0:00" });
-  const length = el("span", { id: "length", className: "clock", text: "0:00" });
-  const seek = el("input", { id: "seek", className: "seek", attrs: { type: "range", min: "0", max: "1", step: "0.01", value: "0", "aria-label": "Position" } });
+export function buildControls(places: { sentence: HTMLElement; status: HTMLElement; last: HTMLElement }, on: Wanted) {
+  const foot = strip(places.status, on, { save: "save-wav" });
+  const [words, composer] = [el("span", { className: "how" }), el("span", { id: "composer", className: "mono" })];
+  const style = choice("style-select", "Accompaniment", [["", "None", "none"], ...STYLE_NAMES.map((name) => [name, name[0]!.toUpperCase() + name.slice(1), STYLE_WORDS[name] ?? name] as const)]);
+  style.select.title = "Drums, bass and chords from the chord symbols";
+  const band = el("span", { className: "players" });
+  places.sentence.append(words, el("span", {}, "Accompaniment: ", style.el), band);
+  places.sentence.after(composer);
 
-  const style = menu("style-select", "Style", [["", "None"], ...STYLE_NAMES.map((name): [string, string] => [name, name[0]!.toUpperCase() + name.slice(1)])]);
-  style.chip.title = "Drums, bass and chords from the chord symbols. With None, chord symbols still play plainly.";
-  const instrument = menu("instrument-select", "Instrument", Object.keys(INSTRUMENTS).map((name) => [name, name]), false);
-  const fromScore = el("option", { attrs: { value: FROM_SCORE, disabled: true, hidden: true } });
-  instrument.select.prepend(fromScore);
-  const slower = el("button", { text: "−", title: "Slower", attrs: { type: "button", "aria-label": "Slower" } });
-  const faster = el("button", { text: "+", title: "Faster", attrs: { type: "button", "aria-label": "Faster" } });
-  const pace = el("button", { id: "pace", className: "pace", attrs: { type: "button" } });
-  const loop = toggle("loop", "Loop", "Play it round and round: the notes you have chosen, or all of it");
-  const stage = toggle("stage-toggle", "Stage", "Watch the instruments play, and play along");
-  const edit = toggle("edit", "Edit", "Edit the ABC notation");
-  edit.setAttribute("aria-controls", "editor-pane");
-  const more = toggle("more-toggle", "More", "Sound, room, downloads and sending to chat");
-  more.setAttribute("aria-controls", places.more.id);
-  const fullscreen = el("button", { id: "fullscreen", className: "fullscreen", text: "⛶", title: "Fullscreen", attrs: { type: "button", "aria-pressed": "false" } });
-  fullscreen.setAttribute("aria-label", "Fullscreen");
-  places.toolbar.append(style.chip, instrument.chip, el("div", { className: "chip tempo", attrs: { role: "group", "aria-label": "Tempo" } }, slower, pace, faster), loop, stage, edit, more);
-  places.transport.append(play, at, seek, length, fullscreen);
+  const edit = either("edit", "Notation", ["Edit the notation", "Close the notation"]);
+  edit.el.setAttribute("aria-controls", "editor-pane");
+  const midi = press("Save as MIDI", "save-midi", "A MIDI file with a track for each part");
+  const send = press("Send it to the chat", "send", "The notation, as it is now");
+  const ask = press("ask about it", "ask-selection-btn", "Send this passage to the chat with a question");
+  const letGo = press("let go", "let-go");
+  const stage = either("stage-toggle", "The instruments", ["Show the instruments", "Hide the instruments"]);
+  const fullscreen = either("fullscreen", "The whole window", ["Fill the window", "Back to the chat"]);
+  const room = either("room", "Room", ["turn the echo on", "turn the echo off"], "Notes ring out as in a room, or stop dead");
+  const sound = choice("soundfont-select", "Sound", (Object.keys(SOUNDFONTS) as (keyof typeof SOUNDFONTS)[]).map((name) => [name, SOUNDFONTS[name].label, SOUND_WORDS[name]] as const));
+  const source = el("a", { id: "source-link", className: "press", text: "source and licences", attrs: { href: SOURCE_URL } });
 
-  const sound = menu("soundfont-select", "Sound", Object.entries(SOUNDFONTS).map(([value, font]) => [value, font.label]));
-  const room = toggle("room", "Room", "Notes ring out as in a room instead of stopping dead");
-  const wav = button("save-wav", "Save audio", "Download what you hear, as WAV");
-  const midi = button("save-midi", "Save MIDI", "Download it as MIDI, a track for each part");
-  const send = button("send", "Send to chat", "Send this notation to the chat");
-  places.more.append(sound.chip, room, wav, midi, send);
-  more.addEventListener("click", () => {
-    places.more.hidden = !places.more.hidden;
-    more.setAttribute("aria-pressed", String(!places.more.hidden));
-  });
+  /** What there is to say something about. */
+  const about = { ask: true, files: false, chat: false, window: true, chosen: "" };
+  let said = "";
+  function arrange(): void {
+    const { ask: asks, files, chat, window, chosen: passage } = about;
+    [foot.save.el.hidden, midi.hidden, send.hidden, fullscreen.el.hidden] = [!files, !files, !chat, !window];
+    const now = JSON.stringify(about);
+    if (now === said) return;
+    said = now;
+    const active = document.activeElement as HTMLElement | null;
+    foot.open(...(passage ? [el("span", { className: "passage" }, ...sentence(`${passage}: `, ...(asks ? [ask, ", "] : []), letGo))] : []));
+    const words = [edit.el, midi, send, stage.el, fullscreen.el].filter((word) => !word.hidden);
+    places.last.replaceChildren(
+      el("p", { className: "more" }, ...words),
+      el("p", { className: "more mono" }, el("span", {}, "sound: ", sound.el), room.el, source),
+      // Whatever has no place in it now can still be asked for by name.
+      el("span", { attrs: { hidden: true } }, ...[midi, send, fullscreen.el, ...(asks ? [] : [ask])].filter((b) => b.hidden || b === ask)),
+    );
+    if (active?.isConnected) active.focus({ preventScroll: true });
+  }
 
-  const press = (control: HTMLElement, on: boolean) => control.setAttribute("aria-pressed", String(on));
-  let partKey = "";
-  let pressed: (index: number) => void = () => {};
+  arrange(); // everything has its place on the page from here on, seen or not
+  const players = new Map<string, Heard>();
   return {
-    play, seek, style: style.select, instrument: instrument.select, instrumentChip: instrument.chip, fromScore, slower, faster, pace, loop, stage, edit, fullscreen,
-    sound: sound.select, room, wav, midi, send, press,
+    foot: foot.el, play: foot.play, seek: foot.ruler.seek, voice: foot.voice, style, loop: foot.loop.el, along: foot.along.el, edit: edit.el, ask, letGo,
+    room: room.el, sound, wav: foot.save.el, midi, send, stage: stage.el, fullscreen: fullscreen.el,
+    showRange: foot.ruler.range, showPosition: foot.ruler.at, showSaving: foot.showSaving, showNothing: foot.empty,
 
-    showPlaying(on: boolean) {
-      icon.setAttribute("d", on ? PAUSE : PLAY);
-      play.setAttribute("aria-label", on ? "Pause" : "Play");
-      play.dataset.playing = String(on);
+    offer(what: Partial<Pick<typeof about, "ask" | "files" | "chat" | "window">>) { Object.assign(about, what); arrange(); },
+    /** How it is to be played, in the words of whoever wrote it, and who that was. */
+    showPiece(how: string, who: string) {
+      words.textContent = how;
+      words.hidden = !how;
+      composer.textContent = who && `Music: ${who}`;
     },
-    showRange(from: number, to: number) {
-      seek.min = String(from);
-      seek.max = String(Math.max(to, from + 0.01));
-      length.textContent = clockText(to);
+    showRoom: room.show,
+    showNotation: edit.show,
+    showFullscreen: fullscreen.show,
+    showStage: stage.show,
+    showAlong: foot.along.show,
+    /** What is chosen on the page. */
+    showPassage(passage: Passage | null) {
+      about.chosen = passage ? passageText(passage) : "";
+      arrange();
     },
-    showPosition(t: number) {
-      const text = clockText(t);
-      if (at.textContent !== text) {
-        at.textContent = text;
-        seek.setAttribute("aria-valuetext", text);
+    /** What goes round: when, and from which bar to which. */
+    showLoop(goes: { from: number; to: number; bars: readonly [number, number] } | null) {
+      foot.loop.show(Boolean(goes));
+      foot.ruler.round(goes && { from: goes.from, to: goes.to, names: [String(goes.bars[0] + 1), String(goes.bars[1] + 1)] });
+    },
+    showPace(beat: Ratio, beats: number, rate: number) {
+      const now = Math.round(beats * rate);
+      foot.pace.show([noteSign(beat), el("span", { className: "equals", text: " = " })], now, `Tempo: ${now} ${BEAT_NAMES[`${beat.n}/${beat.d}`] ?? "beats"} a minute`, rate === 1 ? "" : `back to ${Math.round(beats)}`);
+    },
+    /** The band a style brings: they have no line of music to be named beside. */
+    showBand(parts: readonly { key: string; name: string; muted: boolean }[]) {
+      band.hidden = !parts.length;
+      if (parts.map((p) => p.key).join() !== [...players.keys()].join()) {
+        players.clear();
+        for (const { key, name } of parts) {
+          const one = heard(name);
+          one.el.classList.add("part");
+          one.el.dataset.part = key;
+          one.el.addEventListener("click", () => on.part(key));
+          players.set(key, one);
+        }
+        band.replaceChildren(...[...players.values()].map((p) => p.el));
       }
-      seek.value = String(t);
-      seek.style.setProperty("--done", `${((t - Number(seek.min)) / (Number(seek.max) - Number(seek.min))) * 100}%`);
-    },
-    showPace(beats: number, rate: number) {
-      pace.textContent = `${Math.round(beats * rate)} bpm`;
-      pace.title = rate === 1 ? "As written" : `${Math.round(rate * 100)}% of the written tempo. Press to go back to it.`;
-    },
-    showParts(parts: { name: string; muted: boolean }[], onToggle: (index: number) => void) {
-      const key = parts.map((p) => p.name).join("\n");
-      pressed = onToggle; // the buttons may stay while what they stand for changes
-      if (key !== partKey) {
-        partKey = key;
-        places.parts.replaceChildren(...parts.map((part, i) => {
-          const chip = el("button", { className: "chip part", text: part.name, attrs: { type: "button" } });
-          chip.addEventListener("click", () => pressed(i));
-          return chip;
-        }));
-      }
-      places.parts.hidden = parts.length < 2;
-      [...places.parts.children].forEach((chip, i) => {
-        press(chip as HTMLElement, !parts[i]!.muted);
-        (chip as HTMLElement).title = parts[i]!.muted ? `${parts[i]!.name} is muted. Press to hear it.` : `Mute ${parts[i]!.name}`;
-      });
+      for (const { key, muted } of parts) players.get(key)!.show(muted ? "silent" : "heard");
     },
   };
 }

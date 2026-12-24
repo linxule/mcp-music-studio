@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { STRUDEL_CSP, SHEET_CSP } from "../src/shared/tool-defs";
 import { STRUDEL_GUIDES } from "../src/strudel-guide";
 import { ABC_GUIDES } from "../src/abc-guide";
-import strudelSounds from "../src/shared/data/strudel-sounds.json";
+import maps from "../src/strudel/maps.json";
 
 /**
  * Inside the ext-apps widget the host enforces the CSP we declare in
@@ -79,11 +79,9 @@ describe("guide code examples only fetch from CSP-declared origins", () => {
     expect([...new Set(bad)]).toEqual([]);
   });
 
-  it("declares the origins prebake() itself fetches from", () => {
-    for (const manifest of strudelSounds.sampleManifests as string[]) {
-      expect(declared.has(new URL(manifest).origin), manifest).toBe(true);
-    }
-    expect(declared.has(new URL(strudelSounds.bankAliases as string).origin)).toBe(true);
+  it("declares where the recordings are that every pattern can name", () => {
+    expect(maps.packs).toHaveLength(6);
+    for (const { _base } of maps.packs) expect(declared.has(new URL(_base).origin), _base).toBe(true);
     // GM soundfont payloads
     expect(declared.has("https://felixroos.github.io")).toBe(true);
   });
@@ -92,6 +90,9 @@ describe("guide code examples only fetch from CSP-declared origins", () => {
     // samples('shabda:...') -> shabda.ndre.gr -> cdn.freesound.org
     expect(STRUDEL_CSP.connectDomains).toContain("https://shabda.ndre.gr");
     expect(STRUDEL_CSP.connectDomains).toContain("https://cdn.freesound.org");
+    // The recordings of a score in a pattern, by full name.
+    expect(STRUDEL_CSP.connectDomains).toContain("https://paulrosen.github.io");
+    expect(STRUDEL_CSP.resourceDomains).not.toContain("https://paulrosen.github.io");
   });
 
   it("the guide tells the agent which sample sources survive the widget CSP", () => {

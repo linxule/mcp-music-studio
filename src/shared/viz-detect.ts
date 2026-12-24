@@ -6,6 +6,8 @@
 // whether to stage the Hydra (WebGL) layer based on these predicates.
 // =============================================================================
 
+import { readJs } from "./js.js";
+
 const DRAW_METHODS =
   "pianoroll|punchcard|wordfall|spiral|pitchwheel|tscope|scope|fscope|spectrum|onPaint|draw|animate";
 
@@ -46,22 +48,6 @@ export const HYDRA_INIT_RE = /\binitHydra\s*\(/;
  */
 export const VIZ_LAYER_RE = /\bgetDrawContext\s*\(/;
 
-/** Advance past a `'…'` / `"…"` literal; returns the index just past it. */
-function skipStringLiteral(code: string, start: number, quote: string): number {
-  let i = start + 1;
-  while (i < code.length) {
-    const c = code[i];
-    if (c === "\\") {
-      i += 2;
-      continue;
-    }
-    if (c === quote) return i + 1;
-    if (c === "\n") return i; // unterminated — bail at the line end
-    i++;
-  }
-  return i;
-}
-
 /**
  * Blank out everything that is NOT executable code, preserving offsets.
  *
@@ -85,100 +71,12 @@ function skipStringLiteral(code: string, start: number, quote: string): number {
  * (newlines kept) so offsets and line structure survive for anything that wants
  * to report a position later.
  *
- * Regex literals are deliberately NOT tracked: Strudel patterns essentially
- * never contain one, and the only cost of getting it wrong is a stray quote
- * inside a regex opening a phantom string — which can suppress a detection, not
- * corrupt the source (nothing here rewrites the pattern).
+ * Regular expressions are blanked too: a quote or a backtick in one does not
+ * start a string.
  */
 export function stripNonCode(code: string): string {
-  const n = code.length;
   const out = code.split("");
-  const blank = (from: number, to: number) => {
-    for (let k = from; k < to && k < n; k++) {
-      if (out[k] !== "\n") out[k] = " ";
-    }
-  };
-
-  let i = 0;
-  let mode: "code" | "template" = "code";
-  let brace = 0;
-  const templateBraces: number[] = [];
-
-  while (i < n) {
-    const c = code[i];
-
-    if (mode === "template") {
-      if (c === "\\") {
-        blank(i, i + 2);
-        i += 2;
-        continue;
-      }
-      if (c === "`") {
-        blank(i, i + 1);
-        mode = "code";
-        i++;
-        continue;
-      }
-      if (c === "$" && code[i + 1] === "{") {
-        blank(i, i + 2);
-        brace++;
-        templateBraces.push(brace);
-        mode = "code";
-        i += 2;
-        continue;
-      }
-      blank(i, i + 1);
-      i++;
-      continue;
-    }
-
-    if (c === "/" && code[i + 1] === "/") {
-      let j = i;
-      while (j < n && code[j] !== "\n") j++;
-      blank(i, j);
-      i = j;
-      continue;
-    }
-    if (c === "/" && code[i + 1] === "*") {
-      const end = code.indexOf("*/", i + 2);
-      const stop = end === -1 ? n : end + 2;
-      blank(i, stop);
-      i = stop;
-      continue;
-    }
-    if (c === '"' || c === "'") {
-      const end = skipStringLiteral(code, i, c);
-      blank(i, end);
-      i = end;
-      continue;
-    }
-    if (c === "`") {
-      blank(i, i + 1);
-      mode = "template";
-      i++;
-      continue;
-    }
-    if (c === "{") {
-      brace++;
-      i++;
-      continue;
-    }
-    if (c === "}") {
-      if (templateBraces.length > 0 && templateBraces[templateBraces.length - 1] === brace) {
-        templateBraces.pop();
-        brace--;
-        blank(i, i + 1);
-        mode = "template";
-        i++;
-        continue;
-      }
-      brace = Math.max(0, brace - 1);
-      i++;
-      continue;
-    }
-    i++;
-  }
-
+  for (const { from, to } of readJs(code).notCode) for (let k = from; k < to; k++) if (out[k] !== "\n") out[k] = " ";
   return out.join("");
 }
 

@@ -8,7 +8,7 @@
  * - A recording not here yet is fetched first. A press let go before it arrives
  *   still sounds, briefly, if it comes within a second.
  */
-import type { Samples } from "../sound/samples";
+import { loadAll, type Samples } from "../sound/samples";
 import { strike, type Struck } from "../sound/strike";
 
 /** How long a let-go note takes to fade, about as a piano's damper does. */
@@ -43,7 +43,8 @@ export class LiveVoice {
   /** Fetch a range ahead of presses. */
   async preload(program: number, low: number, high: number): Promise<void> {
     const pitches = Array.from({ length: Math.max(0, Math.round(high) - Math.round(low) + 1) }, (_, i) => Math.round(low) + i);
-    await Promise.allSettled(pitches.map((pitch) => this.host.samples.load(program, pitch)));
+    // One at a time, so that a note nobody has does not keep the others from being asked for again.
+    await Promise.allSettled(pitches.map((pitch) => loadAll(this.host.samples, [{ program, pitch }])));
   }
 
   /** Press. Every noteOn wants one noteOff. */
@@ -70,7 +71,7 @@ export class LiveVoice {
       };
     };
     if (this.host.samples.get(program, pitch)) play();
-    else this.host.samples.load(program, pitch).then(play, () => {});
+    else loadAll(this.host.samples, [{ program, pitch }]).then(play, () => {});
   }
 
   noteOff(program: number, pitch: number): void {

@@ -1,23 +1,8 @@
 /**
- * OUR OWN TESTS ONLY, on our own pieces and examples. No server calls this since 0.15.2, and none may:
- * what holds a pattern here is not made to hold somebody else's code.
- *
- * Evaluation of Strudel code — the entry point.
- *
- * What validation reports, and why the server does it at all, is documented in
- * ./strudel-validate-core.ts. This file is only about WHERE the pattern runs.
- *
- * Validating means executing code an LLM wrote. Until v0.5 that only ever
- * happened in the widget's CSP-pinned browser iframe; doing it server-side put
- * `Function(modelCode)()` in the MCP server's own process, next to its
- * environment and on the thread that answers JSON-RPC. So the run goes into a
- * forked, env-stripped, SIGKILL-able child (./strudel-validate-host.ts) which
- * evaluates inside a node:vm context (evalStrudelSandboxed in
- * ./strudel-eval.ts). The host's file header has the threat model and — more
- * usefully — the honest list of what this still does not contain.
- *
- * The child is spawned on first use and kept warm, so only the first validation
- * of a server's life pays the ~150-400 ms start-up.
+ * @file Asks another process what a pattern plays. The server itself never runs one: the process does
+ * (strudel-validate-host.ts starts and ends it), and in there the pattern runs in QuickJS
+ * (src/sealed/seal.ts). It is started when it is first needed and kept, so only the first answer of
+ * a server's life waits for Strudel to be loaded.
  */
 export type {
   StrudelValidation,
@@ -34,10 +19,7 @@ import type { StrudelValidation, ValidateOptions } from "./strudel-validation-ty
  * `timeoutMs`: a broken, hostile or non-terminating pattern is a result, not an
  * exception.
  *
- * The host module is loaded lazily so that importing this file costs nothing —
- * it keeps `node:child_process` out of bundles that only want the types (the
- * Cloudflare Worker imports `StrudelValidation` from here through tool-defs.ts,
- * and workerd has neither child processes nor `new Function`).
+ * The host is loaded when it is first asked, so that importing this file costs nothing.
  */
 export async function validateStrudelCode(
   code: string,

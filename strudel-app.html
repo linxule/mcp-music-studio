@@ -4,58 +4,27 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light dark">
-  <title>Strudel Live Pattern</title>
+  <title>Music Studio</title>
 </head>
 <body>
+  <!-- What the script adds: the foot, which is first here and last on the page; the band beside the picture, the words, and Strudel's editor. -->
   <main class="main">
-    <header class="header">
-      <div class="toolbar">
-        <button id="play-btn" class="control-btn" title="Play" aria-label="Play">Play</button>
-        <button id="record-btn" class="control-btn" title="Record audio" aria-label="Record audio" disabled>Record</button>
-        <button id="video-btn" class="control-btn" title="Record a video: the stage's visuals with the sound" aria-label="Record video" disabled hidden>Rec video</button>
-        <button id="download-btn" class="control-btn" title="Download recording" aria-label="Download recording" disabled>↓</button>
-        <button id="send-btn" class="control-btn" title="Send current pattern to chat" aria-label="Send current pattern to chat" hidden>Send to chat</button>
-        <button id="pass-btn" class="control-btn" title="Hand the turn to Claude — it reads what you did and answers on this player" aria-label="Pass the turn to Claude" hidden>Pass</button>
-        <button id="end-btn" class="control-btn" title="End this live session: Claude can no longer change this player. The music keeps playing here." aria-label="End the live session" hidden>End session</button>
-        <button id="viz-btn" class="control-btn" title="Toggle visuals" aria-label="Toggle visuals" aria-pressed="false">Visuals</button>
-        <button id="stage-btn" class="control-btn" title="Stage mode — hide the code and let the visuals fill the frame" aria-label="Stage mode" aria-pressed="false">Stage</button>
-        <button id="fullscreen-btn" class="control-btn" title="Toggle fullscreen" aria-label="Toggle fullscreen">⛶</button>
-        <!-- args.title, rendered by the widget; doubles as the WAV filename stem. -->
-        <span id="pattern-title" class="pattern-title" hidden></span>
-        <span id="session-badge" class="session-badge" hidden></span>
-        <span id="status" class="status" role="status" aria-live="polite">Ready</span>
-      </div>
-    </header>
-
-    <section class="repl-section">
+    <h1 id="pattern-title" hidden></h1>
+    <div class="over">
       <!--
-        Viz canvas as a BACKDROP behind the code (native strudel.cc look). It's
-        pre-created in STATIC HTML so Strudel's getDrawContext() finds it by id and
-        reuses it, instead of prepending a position:fixed canvas to <body>. Hidden
-        until a pattern includes a viz method (.pianoroll() etc.) or the user
-        toggles "Visuals"; the code editor sits on top with a translucent scrim.
-        JS owns the DPR-correct backing size.
+        What the pattern draws. #test-canvas is here from the start, so that Strudel's getDrawContext()
+        finds it by its id and does not lay one over the window. There is no #hydra-canvas on purpose:
+        initHydra() takes one that is there for a sign that it has run already, and does nothing. It
+        makes its own, and src/strudel-app/layers.ts brings that in here.
       -->
-      <!--
-        NOTE: there is deliberately NO static #hydra-canvas here, unlike
-        #test-canvas above. @strudel/hydra's initHydra() uses the EXISTENCE of
-        #hydra-canvas as its own "already initialised" flag:
-
-            if (!document.getElementById("hydra-canvas")) { ...create + init... }
-
-        so pre-creating it makes initHydra() a silent no-op and the pattern dies
-        on "osc is not defined". Instead the widget lets Hydra create the canvas
-        (as a position:fixed child of <body>) and adopts it into .repl-section
-        immediately via a MutationObserver — see adoptHydraCanvas() in
-        src/strudel-app.ts. Agents enable it with `await initHydra()` at the top
-        of a pattern; see guide topic "visuals".
-      -->
-      <canvas id="test-canvas" class="viz-canvas"></canvas>
-      <div id="strudel-container" class="strudel-container">
-        <!-- strudel-editor web component will be created here -->
-      </div>
-    </section>
-    <footer style="font-size:11px;padding:6px 12px"><a id="source-link" href="https://github.com/linxule/mcp-music-studio">Source &amp; licenses</a></footer>
+      <section class="picture" aria-label="What the pattern draws" hidden><canvas id="test-canvas" class="viz-canvas"></canvas></section>
+    </div>
+    <div class="body">
+      <p id="mistake" class="mistake mono" hidden></p>
+      <div id="strudel-container" class="strudel-container"></div>
+    </div>
+    <footer class="last" aria-label="More that you can do with it"></footer>
+    <span id="status" role="status" aria-live="polite">Ready</span>
   </main>
 
   <script type="module" src="./src/strudel-app.ts"></script>

@@ -1,0 +1,15 @@
+@replit/codemirror-vscode-keymap 6.0.2
+
+Upstream package.json declares:
+  license: MIT
+  author: Faris Masad <faris@repl.it>
+  repository: https://github.com/replit/codemirror-vscode-keymap
+
+The published package and upstream repository provide no separate LICENSE file
+or copyright notice (checked 2026-12-23). This records the upstream declaration;
+it does not invent a copyright notice on the author's behalf.
+
+A dependency of @strudel/codemirror. The players do not contain it.
+
+MIT license reference: https://spdx.org/licenses/MIT.html
+Preferred source: https://github.com/replit/codemirror-vscode-keymap/tree/master/src

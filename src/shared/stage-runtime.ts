@@ -1063,11 +1063,13 @@ export const TAP_EXCLUDE =
   "button, input, select, textarea, a, label, summary, .cm-line, .cm-gutters, .cm-panels, .cm-tooltip, [role=button], .ms-controls";
 
 export interface BrowserStageOptions {
-  /** The running StrudelMirror's scheduler (Cyclist or NeoCyclist), if any. */
-  getScheduler(): any;
+  /** Where the music is: the cycle that is heard, the one before which every note is on its way, and the tempo. Null before Strudel is there. */
+  clock(): { heard: number | null; asked: number | null; cps: number } | null;
   isPlaying(): boolean;
-  /** Where taps count: the widget's stage section. */
+  /** Where taps count. */
   tapArea: HTMLElement;
+  /** What of it a tap's x and y are measured on: all of it, if nobody says. */
+  tapSurface?(): HTMLElement;
   reportError(api: string, error: unknown): void;
   /** Where say() clips are rendered. */
   ttsOrigin: string;
@@ -1144,30 +1146,12 @@ export function createBrowserStageEnv(options: BrowserStageOptions): BrowserStag
     clips.set(url, clip);
     return clip;
   };
-  const num = (v: unknown): number | null => {
-    const n = Number(v);
-    return Number.isFinite(n) ? n : null;
-  };
   const sensors = createBrowserSensors(w);
   const env: StageEnv = {
-    audibleCycle() {
-      const scheduler = options.getScheduler();
-      if (!scheduler || !options.isPlaying() || typeof scheduler.now !== "function") return null;
-      const now = num(scheduler.now());
-      if (now === null) return null;
-      // now() is SCHEDULING time: events trigger `latency` seconds after it.
-      const latency = num(scheduler.latency) ?? 0.1;
-      const cps = num(scheduler.cps) ?? 0.5;
-      return now - latency * cps;
-    },
+    audibleCycle: () => options.clock()?.heard ?? null,
     isPlaying: options.isPlaying,
-    scheduledUntil() {
-      const scheduler = options.getScheduler();
-      if (!scheduler || !options.isPlaying()) return null;
-      // Cyclist keeps the end of its last query; NeoCyclist does not expose one.
-      return num(scheduler.lastEnd);
-    },
-    cps: () => num(options.getScheduler()?.cps),
+    scheduledUntil: () => options.clock()?.asked ?? null,
+    cps: () => options.clock()?.cps ?? null,
     requestFrame: (cb) => w.requestAnimationFrame(cb),
     cancelFrame: (id) => w.cancelAnimationFrame(id),
     listenTaps(deliver) {
@@ -1178,7 +1162,7 @@ export function createBrowserStageEnv(options: BrowserStageOptions): BrowserStag
       const area = options.tapArea;
       const touches = new Map<number, { x: number; y: number; moved: boolean }>();
       const position = (event: PointerEvent): [number, number] | null => {
-        const rect = area.getBoundingClientRect();
+        const rect = (options.tapSurface?.() ?? area).getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) return null;
         const x = (event.clientX - rect.left) / rect.width;
         const y = (event.clientY - rect.top) / rect.height;
@@ -1340,31 +1324,11 @@ export function createBrowserStageEnv(options: BrowserStageOptions): BrowserStag
 // The control strip — fader(), pad(), xy() drawn for the performer
 //
 // Native elements on purpose: a range input is multi-touch, keyboard and
-// screen-reader ready for free, and survives the host's sandbox. The strip
-// sits at the bottom of the stage, above the code, and is excluded from taps.
+// screen-reader ready for free, and survives the host's sandbox. How it looks is
+// the page's (src/strudel-app.css). Presses on it are not taps.
 // Rebuilt only when an evaluation commits — values live in the stage, so a
 // rebuilt fader comes back where the performer left it.
 // -----------------------------------------------------------------------------
-
-const CONTROL_STYLE = `
-.ms-controls{position:absolute;left:0;right:0;bottom:0;z-index:20;display:flex;flex-wrap:wrap;gap:8px;align-items:center;
- padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px));background:color-mix(in srgb,var(--background,#111) 72%,transparent);
- backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);font:12px/1.2 system-ui,sans-serif;color:var(--foreground,#eee);touch-action:none}
-.ms-controls.ms-fixed{position:fixed}
-.ms-fader{display:flex;align-items:center;gap:6px;flex:1 1 140px;min-width:120px}
-.ms-fader span{min-width:3em;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ms-fader input{flex:1;min-width:0;height:32px;accent-color:var(--caret,#7aa2f7)}
-.ms-pad{min-width:56px;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid currentColor;background:transparent;
- color:inherit;font:600 12px system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;touch-action:none;user-select:none;-webkit-user-select:none}
-.ms-pad[aria-pressed=true]{background:var(--caret,#7aa2f7);color:var(--background,#111);border-color:transparent}
-.ms-xy{position:relative;width:96px;height:96px;border-radius:10px;border:1px solid currentColor;touch-action:none;flex:none}
-.ms-xy i{position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:var(--caret,#7aa2f7);pointer-events:none}
-.ms-xy span{position:absolute;left:6px;top:4px;opacity:.75;pointer-events:none}
-.ms-src{font-style:normal;font-size:10px;opacity:.7;margin-left:4px;letter-spacing:.03em}
-.ms-src[data-live]{opacity:1;color:var(--caret,#7aa2f7)}
-.ms-xy .ms-src{position:absolute;right:6px;bottom:4px;left:auto;top:auto}
-.ms-live{pointer-events:none}
-`;
 
 function renderControlStrip(
   host: HTMLElement,
@@ -1373,12 +1337,6 @@ function renderControlStrip(
   input: ControlInput,
 ): void {
   const doc = host.ownerDocument;
-  if (!doc.getElementById("ms-controls-style")) {
-    const style = doc.createElement("style");
-    style.id = "ms-controls-style";
-    style.textContent = CONTROL_STYLE;
-    doc.head.appendChild(style);
-  }
   let strip = host.querySelector<HTMLElement>(":scope > .ms-controls");
   if (!specs.length) {
     strip?.remove();
@@ -1389,7 +1347,6 @@ function renderControlStrip(
     strip.className = "ms-controls";
     strip.setAttribute("role", "group");
     strip.setAttribute("aria-label", "Controls");
-    if (host === doc.body || host === doc.documentElement) strip.classList.add("ms-fixed");
     host.appendChild(strip);
   }
   strip.replaceChildren();

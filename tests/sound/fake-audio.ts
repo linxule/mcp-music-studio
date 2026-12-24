@@ -14,6 +14,7 @@ export class FakeAudio {
     return node;
   }
   createGain() { return this.node({ gain: this.param(1) }); }
+  createStereoPanner() { return this.node({ pan: this.param() }); }
   createDynamicsCompressor() { return this.node({ threshold: this.param(), knee: this.param(), ratio: this.param(), attack: this.param(), release: this.param() }); }
   createBufferSource(): any {
     let record: FakeAudio["started"][number] | undefined;

@@ -206,6 +206,9 @@ export function parseCliOptions(
   const tokens = normalizeArgv(argv);
   const warnings: string[] = [];
 
+  // A slip in --stdio starts the HTTP server, and the app gets no answer: its log is where somebody looks.
+  for (const name of new Set(tokens.flatMap((token) => token.match(/^--[a-z-]+/) ?? []))) if (!HELP.includes(name)) warnings.push(`Unknown option ${name}, left out. --help lists them.`);
+
   const rawMode = argValue(tokens, "--render-mode");
   let renderMode: RenderMode = "auto";
   if (rawMode) {
@@ -246,6 +249,27 @@ export function parseCliOptions(
     allowedOrigins,
     warnings,
   };
+}
+
+/** What somebody reads who tries the program in a terminal; every other start is for an app to talk to. */
+export const HELP = `Plays sheet music (ABC) and live patterns (Strudel) for an AI app that speaks MCP.
+The app starts it by itself. How to set yours up: https://github.com/linxule/mcp-music-studio/blob/main/docs/install.md
+
+  --stdio                 Talk over stdin and stdout, as most apps expect. Without it: over HTTP
+  --render-mode MODE      auto: the player is in the chat, or behind a link where the chat cannot show it (default)
+                          browser: it opens in your browser
+                          html: it comes with the answer, as a small page
+  --output-dir DIR        Where players are saved that open in your browser (default: ~/Desktop/mcp-music-studio)
+  --host ADDR             HTTP: where to listen (default: ${DEFAULT_HOST})
+  --allow-origin ORIGIN   HTTP: another website that may use it
+  PORT=N                  HTTP, in the environment: the port (default: ${DEFAULT_PORT})
+  --version, --help`;
+
+/** What is only to be printed, if that is what was asked for. */
+export function printed(argv: readonly string[], version: string): string | undefined {
+  const tokens = normalizeArgv(argv);
+  if (hasFlag(tokens, "--help") || tokens.includes("-h")) return `mcp-music-studio ${version}\n${HELP}`;
+  return hasFlag(tokens, "--version") || tokens.includes("-v") ? version : undefined;
 }
 
 /**

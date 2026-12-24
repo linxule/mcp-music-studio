@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { mini2ast } from "@strudel/mini";
 // @ts-ignore -- no types published
 import { transpiler } from "@strudel/transpiler";
+import "../src/strudel/abc-strings"; // our player knows sheet music in a pattern, and so must the check
 import { STRUDEL_GALLERY } from "../src/strudel-gallery";
 import { STRUDEL_GUIDES } from "../src/strudel-guide";
 import { staticCheckStrudel } from "../src/shared/strudel-static-check";
@@ -18,6 +19,7 @@ function strudelSays(code: string): string | null {
 const PIECES = [
   ...STRUDEL_GALLERY.map((piece) => piece.code),
   ...Object.entries(STRUDEL_GUIDES).flatMap(([topic, guide]) => extractBlocks(topic, guide).map((block) => block.code)),
+  "const { bars } = await score('duo', `X:1\nV:1 name=\"Violin\"\nK:Am\n[V:1] A c e d |`)\ns('duo')", 'score("duo", "X:1\\nK:C\\nC D [E")', "const tune = `X:1\nK:C\nCDE|=F`; score('a', tune)", 'score("a", () => s("bd [hh"))', "score('a', `K:C\n${s(\"bd [hh\")}`)", "score('a', String.raw`K:C\n${s(\"bd [hh\")}`)", '"X:1 [ no tune"',
   'tidal`d1 $ s "bd*2 <hh cp>"`', "s(`bd ${1} [hh`)", "/* mini-off */ s(\"not [ notation\") /* mini-on */", "// mini-off\ns(\"not [ notation\")", 's("a").K(saw(110))', "$: s('bd')\n_x: s('hh')", "", "let a = 1", 's("bd", "[hh")', 'f({ "a": "b [c" })',
 ];
 
@@ -49,13 +51,17 @@ describe("reading a pattern", () => {
     const strudel = (it: string) => { try { mini2ast(`"${it}"`, 2, `s("${it}")`); return null; } catch (e) { return (e as Error).message; } };
     let few = 0, fine = 0, broken = 0;
     fc.assert(fc.property(text, (it) => {
-      const places = it.match(/\.\.\s*[[<{]/g)?.length ?? 0, many = "0 ..[1] ".repeat(9) + it;
+      const places = it.match(/\.\.\s*[[<{]/g)?.length ?? 0, many = "0 ..[1] ".repeat(14) + it;
       if (places && places <= 8) few++;
       if (places <= 8 && it.length < 1900) expect(staticCheckStrudel(`s("${it}")`)?.message ?? null, it).toBe(strudel(it));
       if (strudel(many) === null) fine++; else broken++;
       expect(staticCheckStrudel(`s("${many}")`) === null, many).toBe(strudel(many) === null);
     }), { numRuns: 3000 });
     expect(Math.min(few, fine, broken)).toBeGreaterThan(100);
+  });
+
+  it("knows a range where only a range can stand, however many others there are", () => {
+    for (const rhythm of ["bd(3 .. [5 7],8)", "bd(3,8 .. <9 16>)", "bd(3 .. [5 .. [7]],8)"]) expect(staticCheckStrudel(`s("${"0 ..[1] ".repeat(20)}${rhythm}")`), rhythm).toEqual(staticCheckStrudel(`s("${rhythm}")`));
   });
 
   // Measured against an ordinary text of full length on the same machine: a text may be read eight times over
@@ -69,6 +75,7 @@ describe("reading a pattern", () => {
     for (const before of ["", "a ", "a .. ", "a..", ".. ", "a*", "a/", "a!", "a@", "a:", "a? ", "a . ", "a, ", "a | ", "~ ", "a _ ", "^", "- ", "a%", "0 .. 3 "])
       for (const open of ["[", "<", "{", "(", "a(3,", "[^", "a .. <", "a .. {"]) for (const end of ["", "a", "$", "]"]) expect(time(`s("${(before + open).repeat(60)}${end}")`), before + open).toBeLessThan(most);
     for (const ranges of [1, 2, 3, 4, 6, 8, 12, 20, 60]) expect(time(`s("${"0 ..<".repeat(ranges)}${"a,".repeat(32_000)}")`), `${ranges} ranges`).toBeLessThan(most);
+    for (const line of ["X:1\n", "X:", "\n", " ", "K:", "X:1 ", " X:1\n "]) expect(time(`s(\`${line.repeat(64_000 / line.length)}\`)`), JSON.stringify(line)).toBeLessThan(most);
   });
 
   it("takes the time that the text is long, whatever it says", () => {

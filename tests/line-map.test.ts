@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { mapLineToSent, sourceLineNote } from "../src/shared/line-map";
-import { injectTempo } from "../src/shared/tempo";
 
 const sent = ["await initHydra()", "const x = 1", "stack(", "  s(\"bd\"))),", ")"].join("\n");
 
 describe("error lines in the code the model sent", () => {
   it("maps past a prepended setcps line (the bpm parameter)", () => {
-    const shown = injectTempo(sent, 120).code;
-    expect(shown.split("\n").length).toBe(sent.split("\n").length + 1);
+    const shown = "setcps(0.5);\n" + sent;
     expect(mapLineToSent(shown, sent, 5)).toBe(4);
     expect(sourceLineNote("SyntaxError: Unexpected token (5:12)", shown, sent)).toBe(
       " — that is line 4 of the code you sent (the widget added 1 line for bpm/visuals before running it)",

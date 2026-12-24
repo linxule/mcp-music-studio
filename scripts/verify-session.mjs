@@ -5,12 +5,17 @@
 //   - update-session swaps a pattern in ON THE BAR (measured: the audio level,
 //     binned by the widget's own cycle(), is silent before the boundary and
 //     loud from it), without a new player, and the model gets the answer;
-//   - the human's taps, code edits and "Pass" reach get-session.
+//   - the human's taps, code edits and "Pass" reach get-session;
+//   - a page of its own, opened from disk, does the same without a host.
 //
 //   bun run build
 //   (cd worker && bunx cf dev -- --port 8799)
 //   bunx vite --config dev/vite.config.ts --port 5177
 //   bun scripts/verify-session.mjs
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import {
   createReporter,
   cycleLevelTap,
@@ -19,6 +24,7 @@ import {
   openPage,
   sessionApi,
   sleep,
+  withStrudel,
 } from "./lib/verify-harness.mjs";
 
 const HARNESS = process.env.HARNESS ?? "http://localhost:5177/";
@@ -55,15 +61,15 @@ let text = "";
 for (let i = 0; i < 60; i++) {
   await sleep(500);
   text = await state(id);
-  if (/player on/.test(text) && /playing/.test(text)) break;
+  if (/player on/.test(text) && /widget report: "Strudel widget: playing/.test(text)) break;
 }
 /player on/.test(text) ? ok("the widget joined the session") : fail(`no join: ${text}`);
 /\(widget \d+\.\d+\.\d+, service \d+\.\d+\.\d+\)/.test(text)
   ? ok(`the session names the player's widget version: ${text.match(/\(widget [^)]*\)/)[0]}`)
   : fail(`no widget version in: ${text.split("\n")[0]}`);
-/widget report: Strudel widget: playing/.test(text) ? ok("its runtime report reached the session") : fail(`no report: ${text}`);
+/widget report: "Strudel widget: playing/.test(text) ? ok("its runtime report reached the session") : fail(`no report: ${text}`);
 const badge = await frame().evaluate(() => document.getElementById("session-badge")?.textContent);
-badge === "● live" ? ok(`badge reads "${badge}"`) : fail(`badge reads "${badge}"`);
+badge === "live with Claude" ? ok(`badge reads "${badge}"`) : fail(`badge reads "${badge}"`);
 
 // The model swaps in the loud pattern, quantized.
 await sleep(800);
@@ -81,7 +87,7 @@ Number.isInteger(boundary) && boundary % QUANTIZE === 0
 // Listen through the boundary.
 for (let i = 0; i < 60; i++) {
   await sleep(250);
-  const c = await frame().evaluate(() => (typeof cycle === "function" ? cycle() : NaN));
+  const c = await frame().evaluate(() => (globalThis.__player ? globalThis.__player.cycle() : NaN));
   if (c > boundary + 1.2) break;
 }
 const levels = await frame().evaluate(() => globalThis.__levels);
@@ -100,14 +106,29 @@ firstLoud !== undefined && firstLoud >= boundary - 0.05 && firstLoud < boundary 
 const players = await page.evaluate(() => document.querySelectorAll("iframe").length);
 players === 1 ? ok("still one player") : fail(`${players} players`);
 
+// What the model changed under somebody's ears, one press takes back: code and sound.
+const editorCode = () => frame().evaluate(() => globalThis.__player.code);
+const offered = await frame().evaluate(() => document.getElementById("undo-btn")?.checkVisibility() && !document.getElementById("run-btn").checkVisibility());
+const theirs = await editorCode();
+await frame().evaluate(() => document.getElementById("undo-btn").click());
+await sleep(2500);
+const from = (await frame().evaluate(() => globalThis.__levels)).length;
+await sleep(3000);
+const since = (await frame().evaluate(() => globalThis.__levels)).slice(from).map(([p]) => p);
+const mine = await editorCode();
+offered && theirs !== mine && since.length > 20 && peak(since) < 0.01
+  ? ok(`one press takes the model's change back, and what played before plays (peak ${peak(since).toFixed(3)})`)
+  : fail(`take it back: offered ${offered}, code changed ${theirs !== mine}, ${since.length} looks, peak ${peak(since).toFixed(3)}`);
+/edited the code and ran it/.test(await state(id)) ? ok("…and the session is told") : fail("the session was not told that the change was taken back");
+
 // The human: taps, an edit, a pass.
+await frame().evaluate(() => document.getElementById("stage-btn")?.click()); // without the code: all the room is for what stands over it
+await sleep(300);
 const box = await frame().evaluate(() => {
-  const r = document.querySelector(".repl-section").getBoundingClientRect();
+  const r = document.querySelector(".over").getBoundingClientRect();
   return { x: r.left, y: r.top, w: r.width, h: r.height };
 });
 const frameBox = await (await page.$("iframe")).boundingBox();
-await frame().evaluate(() => document.getElementById("stage-btn")?.click()); // hide the code: the whole frame is the stage
-await sleep(300);
 for (const [fx, fy] of [[0.1, 0.8], [0.15, 0.85], [0.2, 0.9]]) {
   await page.mouse.click(frameBox.x + box.x + box.w * fx, frameBox.y + box.y + box.h * fy);
   await sleep(150);
@@ -115,8 +136,8 @@ for (const [fx, fy] of [[0.1, 0.8], [0.15, 0.85], [0.2, 0.9]]) {
 await frame().evaluate(() => document.getElementById("stage-btn")?.click());
 const EDITED = `setcps(0.5)\nonTap(() => {})\ns("bd*4, hh*8").gain(0.9)`;
 await frame().evaluate(async (code) => {
-  const editor = document.querySelector("strudel-editor")?.editor;
-  editor.setCode(code);
+  const editor = globalThis.__player;
+  editor.code = code;
   await editor.evaluate(true);
 }, EDITED);
 await frame().evaluate(() => document.getElementById("pass-btn")?.click());
@@ -163,14 +184,14 @@ for (const n of [2, 3, 4]) {
 }
 await sleep(4500);
 const spliced = await frame().evaluate(() => {
-  const p = document.querySelector("strudel-editor")?.editor?.repl?.scheduler?.pattern;
-  return p ? p.queryArc(Math.ceil(cycle()) + 1, Math.ceil(cycle()) + 2).length : -1;
+  const p = globalThis.__player?.piece?.pattern;
+  return p ? p.queryArc(Math.ceil(globalThis.__player.cycle()) + 1, Math.ceil(globalThis.__player.cycle()) + 2).length : -1;
 });
 spliced === 4 ? ok("three swaps in a row: the newest plays alone (4 events/cycle)") : fail(`after three swaps: ${spliced} events/cycle`);
 
 // Stopped while a swap waits for its bar: it answers, and the next one still works.
 const pending = post(`/session/${id}/update`, { code: `setcps(0.5)\nonTap(() => {})\ns("hh*8").gain(0.5)`, quantize: 8 });
-await sleep(700);
+await frame().waitForFunction(() => /comes in at bar/.test(document.getElementById("status")?.textContent ?? ""), null, { timeout: 10000 }).catch(() => {});
 await frame().evaluate(() => document.getElementById("play-btn")?.click());
 const [, stopped] = await pending;
 // A far bar answers at once with the player's pick (0.10.1); then the stop's
@@ -224,7 +245,7 @@ const endUi = await frame().evaluate(() => ({
   pass: document.getElementById("pass-btn")?.hidden,
   end: document.getElementById("end-btn")?.hidden,
 }));
-endUi.badge === "○ session ended" && endUi.pass && endUi.end
+endUi.badge === "the session has ended" && endUi.pass && endUi.end
   ? ok(`after End: badge "${endUi.badge}", Pass and End hidden`)
   : fail(`after End: ${JSON.stringify(endUi)}`);
 const [endedStatus] = await post(`/session/${id}/update`, { code: `s("bd")`, quantize: 1 });
@@ -235,6 +256,33 @@ await sleep(2500);
 const afterEnd = await frame().evaluate(() => globalThis.__levels.reduce((m, [p]) => Math.max(m, p), 0));
 afterEnd > 0.05 ? ok(`the music keeps playing after End (peak ${afterEnd.toFixed(3)})`) : fail(`silent after End (peak ${afterEnd})`);
 /ENDED this session/.test(await state(id)) ? ok("get-session reads that the listener ended it") : fail("get-session after end lacks the ended text");
+
+// The player as a file on somebody's disk (--render-mode browser) is in the session too.
+{
+  const other = await create();
+  const piece = { code: `setcps(0.5)\ns("bd*4").gain(0)`, autoplay: true, session: { id: other, origin: ORIGIN } };
+  const file = join(mkdtempSync(join(tmpdir(), "session-")), "pattern.html");
+  const widget = withStrudel(readFileSync(new URL("../dist/strudel-app.html", import.meta.url), "utf8"));
+  writeFileSync(file, widget.replace("</head>", () => `<script id="piece" type="application/json">${JSON.stringify(piece)}</script></head>`));
+  const { context, page: alone } = await openPage(browser, { initScripts: [cycleLevelTap()] });
+  await alone.goto(pathToFileURL(file).href);
+  await alone.waitForFunction(() => globalThis.__player?.code?.includes("bd*4"), null, { timeout: 45000 });
+  await sleep(3000);
+  let said = await state(other);
+  /player on/.test(said) ? ok("a saved page joined its session") : fail(`a saved page did not join: ${said}`);
+  (await alone.evaluate(() => globalThis.__player?.playing)) ? fail("a saved page started by itself") : ok("and still waits for Play");
+  await alone.click("#play-btn");
+  await sleep(3000);
+  const [sent] = await post(`/session/${other}/update`, { code: `setcps(0.5)\ns("bd*4, hh*8").gain(0.9)`, quantize: 1 });
+  await sleep(4000);
+  const heard = await alone.evaluate(() => ({ peak: Math.max(0, ...globalThis.__levels.slice(-60).map(([l]) => l)), code: globalThis.__player.code }));
+  sent === 200 && heard.peak > 0.05 && heard.code.includes("hh*8") ? ok(`it plays what the model sends (peak ${heard.peak.toFixed(3)})`) : fail(`update ${sent}: ${JSON.stringify(heard)}`);
+  await alone.click("#pass-btn");
+  await sleep(2500);
+  said = await state(other);
+  /passed the turn to you/.test(said) ? ok("and Pass reaches the model") : fail(`pass missing: ${said}`);
+  await context.close();
+}
 
 const real = consoleErrors.filter((e) => !/favicon|nonsense|410/i.test(e));
 real.length ? fail(`console errors: ${real.slice(0, 3).join(" | ")}`) : ok("no console errors");

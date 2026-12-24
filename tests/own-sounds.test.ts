@@ -1,0 +1,226 @@
+import { met } from "./helpers/met";
+import fc from "fast-check";
+import { afterAll, describe, expect, it } from "vitest";
+import { evalStrudel } from "../src/shared/strudel-eval";
+import type { Cue, Instrument, Voice } from "../src/strudel/engine";
+import { atRate, carried, muLaw } from "../src/strudel/sounds/carry";
+import { isOwnName, nameFor, OwnSounds, type Keep, type Kept } from "../src/strudel/sounds/mine";
+import { barsOf, firstLine, folded, loudness, prepare, type Raw } from "../src/strudel/sounds/prepare";
+import { reading } from "../src/strudel/sounds/recording";
+
+const RATE = 44_100;
+const midiHz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
+/** A plucked string: its partials, the high ones gone first. */
+const pluck = (midi: number, seconds: number, rate = RATE, partials = [1, 1 / 2, 1 / 3, 1 / 4, 1 / 5, 1 / 6]) => Float32Array.from({ length: Math.round(seconds * rate) }, (_, i) => {
+  const t = i / rate;
+  let sum = 0;
+  partials.forEach((much, i) => { const n = i + 1; sum += much * Math.sin(2 * Math.PI * n * midiHz(midi) * t) * Math.exp((-t * n) / 0.8); });
+  return 0.3 * sum * Math.min(1, t / 0.002);
+});
+const quiet = (seconds: number, level = 0) => Float32Array.from({ length: Math.round(seconds * RATE) }, () => level * (Math.random() * 2 - 1));
+const join = (...parts: Float32Array[]) => Float32Array.from(parts.flatMap((p) => [...p]));
+
+describe("somebody's own recording", () => {
+  it("begins when it begins, and is as loud as the others", () => {
+    for (const level of [0.02, 0.2, 1]) {
+      const room = 0.0005, raw: Raw = { rate: RATE, channels: [join(quiet(0.8, room), pluck(57, 1).map((v) => v * level + room * (Math.random() * 2 - 1)), quiet(0.6, room))] };
+      const made = prepare(raw)!;
+      expect(made.seconds).toBeGreaterThan(0.4);
+      expect(made.seconds).toBeLessThan(1.8);
+      // The stroke is within the first hundredth of a second.
+      const first = made.channels[0]!.findIndex((v) => Math.abs(v) > 0.05);
+      expect(first / RATE).toBeLessThan(0.01);
+      expect(loudness(made)).toBeGreaterThan(-15);
+      expect(loudness(made)).toBeLessThan(-13);
+      expect(Math.max(...made.channels[0]!.map(Math.abs))).toBeLessThanOrEqual(0.98);
+    }
+  });
+
+  it("is nothing when there is nothing in it", () => {
+    expect(prepare({ rate: RATE, channels: [] })).toBeNull();
+    expect(prepare({ rate: RATE, channels: [new Float32Array(0)] })).toBeNull();
+    expect(prepare({ rate: RATE, channels: [new Float32Array(RATE)] })).toBeNull();
+    expect(prepare({ rate: RATE, channels: [new Float32Array(RATE).fill(0.4)] })).toBeNull();
+    const broken = pluck(60, 0.5);
+    broken[100] = NaN, broken[200] = Infinity;
+    expect(prepare({ rate: RATE, channels: [broken] })!.channels[0]!.every(Number.isFinite)).toBe(true);
+  });
+
+  it("knows its pitch to a twentieth of a semitone, and that a noise has none", () => {
+    fc.assert(fc.property(fc.double({ min: 36, max: 84, noNaN: true }), fc.constantFrom(22_050, 44_100, 48_000), fc.boolean(), (midi, rate, hollow) => {
+      // The hard case is a voice or a reed whose octave is louder than its own note.
+      expect(prepare({ rate, channels: [pluck(midi, 0.5, rate, hollow ? [0.35, 1, 0.3, 0.7] : undefined)] })!.pitch).toBeCloseTo(midi, 1);
+    }), { numRuns: 30 });
+    expect(prepare({ rate: RATE, channels: [quiet(0.5, 0.5)] })!.pitch).toBeNull();
+  });
+
+  const found = { many: 0 };
+  it("finds where in it something is struck", () => {
+    fc.assert(fc.property(fc.array(fc.double({ min: 0.12, max: 0.5, noNaN: true }), { minLength: 1, maxLength: 8 }), (gaps) => {
+      const hit = (seconds: number) => Float32Array.from({ length: Math.round(seconds * RATE) }, (_, i) => 0.6 * (Math.random() * 2 - 1) * Math.exp(-i / RATE / 0.03));
+      const made = prepare({ rate: RATE, channels: [join(...gaps.map(hit))] })!;
+      let at = 0;
+      const wanted = gaps.map((gap) => { const here = at; at += gap; return here; });
+      expect(made.cuts.length).toBe(gaps.length);
+      made.cuts.forEach((cut, i) => expect(Math.abs(cut * made.seconds - wanted[i]!)).toBeLessThan(0.02));
+      if (gaps.length > 4) found.many++;
+    }), { numRuns: 60 });
+  });
+  afterAll(() => met({ many: found.many }));
+
+  it("goes round without a hole when it is a score", () => {
+    const tail = folded({ rate: 10, channels: [Float32Array.from([1, 2, 3, 4, 5, 6])] }, 0.4);
+    expect([...tail.channels[0]!]).toEqual([6, 8, 3, 4]);
+  });
+
+  it("is given a line of code that plays", async () => {
+    const of = (seconds: number, pitch: number | null, cuts: number[]) => ({ seconds, pitch, cuts });
+    const eight = Array.from({ length: 8 }, (_, i) => i / 8);
+    expect(barsOf(of(4.6, null, eight))).toBe(2);
+    expect(barsOf(of(0.4, null, [0]))).toBeNull();
+    for (const sound of [of(0.2, null, [0]), of(1.2, 57.2, [0]), of(4.6, null, eight), of(0.9, null, [0, 0.3, 0.7]), of(20, null, [0])]) {
+      const { pattern, error } = await evalStrudel(firstLine("mine", sound)) as { pattern?: { queryArc(a: number, b: number): unknown[] }; error?: unknown };
+      expect(error, firstLine("mine", sound)).toBeFalsy();
+      expect(pattern!.queryArc(0, 16).length).toBeGreaterThan(0);
+    }
+  });
+});
+
+const cue = (controls: Record<string, unknown> = {}, more: Partial<Cue> = {}): Cue => ({ atSeconds: 1, seconds: 0.5, pitch: null, variant: 0, cps: 0.5, controls, ...more });
+const two = { duration: 2 } as AudioBuffer;
+
+describe("a recording as a sound", () => {
+  it("sounds as it is without a note, and in tune with one", () => {
+    expect(reading(cue(), { buffer: two, pitch: 57 })).toMatchObject({ rate: 1, lasts: 2, offset: 0, loop: null });
+    expect(reading(cue({}, { pitch: 69 }), { buffer: two, pitch: 57 }).rate).toBeCloseTo(2);
+    // One without a pitch is played as Strudel plays any other.
+    expect(reading(cue({}, { pitch: 36 }), { buffer: two, pitch: null }).rate).toBe(1);
+  });
+
+  it("takes everything that is done to samples", () => {
+    const take = { buffer: two, pitch: null };
+    expect(reading(cue({ begin: 0.25, end: 0.5 }), take)).toMatchObject({ offset: 0.5, lasts: 0.5 });
+    expect(reading(cue({ speed: -2 }), take)).toMatchObject({ backwards: true, rate: 2, lasts: 1 });
+    // loopAt(2) at half a cycle a second: four seconds, whatever its length.
+    expect(reading(cue({ speed: 0.25, unit: "c" }), take)).toMatchObject({ rate: 0.5, lasts: 4 });
+    expect(reading(cue({ clip: 1 }), take).lasts).toBe(0.5);
+    expect(reading(cue({ loop: 1, loopBegin: 0.5 }), take)).toMatchObject({ loop: [1, 2], lasts: 0.5 });
+  });
+});
+
+/** As much of the browser as is needed. */
+class Buffer { readonly data: Float32Array[]; constructor(readonly numberOfChannels: number, readonly length: number, readonly sampleRate: number) { this.data = Array.from({ length: numberOfChannels }, () => new Float32Array(length)); } get duration() { return this.length / this.sampleRate; } getChannelData(c: number) { return this.data[c]!; } copyToChannel(from: Float32Array, c: number) { this.data[c]!.set(from); } }
+const wood = (seconds = 0.5) => { const b = new Buffer(1, Math.round(seconds * RATE), RATE); b.data[0]!.set(pluck(60, seconds)); return b as unknown as AudioBuffer; };
+Object.assign(globalThis, { AudioBuffer: globalThis.AudioBuffer ?? Buffer });
+function own(keep: Keep | null = null) {
+  const registered = new Map<string, Instrument>();
+  const context = { createBuffer: (c: number, l: number, r: number) => new Buffer(c, l, r), decodeAudioData: async () => { throw new Error("no"); } } as unknown as BaseAudioContext;
+  const sounds = new OwnSounds({ register: (name, it) => { expect(registered.has(name), `${name} registered twice`).toBe(false); registered.set(name, it); }, shaping: {} as never, context: () => context, keep });
+  return { sounds, registered };
+}
+const memory = (): Keep & { kept: Map<string, Kept> } => { const kept = new Map<string, Kept>(); return { kept, all: async () => [...kept.values()], put: async (s) => void kept.set(s.name, structuredClone(s)), delete: async (n) => void kept.delete(n) }; };
+
+describe("sounds of one's own", () => {
+  it("have names that say whose they are, and never the same twice", () => {
+    expect(nameFor("Kitchen door.wav", () => false)).toBe("mine");
+    expect(nameFor("Kitchen door.wav", (n) => n === "mine")).toBe("my_kitchen_door");
+    fc.assert(fc.property(fc.array(fc.oneof(fc.string({ unit: "binary" }), fc.constantFrom("a.wav", "A.mp3", "my_a", "é", "声音.m4a", "")), { maxLength: 12 }), (titles) => {
+      const names = new Set<string>();
+      for (const title of titles) { const name = nameFor(title, (n) => names.has(n)); expect(names.has(name)).toBe(false); expect(isOwnName(name), name).toBe(true); names.add(name); }
+    }));
+    expect(["mine", "my_dog", "MY_DOG"].every(isOwnName)).toBe(true);
+    expect(["bd", "miner", "my", "myth", "RolandTR808_bd"].some(isOwnName)).toBe(false);
+  });
+
+  it("are there again another day", async () => {
+    const keep = memory(), { sounds } = own(keep);
+    const door = await sounds.add("door.wav", wood(), "file");
+    expect(door).toMatchObject({ name: "mine", kept: true, from: "file" });
+    expect(door.pitch).toBeCloseTo(60, 1);
+    const bell = await sounds.add("bell.wav", wood(0.8), "microphone");
+    expect(bell.name).toBe("my_bell");
+    const later = own(keep);
+    expect((await later.sounds.restore()).map(({ name, title }) => [name, title])).toEqual([["mine", "door.wav"], ["my_bell", "bell.wav"]]);
+    expect([...later.registered.keys()]).toEqual(["mine", "my_bell"]);
+    const [before, after] = [sounds, later.sounds].map((s) => s.take("mine")!.buffer.getChannelData(0));
+    expect(before!.length).toBe(after!.length);
+    expect(Math.max(...before!.map((v, i) => Math.abs(v - after![i]!)))).toBeLessThan(1 / 32_000);
+  });
+
+  it("play where nothing may be kept, and say so", async () => {
+    for (const keep of [null, { all: () => Promise.reject(new Error("no")), put: () => Promise.reject(new Error("full")), delete: () => Promise.reject(new Error("no")) } as Keep]) {
+      const { sounds } = own(keep);
+      expect(await sounds.restore()).toEqual([]);
+      expect((await sounds.add("x", wood(), "file")).kept).toBe(false);
+      expect(sounds.has("mine")).toBe(true);
+      await sounds.remove("mine");
+      expect(sounds.has("mine")).toBe(false);
+    }
+  });
+
+  it("are refused with words when they are no sound", async () => {
+    const { sounds } = own();
+    await expect(sounds.add("letter.pdf", new ArrayBuffer(8), "file")).rejects.toThrow(/letter\.pdf.*cannot be read/);
+    await expect(sounds.add("void", new Buffer(1, 1000, RATE) as unknown as AudioBuffer, "microphone")).rejects.toThrow("heard nothing");
+    await expect(sounds.add("x", wood(), "file", { name: "bd" })).rejects.toThrow(/begins with "my_"/);
+  });
+
+  it("are said to be missing in somebody else's piece, once and by name", async () => {
+    const { sounds, registered } = own();
+    expect(sounds.standIn(["bd", "gm_flute"])).toBeNull();
+    expect(sounds.standIn(["bd", "my_door", "MY_DOOR"])).toMatch(/^"my_door" is a sound from the device/);
+    expect(sounds.standIn(["my_door", "mine"])).toMatch(/^"my_door", "mine" are sounds/);
+    expect([...registered.keys()]).toEqual(["my_door", "mine"]);
+    // And the person's own takes its place.
+    await sounds.add("whatever.wav", wood(), "file", { name: "my_door" });
+    expect(sounds.standIn(["my_door"])).toBeNull();
+    expect(registered.size).toBe(2);
+  });
+});
+
+describe("a sound that goes with the code", () => {
+  const back = (byte: number) => { const b = ~byte & 0xff, v = ((((b & 0x0f) << 3) + 132) << ((b >> 4) & 7)) - 132; return (b & 0x80 ? -v : v) / 32_635; };
+  const bytesOf = (line: string) => Uint8Array.from(atob(/base64,([^']+)'/.exec(line)![1]!), (c) => c.charCodeAt(0));
+
+  it("is as good as a telephone's", () => {
+    fc.assert(fc.property(fc.double({ min: -1, max: 1, noNaN: true }), (v) => { expect(Math.abs(back(muLaw(v)) - v)).toBeLessThanOrEqual(0.0005 + 0.035 * Math.abs(v)); }), { numRuns: 1000 });
+  });
+
+  const seen = { fits: 0, not: 0, less: 0 };
+  it("fits into the room there is, at the best rate that does, or does not go", () => {
+    fc.assert(fc.property(fc.double({ min: 0.05, max: 6, noNaN: true }), fc.integer({ min: 200, max: 60_000 }), (seconds, room) => {
+      const sound = { rate: 8 * 4000, channels: [new Float32Array(Math.round(seconds * 32_000)).fill(0.1)], pitch: null };
+      const it = carried("my_x", sound, room);
+      if (!it) { seen.not++; expect(seconds * 11_025 * 4 / 3 + 100 > room - 40).toBe(true); return; }
+      seen.fits++;
+      if (it.rate < 32_000) seen.less++;
+      expect(it.line.length).toBeLessThanOrEqual(room);
+      const bytes = bytesOf(it.line), view = new DataView(bytes.buffer);
+      expect([view.getUint32(4, true), view.getUint16(20, true), view.getUint32(24, true)]).toEqual([bytes.length - 8, 7, it.rate]);
+      expect(Math.abs(view.getUint32(54, true) / it.rate - seconds)).toBeLessThan(0.001);
+      expect(back(bytes[58 + 100]!)).toBeCloseTo(0.1, 2);
+      // One of each kind: chance alone leaves one out in some hundred runs.
+    }), { numRuns: 60, examples: [[0.5, 60_000], [1, 30_000], [6, 200]] });
+  });
+  afterAll(() => { met(seen); });
+
+  it("is in tune when the piece plays it with notes, and is code that Strudel runs", async () => {
+    const sound = { rate: RATE, channels: [pluck(60.3, 0.4)], pitch: 60.3 };
+    const it = carried("my_x", sound, 60_000, { tuned: true })!;
+    expect(it.line).toMatch(/^samples\(\{ my_x: \{ c4: 'data:audio\/wav;base64,/);
+    const rate = new DataView(bytesOf(it.line).buffer).getUint32(24, true);
+    // 0.3 of a semitone slower than it was made.
+    expect(12 * Math.log2(rate / it.rate)).toBeCloseTo(-0.3, 2);
+    const { error } = await evalStrudel(`${carried("my_x", sound, 60_000)!.line}\ns("my_x*4")`) as { error?: unknown };
+    expect(error).toBeFalsy();
+  });
+
+  it("keeps what the lower rate can hold and leaves out what it cannot", () => {
+    const tone = (hz: number) => Float32Array.from({ length: 22_050 }, (_, i) => Math.sin((2 * Math.PI * hz * i) / RATE));
+    const level = (x: Float32Array) => Math.sqrt(x.slice(500, -500).reduce((s, v) => s + v * v, 0) / (x.length - 1000));
+    expect(level(atRate({ rate: RATE, channels: [tone(1000)] }, 11_025))).toBeCloseTo(Math.SQRT1_2, 2);
+    expect(level(atRate({ rate: RATE, channels: [tone(8000)] }, 11_025))).toBeLessThan(0.001);
+  });
+});
+
+export type { Voice };

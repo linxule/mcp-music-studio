@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   applyVisualPreset,
@@ -223,14 +224,9 @@ describe("preset + theme metadata", () => {
     ]);
   });
 
-  it("lists the themes the live @strudel/repl@1.3.0 bundle actually ships", () => {
-    // Verified by reading Object.keys(themes) inside the widget iframe in the
-    // dev harness — NOT from upstream docs, which also list `duotoneLight`.
-    expect(EDITOR_THEMES).toHaveLength(39);
-    expect(EDITOR_THEMES).toContain("strudelTheme");
-    expect(EDITOR_THEMES).toContain("githubLight");
-    expect(EDITOR_THEMES).not.toContain("duotoneLight");
-    expect(new Set(EDITOR_THEMES).size).toBe(EDITOR_THEMES.length);
+  it("lists the themes that Strudel's editor has", () => {
+    const [, themes] = /export const themes = \{([^]*?)\n\};/.exec(readFileSync(new URL("../node_modules/@strudel/codemirror/themes.mjs", import.meta.url), "utf8"))!;
+    expect([...EDITOR_THEMES].sort()).toEqual([...themes!.matchAll(/^  (\w+)/gm)].map(([, name]) => name).sort());
   });
 });
 

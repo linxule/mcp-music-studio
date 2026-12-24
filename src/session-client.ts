@@ -53,6 +53,8 @@ export interface SessionClientEnv {
   onPassUnanswered?(): void;
 }
 
+/** A Worker from before 0.16.0 reads no more of a request than this. */
+const EVENTS_PER_POST = 64;
 /** Batch window for ordinary events (taps); reports and answers go at once. */
 export const FLUSH_DELAY_MS = 1500;
 const BACKOFF_MS = [1000, 2000, 5000, 10_000, 30_000];
@@ -60,8 +62,9 @@ const BACKOFF_MS = [1000, 2000, 5000, 10_000, 30_000];
 const POST_PATIENCE_MS = 20_000;
 /** Comfortably under the 64 KiB keepalive body cap (UTF-8 can be 3 bytes/char). */
 const KEEPALIVE_MAX_CHARS = 20_000;
-/** The server reads this many events of a batch. */
-const EVENTS_PER_POST = 64;
+/** What a closing frame may still send: the cap is for all such requests together. */
+const KEEPALIVE_MAX_BYTES = 63 * 1024;
+const bytesIn = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
 /** How often the player's state is compared with what the server last heard. */
 export const STATE_WATCH_MS = 1000;
 /** How long a heard Pass may go without any answer on the player. */
@@ -183,10 +186,31 @@ export class SessionClient {
   stop(): void {
     this.drainRemembered();
     this.close();
-    // A closing frame can't wait its turn behind a request in flight, and may arrive before it:
-    // so it brings the same events, and whichever comes second is not counted.
-    if (this.queue.length) this.queue.unshift(...this.carried);
-    if (this.queue.length) void this.post(this.nextBatch());
+    // A closing frame can't wait its turn behind a request in flight, which may not arrive: so it
+    // brings the same events. The log knows by their numbers which of them it has.
+    if (!this.queue.length && this.outlives(this.carried)) return;
+    const said = this.lastWords();
+    this.queue = [];
+    void this.post(said, true);
+  }
+
+  /** Whether a request with these goes on when the frame that sent it is gone. */
+  private outlives(events: WidgetPost[]): boolean {
+    return JSON.stringify(events).length < KEEPALIVE_MAX_CHARS;
+  }
+
+  /** What there is still room to say, in one request. If it is not everything, the newest. */
+  private lastWords(): WidgetPost[] {
+    const sharing = this.outlives(this.carried) ? bytesIn(this.carried) : 0;
+    let room = KEEPALIVE_MAX_BYTES - sharing - bytesIn({ client: this.clientId, events: [] });
+    const said: WidgetPost[] = [];
+    for (const event of [...this.carried, ...this.queue].reverse()) {
+      const size = bytesIn(event) + 1;
+      if (size > room) continue;
+      room -= size;
+      said.unshift(event);
+    }
+    return said;
   }
 
   /** No more polls, timers or retries. */
@@ -375,7 +399,7 @@ export class SessionClient {
   }
 
   /** POST to the session. Null when no answer came, or none in time: a request that never settles would hold up everything after it. */
-  private async ask(path: string, content: object): Promise<{ status: number; ok: boolean; reply: { listening?: boolean } } | null> {
+  private async ask(path: string, content: object, closing = false): Promise<{ status: number; ok: boolean; reply: { listening?: boolean } } | null> {
     const body = JSON.stringify(content);
     const patience = new AbortController();
     const timer = this.env.setTimeout(() => patience.abort(), POST_PATIENCE_MS);
@@ -388,7 +412,7 @@ export class SessionClient {
         // keepalive lets a batch outlive the frame, but the Fetch spec caps
         // keepalive bodies at 64 KiB and THROWS above it — a large code edit
         // would be lost (Kimi review). Only small batches ride it.
-        keepalive: body.length < KEEPALIVE_MAX_CHARS,
+        keepalive: closing || body.length < KEEPALIVE_MAX_CHARS,
         signal: patience.signal,
       });
       return { status: res.status, ok: res.ok, reply: (res.ok ? await res.json().catch(() => null) : null) ?? {} };
@@ -400,8 +424,8 @@ export class SessionClient {
   }
 
   /** POST a batch. False when the server never took it and should be asked again. */
-  private async post(events: WidgetPost[]): Promise<boolean> {
-    const answer = await this.ask("/events", { client: this.clientId, events });
+  private async post(events: WidgetPost[], closing = false): Promise<boolean> {
+    const answer = await this.ask("/events", { client: this.clientId, events }, closing);
     if (!answer) return false;
     const { status, ok, reply } = answer;
     if (status === 404 || status === 410) {

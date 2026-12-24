@@ -310,7 +310,7 @@ function countInto(lead: ScoreVoice, count: number, groove: Groove | undefined):
       if (when.n < 0n) notes.push(sounded({ voice: -1, bar: i, at: when, dur: mul(hit.length, whole), pitches: [hit.drum], program: DRUMS, volume: hit.volume }));
     }
   }
-  return { id: "count-in", name: "count-in", over: null, band: "drums", bars, notes: notes.sort((a, b) => compare(a.at, b.at)) };
+  return { id: "count-in", name: "count-in", over: null, plays: [], band: "drums", bars, notes: notes.sort((a, b) => compare(a.at, b.at)) };
 }
 
 const loudnessOf = (volume: number, step: string) => Math.round(volume * (step === "X" ? 1 : step === "x" ? 0.85 : 0.55));
@@ -422,7 +422,7 @@ export function withBand(score: Score, name?: StyleName, count = 0): Score {
   });
 
   const voices = Object.entries(parts).filter(([, notes]) => notes.length)
-    .map(([id, notes]): ScoreVoice => ({ id, name: id, over: null, band: id as keyof typeof parts, bars: lead.bars, notes: notes.sort((a, b) => compare(a.at, b.at)) }));
+    .map(([id, notes]): ScoreVoice => ({ id, name: id, over: null, plays: [], band: id as keyof typeof parts, bars: lead.bars, notes: notes.sort((a, b) => compare(a.at, b.at)) }));
   return {
     ...score, voices: [...score.voices, ...voices],
     ...(count > 0 && lead.bars[0] ? { countIn: countInto(lead, count, grooveFor(style, metreOf(lead.bars[0].signature))) } : {}),

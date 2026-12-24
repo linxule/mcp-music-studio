@@ -72,7 +72,7 @@ await page.mouse.up();
 
 // A re-evaluation keeps the values.
 await frame().evaluate(async () => {
-  const editor = document.querySelector("strudel-editor")?.editor;
+  const editor = globalThis.__player;
   await editor.evaluate(true);
 });
 const after = await frame().evaluate(() => [fader('vol').value, pad('drop').value, xy('space').value]);
@@ -83,7 +83,7 @@ after[0] > 0.9 && after[1] === 1 && after[2][0] < 0.2 && after[2][1] > 0.8
 await sleep(2500);
 const text = await state();
 // x lands near 0.1 (WebKit's drag rounds to 0.09).
-/Controls on the player now: vol \(fader 0–1\) 1; drop \(pad\) on; hold \(pad\) off; space \(xy\) x 0\.(0[5-9]|1\d)/.test(text)
+/Controls on the player now: 'vol' \(fader 0–1\) 1; 'drop' \(pad\) on; 'hold' \(pad\) off; 'space' \(xy\) x 0\.(0[5-9]|1\d)/.test(text)
   ? ok("get-session shows the strip as it stands")
   : fail(`strip missing:\n${text}`);
 /moved fader 'vol'/.test(text) && /pressed pad 'drop' 1 time/.test(text) && /pressed pad 'hold' 1 time/.test(text) && /moved xy 'space'/.test(text)

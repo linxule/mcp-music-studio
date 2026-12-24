@@ -1,11 +1,12 @@
 /** @file Stage figures: common (split from src/stage/figures.ts; see its header for conventions). */
 import {
-  add, box, cross, cylinder, decal, dot, escapeXml, lathe, norm, part, rod, rotate, scale, sub,
+  add, box, cross, cylinder, decal, dot, lathe, norm, part, rod, scale, sidesOf, sub, thinned,
   type Axis, type Box3, type Decal, type Face, type Part, type PartOptions, type Vec3,
-} from "../iso";
+} from "../solids";
 import { fingeringFor, pitchForKey, type FingeringChart } from "../fingerings";
 
-export type FigureKind = "grand" | "keys" | "drums" | "mallets" | "guitar" | "ebass" | "bowed" | "flute" | "whistle" | "clarinet";
+export type FigureKind = "grand" | "keys" | "drums" | "mallets" | "guitar" | "ebass" | "bowed" | "flute" | "whistle" | "clarinet"
+  | "trumpet" | "trombone" | "tuba" | "horn" | "sax" | "oboe" | "bassoon" | "harp";
 
 export interface Figure {
   kind: FigureKind;
@@ -21,6 +22,31 @@ export interface Figure {
    * positions of a fingerboard, the tone holes). The whole figure if absent.
    */
   focus?: Box3;
+  bowing?: Bowing;
+  /** What goes down when it is pressed, by the name of its limb: how far, in centimetres. */
+  moves?: Readonly<Record<string, Vec3>>;
+  /** Of a trombone: how far out the slide is for a pitch (null: nobody plays it), and where its end is when it is in. */
+  slide?: { at(pitch: number): number | null; end: Vec3 };
+  /** What it is held or stands by: a violin's button, a cello's spike, the middle of a guitar's back. */
+  held?: Vec3;
+  /** Of keys that turn on a rod along z: where it is, and how many degrees they turn when they are pressed. */
+  hinges?: ReadonlyMap<string, readonly [at: Vec3, deg: number]>;
+  /** Of a neck: how high the nut and the bridge are, and from the bridge to each stop, as a part of the string. */
+  neck?: { nut: number; bridge: number };
+}
+
+/** How a bow meets the strings, in the figure's own frame. */
+export interface Bowing {
+  /** The middle of the hair, as the bow is drawn in the figure. */
+  hair: Vec3;
+  /** Half of the hair that is used. */
+  reach: number;
+  /** Which way the frog is: the hand that holds it. */
+  frog: 1 | -1;
+  /** Where the hair touches string `i`, `near` (cm) from the bridge, and how the arch leans there (degrees). */
+  touch(i: number, near: number): { at: Vec3; lean: number };
+  /** The nearest and the furthest from the bridge that it is played. */
+  lane: readonly [number, number];
 }
 
 // -----------------------------------------------------------------------------
@@ -29,7 +55,13 @@ export interface Figure {
 
 export const NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
 export const isBlack = (p: number) => [1, 3, 6, 8, 10].includes(((p % 12) + 12) % 12);
-export const noteName = (p: number) => `${NAMES[((p % 12) + 12) % 12]}${Math.floor(p / 12) - 1}`;
+/** So many fifths up from C each black key is, as a sharp: F♯, C♯, G♯, D♯, A♯. */
+const SHARP: Record<number, number> = { 6: 6, 1: 7, 8: 8, 3: 9, 10: 10 };
+/** `fifths`: the key of the piece, sharps or (below zero) flats. In C one says F♯, C♯ and G♯, but B♭ and E♭. */
+export function noteName(p: number, fifths?: number): string {
+  const pc = ((p % 12) + 12) % 12, flat = fifths !== undefined && (SHARP[pc] ?? -Infinity) > fifths + 8;
+  return `${flat ? `${NAMES[pc + 1]}♭` : NAMES[pc]}${Math.floor(p / 12) - 1}`;
+}
 
 /**
  * The keys to draw for notes spanning low..high: whole octaves C..C, at least
@@ -72,8 +104,8 @@ export const STAGE_RANGE: readonly [number, number] = [36, 96];
 export const without = (faces: Face[], ...skip: Vec3[]) =>
   faces.filter((f) => !skip.some((s) => f.n[0] * s[0] + f.n[1] * s[1] + f.n[2] * s[2] > 0.99));
 
-export const text = (x: number, y: number, size: number, str: string, cls = "lbl") =>
-  `<text class="${cls}" x="${x}" y="${y}" font-size="${size}" text-anchor="middle">${escapeXml(str)}</text>`;
+/** A key's name, for whoever writes on it (../words.ts). */
+export const named = (name: string) => `<text>${name}</text>`;
 
 /** A keyboard: white keys along +x from (x0, y0) with fronts at y0 + WHITE_L, black keys on top. */
 export function keyboard(lo: number, hi: number, x0: number, y0: number, z0: number): { parts: Part[]; width: number; xOf(p: number): number } {
@@ -84,15 +116,14 @@ export function keyboard(lo: number, hi: number, x0: number, y0: number, z0: num
     const x = x0 + whites++ * WHITE_W, name = noteName(p);
     whiteX.set(p, x);
     parts.push(pBox("ivory", x + 0.18, y0, z0, x + WHITE_W - 0.18, y0 + WHITE_L, z0 + WHITE_H, {
-      key: `k${p}`, cls: p % 12 === 0 ? "key c" : "key", pri: 1, shadow: false,
-      decals: [flatDecal([x + WHITE_W / 2, y0 + WHITE_L - 2.2, z0 + WHITE_H], text(0, 0, 1.9, p % 12 === 0 ? name : name[0]))],
+      key: `k${p}`, decals: [flatDecal([x + WHITE_W / 2, y0 + WHITE_L - 2.2, z0 + WHITE_H], named(p % 12 === 0 ? name : name[0]!))],
     }));
   }
   for (let p = lo; p <= hi; p++) {
     const left = isBlack(p) ? whiteX.get(p - 1) : undefined;
     if (left === undefined) continue;
     const cx = left + WHITE_W;
-    parts.push(pBox("ebony", cx - BLACK_W / 2, y0, z0 + WHITE_H, cx + BLACK_W / 2, y0 + BLACK_L, z0 + WHITE_H + BLACK_H, { key: `k${p}`, cls: "key b", pri: 2, shadow: false }));
+    parts.push(pBox("ebony", cx - BLACK_W / 2, y0, z0 + WHITE_H, cx + BLACK_W / 2, y0 + BLACK_L, z0 + WHITE_H + BLACK_H, { key: `k${p}` }));
   }
   const xOf = (p: number) => {
     let q = Math.max(lo, Math.min(hi, p));
@@ -109,21 +140,7 @@ export const keysFocus = (kb: { xOf(p: number): number }, lo: number, hi: number
 export const keyboardFigure = (kind: FigureKind, parts: Part[], size: Vec3, lo: number, hi: number, focus?: Box3): Figure =>
   ({ kind, parts, size, ...(focus ? { focus } : {}), light: (pitches) => pitches.map((p) => `k${fold(p, lo, hi)}`), pitchOf: (key) => (/^k\d+$/.test(key) ? Number(key.slice(1)) : null) });
 
-/** A cylindrical drum: a shell in the body colour and a head on each open end. */
-export function drum(key: string, axis: Axis, c: readonly [number, number], r: number, from: number, to: number, opts: { pri?: number; shadow?: string; heads?: "both" | "top" } = {}): Part[] {
-  const faces = cylinder(axis, c, r, r, from, to, 22), up = axisVec(axis), heads = faces.filter((f) => Math.abs(dot(f.n, up)) > 0.99);
-  const shared = { key, pri: opts.pri ?? 0, ...(opts.shadow ? { shadow: opts.shadow } : {}) };
-  return [
-    part("body", without(faces, up, scale(up, -1)), { ...shared, cls: "drum" }),
-    part("head", opts.heads === "top" ? heads.filter((f) => f.n[2] > 0) : heads, { ...shared, cls: "drum head", pri: (opts.pri ?? 0) + 0.5 }),
-  ];
-}
-
-/** A cymbal: a shallow cone, tilted `tilt` degrees, floating where a stand would hold it. */
-export const cymbal = (key: string, x: number, y: number, z: number, r: number, tilt = 8): Part[] =>
-  [part("brass", rotate(cylinder("z", [x, y], r, r * 0.22, z, z + 1.4, 24), "x", tilt, [x, y, z]), { key, cls: "cym", pri: 3, shadow: key })];
-
-/** Instruments without legs float at playing height: no stands, a shadow below. */
+/** How far above their frame's floor instruments without legs are made. */
 export const FLOAT = 16;
 
 // -----------------------------------------------------------------------------
@@ -179,22 +196,25 @@ export const crVal = (a: number, b: number, c: number, d: number, t: number) =>
 const crPt = (p0: P2, p1: P2, p2: P2, p3: P2, t: number): Pt2 => [crVal(p0[0], p1[0], p2[0], p3[0], t), crVal(p0[1], p1[1], p2[1], p3[1], t)];
 
 /** Open Catmull-Rom through `pts`, optionally split at `sharp` indices. */
-export function smooth2(pts: readonly P2[], sharp: readonly number[] = [], per = 5): Pt2[] {
+export function smooth2(pts: readonly P2[], sharp: readonly number[] = [], _per = 5): Pt2[] {
+  const per = 8;
   const out: Pt2[] = [], cuts = [0, ...sharp.filter((i) => i > 0 && i < pts.length - 1), pts.length - 1];
   for (let c = 0; c + 1 < cuts.length; c++) {
-    const seg = pts.slice(cuts[c], cuts[c + 1] + 1);
+    const seg = pts.slice(cuts[c], cuts[c + 1] + 1), fine: Pt2[] = [];
     for (let i = 0; i + 1 < seg.length; i++)
-      for (let s = 0; s < per; s++) out.push(crPt(seg[Math.max(0, i - 1)], seg[i], seg[i + 1], seg[Math.min(seg.length - 1, i + 2)], s / per));
+      for (let s = 0; s < per; s++) fine.push(crPt(seg[Math.max(0, i - 1)], seg[i], seg[i + 1], seg[Math.min(seg.length - 1, i + 2)], s / per));
+    fine.push([...seg[seg.length - 1]!]);
+    out.push(...thinned(fine).slice(0, -1));
   }
   const last = pts[pts.length - 1];
   return out.push([last[0], last[1]]), out;
 }
 
 /** Closed Catmull-Rom spline through `pts`. */
-export function closedSpline(pts: readonly P2[], per = 5): Pt2[] {
-  const n = pts.length, out: Pt2[] = [], p = (i: number) => pts[(i + n) % n];
-  for (let i = 0; i < n; i++) for (let s = 0; s < per; s++) out.push(crPt(p(i - 1), p(i), p(i + 1), p(i + 2), s / per));
-  return out;
+export function closedSpline(pts: readonly P2[], _per = 5): Pt2[] {
+  const n = pts.length, out: Pt2[] = [], p = (i: number) => pts[(i + n) % n], half = n >> 1;
+  for (let i = 0; i < n; i++) for (let s = 0; s < 8; s++) out.push(crPt(p(i - 1), p(i), p(i + 1), p(i + 2), s / 8));
+  return [...thinned(out.slice(0, half * 8 + 1)).slice(0, -1), ...thinned([...out.slice(half * 8), out[0]!]).slice(0, -1)];
 }
 
 /** Cubic Bézier from `a` to `d`, `n` samples after `a`. */
@@ -333,9 +353,10 @@ export function atAxis(axis: Axis, c: P2, r: number, deg: number, s: number): Ve
 
 /** Surface of revolution with exact profile-derived normals (supports concave collars). */
 export function rev(
-  axis: Axis, c: P2, prof: readonly P2[], n = 20,
+  axis: Axis, c: P2, prof: readonly P2[], least = 6,
   creases: readonly number[] = [], quiet: readonly number[] = [], nearOnly: readonly number[] = [],
 ): Face[] {
+  const n = sidesOf(Math.max(...prof.map(([r]) => r)), Math.min(least, 6));
   const A = axisVec(axis), faces: Face[] = [];
   const rings = prof.map(([r, s]) => Array.from({ length: n }, (_, i) => atAxis(axis, c, r, (i / n) * 360, s)));
   for (let k = 0; k + 1 < prof.length; k++) {
@@ -364,7 +385,8 @@ export const ring3d = (c: Vec3, e1: Vec3, e2: Vec3, r: number, n: number, ra = r
   });
 
 /** Turned solid along arbitrary direction `d`. */
-export function spin(o: Vec3, d: Vec3, prof: readonly P2[], n = 14, creases: readonly number[] = []): Face[] {
+export function spin(o: Vec3, d: Vec3, prof: readonly P2[], least = 6, creases: readonly number[] = []): Face[] {
+  const n = sidesOf(Math.max(...prof.map(([r]) => r)), Math.min(least, 6));
   const [e1, e2] = across(d);
   return loftRings(prof.map(([r, s]) => ring3d(add(o, scale(d, s)), e1, e2, r, n)), { caps: true, creases });
 }
@@ -373,8 +395,19 @@ export function spin(o: Vec3, d: Vec3, prof: readonly P2[], n = 14, creases: rea
 export const revKnob = (axis: Axis, c: P2, prof: readonly P2[], n = 8) => rev(axis, c, prof, n, [1, prof.length - 2]);
 export const revCyl = (axis: Axis, c: P2, r: number, s0: number, s1: number, n = 8) => revKnob(axis, c, [[0, s0], [r, s0], [r, s1], [0, s1]], n);
 
+/** The same part, left for right. */
+export function mirrored(p: Part): Part {
+  const f = ([x, y, z]: Vec3): Vec3 => [-x, y, z];
+  return {
+    ...p, box: { min: [-p.box.max[0], p.box.min[1], p.box.min[2]], max: [-p.box.min[0], p.box.max[1], p.box.max[2]] },
+    faces: p.faces.map((q) => ({ ...q, pts: q.pts.map(f), n: f(q.n) })), strokes: p.strokes.map((s) => ({ ...s, pts: s.pts.map(f) })),
+    // The art is drawn from the other side, so that it still faces out.
+    decals: p.decals.map((d) => ({ ...d, o: f(d.o), v: f(d.v), u: scale(f(d.u), -1), svg: `<g transform="scale(-1 1)">${d.svg}</g>`, ...(d.rect ? { rect: [-d.rect[2], d.rect[1], -d.rect[0], d.rect[3]] as const } : {}) })),
+  };
+}
+
 /** A decal-only pressable cell part. */
-export const cell = (key: string, cls: string, pri: number, decals: Decal[]): Part => part("cell", [], { key, cls, pri, shadow: false, decals });
+export const cell = (key: string, cls: string, decals: Decal[]): Part => part("cell", [], { key, cls, decals });
 export const pBox = (mat: string, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, opts?: PartOptions): Part => part(mat, box(x0, y0, z0, x1, y1, z1), opts);
 export const pCyl = (mat: string, axis: Axis, c: P2, r0: number, r1: number, from: number, to: number, n = 16, opts?: PartOptions): Part => part(mat, cylinder(axis, c, r0, r1, from, to, n), opts);
 export const pRod = (mat: string, a: Vec3, b: Vec3, r0: number, r1 = r0, n = 10, opts?: PartOptions): Part => part(mat, rod(a, b, r0, r1, n), opts);

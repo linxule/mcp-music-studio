@@ -2,17 +2,20 @@ import { AUDIO_ANALYSER, bandLevels, stepBands } from "../shared/audio-bands";
 import * as widgetState from "./state";
 
 interface AudioReactiveHost {
-  replSection: HTMLElement;
+  picture: HTMLElement;
   isHydraLive(): boolean;
+  /** All that one hears, where the recorder listens too; null as long as there is no engine. */
+  output(): AudioNode | null;
 }
 
 /** The analyser owns its graph tap, animation loop, meter and eval globals. */
-let replSection: AudioReactiveHost["replSection"];
+let picture: AudioReactiveHost["picture"];
 let isHydraLive: AudioReactiveHost["isHydraLive"];
+let output: AudioReactiveHost["output"];
 
 export function initAudioReactive(host: AudioReactiveHost): void {
   ({
-    replSection, isHydraLive,
+    picture, isHydraLive, output,
   } = host);
 }
 
@@ -24,8 +27,9 @@ export function initAudioReactive(host: AudioReactiveHost): void {
 // (so `a` is simply undefined in the REPL) — which is right: we do not want a
 // permission prompt, and the mic hears the room, not the pattern.
 //
-// So we build the same object over an AnalyserNode tapped off the SAME master
-// bus the recorder taps (`getSuperdoughAudioController().output.destinationGain`).
+// So we build the same object over an AnalyserNode at the engine's own output,
+// where the recorder listens too. Not at Strudel's `destinationGain`: the engine
+// puts its level and its limiter behind that one, and cuts what hangs on it.
 // Every hydra tutorial that reads `a.fft[0]`, `a0()`, `a.setBins(6)`,
 // `a.setSmooth(...)`, `a.setCutoff(...)`, `a.setScale(...)`, `a.show()/hide()`
 // works verbatim — but reacting to the music the widget is playing.
@@ -89,17 +93,13 @@ let audioMeterCanvas: HTMLCanvasElement | null = null;
 /** `a0`…`aN` globals we installed, so teardown can take them back off. */
 let installedBandGlobals: string[] = [];
 
-/** Tap the master bus with an AnalyserNode. Idempotent; false until audio exists. */
+/** Listen at the output with an AnalyserNode. Idempotent; false until there is one. */
 function ensureAnalyser(): boolean {
   if (analyserNode) return true;
   try {
-    // The AudioContext is lazy — it only exists once something has played.
-    const ctx: AudioContext | undefined = (window as any).getAudioContext?.();
-    if (!ctx) return false;
-    const controller = (window as any).getSuperdoughAudioController?.();
-    const master: AudioNode | undefined = controller?.output?.destinationGain;
-    if (!master?.connect) return false;
-    const node = ctx.createAnalyser();
+    const master = output();
+    if (!master) return false;
+    const node = master.context.createAnalyser();
     node.fftSize = ANALYSER_FFT_SIZE;
     node.smoothingTimeConstant = ANALYSER_SMOOTHING;
     node.minDecibels = ANALYSER_MIN_DB;
@@ -188,7 +188,7 @@ function createAudioApi(): StrudelAudioApi {
         canvas.width = 100;
         canvas.height = 80;
         canvas.className = "audio-meter";
-        replSection.appendChild(canvas);
+        picture.appendChild(canvas);
         audioMeterCanvas = canvas;
       }
       audioMeterCanvas.style.display = "block";

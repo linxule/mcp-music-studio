@@ -10,6 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
+import { SHEET_CSP, STRUDEL_CSP, WEBSITE_URL } from "../src/shared/tool-defs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.resolve(here, "../dist");
@@ -31,12 +32,36 @@ const ALLOWED_DEV_HOSTS = [
   "127.0.0.1.nip.io",
 ];
 
+/**
+ * What a chat host makes of the addresses a player declares: word for word the policy of the MCP Apps
+ * example host (ext-apps, examples/basic-host/serve.ts). And a Worker of ours on this machine, which
+ * puts its own address in the list.
+ */
+function policyOf({ resourceDomains = [], connectDomains = [] }: { resourceDomains?: string[]; connectDomains?: string[] }): string {
+  const resources = resourceDomains.join(" ");
+  return [
+    "default-src 'self' 'unsafe-inline'",
+    `script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: data: ${resources}`,
+    `style-src 'self' 'unsafe-inline' blob: data: ${resources}`,
+    ...["img-src", "font-src", "media-src"].map((what) => `${what} 'self' data: blob: ${resources}`),
+    `connect-src 'self' http://127.0.0.1:* http://localhost:* ${connectDomains.join(" ")}`,
+    `worker-src 'self' blob: ${resources}`,
+    "frame-src 'none'", "object-src 'none'", "base-uri 'none'",
+  ].join("; ");
+}
+
 function serveBuiltWidgets(): Plugin {
   return {
     name: "ms-serve-built-widgets",
     configureServer(server) {
       server.middlewares.use("/widgets", (req, res, next) => {
         const name = (req.url ?? "/").split("?")[0].replace(/^\//, "");
+        // Strudel, from here instead of from our Worker.
+        if (/^engine\/[\w.-]+\.js$/.test(name) && fs.existsSync(path.join(distDir, name))) {
+          res.setHeader("Content-Type", "text/javascript; charset=utf-8");
+          res.setHeader("Access-Control-Allow-Origin", "*"); // as our Worker does: a player in a sandbox has no origin
+          return void res.end(fs.readFileSync(path.join(distDir, name)));
+        }
         if (!/^[A-Za-z0-9._-]+\.html$/.test(name)) return next();
         const file = path.join(distDir, name);
         if (!file.startsWith(distDir) || !fs.existsSync(file)) {
@@ -46,7 +71,8 @@ function serveBuiltWidgets(): Plugin {
         }
         res.setHeader("Content-Type", "text/html; charset=utf-8");
         res.setHeader("Cache-Control", "no-store");
-        res.end(fs.readFileSync(file));
+        res.setHeader("Content-Security-Policy", policyOf(name.startsWith("strudel") ? STRUDEL_CSP : SHEET_CSP));
+        res.end(fs.readFileSync(file, "utf8").replaceAll(`${WEBSITE_URL}/engine/`, "/widgets/engine/"));
       });
     },
   };

@@ -81,16 +81,14 @@ export function playTapAction(isPlaying: boolean, audioWasBlocked: boolean): Pla
 }
 
 /**
- * Remembers whether the gesture now in progress BEGAN over blocked audio.
+ * Remembers whether the press now in progress began on Play, over blocked audio.
  *
  * The widget resumes audio from capture-phase gesture listeners, which run
  * before the Play button's click handler. If that resume lands first, the click
  * would see "playing and audible" and stop the pattern it had just unlocked. So
- * the click asks the latch instead of the live state.
- *
- * On touch the gesture is pointerdown → pointerup/touchend → click, and only
- * pointerup/touchend carry activation (HTML's activation-triggering events), so
- * the end events can only ADD to what the start event saw.
+ * the click asks the latch instead of the live state. Only a press on Play
+ * counts: after one anywhere else no click on Play follows, and the next one to
+ * come, perhaps from a screen reader and without a press, would find it set.
  */
 export class GestureAudioLatch {
   private blocked = false;
@@ -98,11 +96,6 @@ export class GestureAudioLatch {
   /** pointerdown / keydown: a new gesture replaces whatever the last one saw. */
   begin(blockedNow: boolean): void {
     this.blocked = blockedNow;
-  }
-
-  /** pointerup / touchend: part of the same gesture. */
-  extend(blockedNow: boolean): void {
-    if (blockedNow) this.blocked = true;
   }
 
   /** Read once by the click the gesture produced. */
@@ -173,7 +166,7 @@ export interface AudioGestureHandlers {
    * A gesture began: keydown or any pointerdown. `kind` "touch" carries no
    * activation yet and may still turn into a scroll, so don't resume on it.
    */
-  press?(kind: GesturePress): void;
+  press?(kind: GesturePress, event: Event): void;
   /** A gesture that carries user activation and is not a scroll: resume now. */
   activate(): void;
 }
@@ -198,19 +191,19 @@ export function listenForAudioGestures(
   const isMouse = (event: Event) => (event as PointerEvent).pointerType === "mouse";
 
   const listeners: [string, (event: Event) => void][] = [
-    ["keydown", () => {
-      handlers.press?.("key");
+    ["keydown", (event) => {
+      handlers.press?.("key", event);
       handlers.activate();
     }],
     ["pointerdown", (event) => {
       if (isMouse(event)) {
-        handlers.press?.("mouse");
+        handlers.press?.("mouse", event);
         handlers.activate();
         return;
       }
       const p = event as PointerEvent;
       tracker.start(p.clientX, p.clientY);
-      handlers.press?.("touch");
+      handlers.press?.("touch", event);
     }],
     ["pointermove", (event) => {
       if (!isMouse(event)) tracker.move((event as PointerEvent).clientX, (event as PointerEvent).clientY);

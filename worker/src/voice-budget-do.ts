@@ -12,6 +12,14 @@
 //   POST /wait    {key}                      → 200 the clip | 204 none
 //   GET  /status?budgetMicro=                → {ledger, budgetMicro, dayCapMicro}
 //
+// The share links of an address are counted by the same class, for the same
+// reason, in an object of its own for each address (idFromName("shares:…")):
+//
+//   POST /share                              → {wait: 0 | seconds until the next is allowed}
+//
+// It holds a number and a time, never the address, and is emptied when the hour
+// is over.
+//
 // `key` is the line's cache key. While one caller renders a line, a second
 // reserve for the same key answers "inflight" without charging: the tool-time
 // prerender (from claude.ai's servers) and the player's GET /tts (from the
@@ -44,6 +52,8 @@ export interface BudgetState {
   storage: {
     get<T>(key: string): Promise<T | undefined>;
     put(key: string, value: unknown): Promise<void>;
+    deleteAll(): Promise<void>;
+    setAlarm(at: number): Promise<void>;
   };
 }
 
@@ -65,10 +75,15 @@ export const MAX_WAITERS_PER_KEY = 4;
 /** Finished clips held in memory at once (~9 KB each); the oldest go first. */
 export const HELD_BYTES_CAP = 2 * 1024 * 1024;
 
+/** Share links that one address can make in an hour, counted from the first. */
+export const SHARE_RATE_LIMIT_MAX = 30;
+export const SHARE_RATE_LIMIT_WINDOW_SECONDS = 60 * 60;
+
 type Waiter = (clip: Uint8Array | null) => void;
 
 export class VoiceBudget {
   private ledger: VoiceLedger | undefined;
+  private shares: { n: number; until: number } | undefined;
   /** One shared first read: concurrent requests must not each reload storage
    *  and overwrite a reservation another made in between. */
   private loading: Promise<void> | undefined;
@@ -88,8 +103,12 @@ export class VoiceBudget {
   ) {}
 
   private load(): Promise<void> {
-    this.loading ??= this.state.storage.get<VoiceLedger>("ledger").then((stored) => {
-      this.ledger = stored;
+    this.loading ??= Promise.all([
+      this.state.storage.get<VoiceLedger>("ledger"),
+      this.state.storage.get<{ n: number; until: number }>("shares"),
+    ]).then(([ledger, shares]) => {
+      this.ledger = ledger;
+      this.shares = shares;
     });
     return this.loading;
   }
@@ -99,6 +118,25 @@ export class VoiceBudget {
   private async save(ledger: VoiceLedger): Promise<void> {
     this.ledger = ledger;
     await this.state.storage.put("ledger", ledger);
+  }
+
+  /** One more link, or how long until there may be one. Refusals are not counted, so the hour ends when it said. */
+  private async share(): Promise<Response> {
+    const now = this.now().getTime(), open = this.shares && this.shares.until > now ? this.shares : undefined;
+    if (open && open.n >= SHARE_RATE_LIMIT_MAX) return json({ wait: Math.ceil((open.until - now) / 1000) });
+    const next = { n: (open?.n ?? 0) + 1, until: open?.until ?? now + SHARE_RATE_LIMIT_WINDOW_SECONDS * 1000 };
+    this.shares = next;
+    await this.state.storage.put("shares", next);
+    if (!open) await this.state.storage.setAlarm(next.until);
+    return json({ wait: 0 });
+  }
+
+  /** Only a counter of links sets one. The month's ledger is never emptied. */
+  async alarm(): Promise<void> {
+    await this.load();
+    if (this.ledger || (this.shares && this.shares.until > this.now().getTime())) return;
+    this.shares = undefined;
+    await this.state.storage.deleteAll();
   }
 
   private prune(nowMs: number): void {
@@ -162,6 +200,7 @@ export class VoiceBudget {
       return json({ ledger: current(this.ledger, this.now()), budgetMicro: b, dayCapMicro: dayCapMicro(b) });
     }
     if (request.method !== "POST") return json({ error: "method" }, 405);
+    if (url.pathname === "/share") return this.share();
     this.prune(this.now().getTime());
     if (url.pathname === "/done") {
       const key = lineKey(request.headers.get("x-line-key"));

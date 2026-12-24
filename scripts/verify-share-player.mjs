@@ -9,6 +9,7 @@
 //   bun run build
 //   (cd worker && bunx cf dev -- --port 8798)
 //   bun scripts/verify-share-player.mjs
+import { readFileSync } from "node:fs";
 import {
   LEVEL_TAP,
   createReporter,
@@ -45,15 +46,15 @@ const ui = await frame.evaluate(() => ({
   status: document.getElementById("status")?.textContent,
   stage: !!document.getElementById("stage-btn"),
   viz: !!document.getElementById("viz-btn"),
-  editor: !!document.querySelector("strudel-editor"),
+  editor: globalThis.__player?.ready,
   download: !document.getElementById("download-btn")?.hidden,
-  record: !document.getElementById("record-btn")?.hidden,
+  wav: !document.getElementById("save-wav")?.hidden,
   send: !document.getElementById("send-btn")?.hidden,
-  code: document.querySelector("strudel-editor")?.editor?.code ?? "",
+  code: globalThis.__player?.code ?? "",
 }));
 ui.editor && ui.stage && ui.viz ? ok("the real widget: editor, Stage and Visuals present") : fail(`widget UI: ${JSON.stringify(ui)}`);
 ui.code.includes("setcps(0.5)") && ui.code.includes("fader('vol'") ? ok("code arrived with the 120 bpm tempo applied") : fail(`code: ${ui.code}`);
-ui.download && ui.record ? ok("Record and download offered (this host implements downloads)") : fail(`download/record hidden: ${JSON.stringify(ui)}`);
+ui.wav && !ui.download ? ok("a sound file is offered (this host implements downloads), and no recording to save") : fail(`saving: ${JSON.stringify(ui)}`);
 !ui.send ? ok("no 'Send to chat' (there is no chat here)") : fail("send-to-chat shown");
 await sleep(2500);
 const before = await frame.evaluate(() => globalThis.__peak ?? 0);
@@ -62,6 +63,8 @@ await frame.click("#play-btn");
 await sleep(3000);
 const after = await frame.evaluate(() => globalThis.__peak ?? 0);
 after > 0.05 ? ok(`Play → audible (peak ${after.toFixed(3)})`) : fail(`no sound after Play (peak ${after})`);
+const [file] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }).catch(() => null), frame.click("#save-wav")]);
+/\.wav$/.test(file?.suggestedFilename() ?? "") ? ok("it can be saved as a sound file here") : fail(`no sound file: ${file?.suggestedFilename()}`);
 const strip = await frame.evaluate(() => document.querySelectorAll(".ms-controls > *").length);
 strip === 1 ? ok("the controls strip renders on the share page") : fail(`controls strip: ${strip}`);
 
@@ -72,17 +75,31 @@ const sPage = await context.newPage();
 const sRes = await sPage.goto(`${ORIGIN}/s/${id}`);
 sRes.status() === 200 ? ok(`/s/${id} answers 200`) : fail(`/s answered ${sRes.status()}`);
 const sFrame = await (await sPage.waitForSelector("#stage iframe")).contentFrame();
-await sFrame.waitForFunction(() => document.getElementById("session-badge")?.textContent === "● live", null, { timeout: 30000 });
-ok("the session page's widget joined (badge ● live)");
+await sFrame.waitForFunction(() => document.getElementById("session-badge")?.textContent === "live with Claude", null, { timeout: 30000 });
+ok("the session page's widget joined (it says so)");
 await sFrame
-  .waitForFunction(() => (document.querySelector("strudel-editor")?.editor?.code ?? "").length > 0, null, { timeout: 30000 })
+  .waitForFunction(() => (globalThis.__player?.code ?? "").length > 0, null, { timeout: 30000 })
   .catch(() => undefined);
-const sCode = await sFrame.evaluate(() => document.querySelector("strudel-editor")?.editor?.code ?? "");
+const sCode = await sFrame.evaluate(() => globalThis.__player?.code ?? "");
 sCode.includes('s("cp*2")') ? ok("it loaded the session's current pattern") : fail(`session code: ${sCode}`);
 await sleep(1500);
 const state = await api.state(id, "?peek=1");
-/player on Music Studio share page/.test(state) ? ok("get-session sees the share page as a player") : fail(`state:\n${state}`);
+/player on "?Music Studio share page/.test(state) ? ok("get-session sees the share page as a player") : fail(`state:\n${state}`);
 (await (await fetch(`${ORIGIN}/s/aaaaaaaaaaaaaaaa`)).status) === 404 ? ok("an unknown session 404s") : fail("unknown session did not 404");
+
+// ---- what only the real Worker can show: how it counts, and what is served before it is asked ----
+// An address of its own in every run: the count is kept for an hour.
+const from = `2001:db8:${(Date.now() & 0xffff).toString(16)}:${process.pid.toString(16)}::1`;
+const links = await Promise.all(Array.from({ length: 40 }, async (_, i) => {
+  const answer = await fetch(`${ORIGIN}/share`, { method: "POST", headers: { "CF-Connecting-IP": from }, body: JSON.stringify({ kind: "play", args: { code: `s("bd*${i + 1}")` } }) });
+  await answer.text();
+  return answer.status;
+}));
+const [made, refused] = [200, 429].map((status) => links.filter((s) => s === status).length);
+made === 30 && refused === 10 ? ok("of forty links asked for at once from one address, thirty are made") : fail(`links at once: ${links}`);
+const icon = await fetch(`${ORIGIN}/icon.png?again=${Date.now()}`), bytes = Buffer.from(await icon.arrayBuffer());
+bytes.equals(readFileSync(new URL("../assets/icons/logo-256.png", import.meta.url))) && icon.headers.get("content-type") === "image/png" && icon.headers.get("access-control-allow-origin") === "*" && /max-age=86400/.test(icon.headers.get("cache-control"))
+  ? ok("the server's icon is the picture itself") : fail(`icon: ${icon.status} ${bytes.length} ${JSON.stringify([...icon.headers])}`);
 
 const real = errors.filter((e) => !/favicon|AudioContext was not allowed/i.test(e));
 real.length ? fail(`console errors: ${real.slice(0, 3).join(" | ")}`) : ok("no console errors");

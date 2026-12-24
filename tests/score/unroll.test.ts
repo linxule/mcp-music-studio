@@ -106,13 +106,22 @@ describe("the order the music is played in", () => {
   ])("%s", (_name, abc, order) => { expect(orderOf(abc)).toEqual(order); });
 
   it("comes to an end, and leaves no bar unheard, for any scribble of bar lines and numbers", () => {
-    fc.assert(fc.property(fc.array(fc.constantFrom("|", ":", "[", "]", "1", "2", "3", ",", "-", " ", "\n", "C4", "D4"), { maxLength: 60 }), (parts) => {
+    const mark = fc.constantFrom("|", ":", "[", "]", "1", "2", "3", ",", "-", " ", "\n");
+    const scribble = fc.array(fc.oneof(mark, fc.constantFrom("C4", "D4")), { maxLength: 60 });
+    // The same marks with music between them, in the order that makes bar lines and endings of some.
+    const line = fc.oneof(fc.array(mark, { minLength: 1, maxLength: 4 }), fc.tuple(fc.constantFrom("|", ":|", "||", "|:", "::"), fc.constantFrom("", "", "1", "2", "3", "1,3", "[1", " [2", "[1-2"))).map((marks) => marks.join(""));
+    const bars = fc.array(fc.tuple(fc.constantFrom("C4", "D4"), line), { minLength: 2, maxLength: 12 }).map((all) => all.flat());
+    const seen = { repeated: 0, "with endings": 0 };
+    fc.assert(fc.property(fc.oneof(scribble, bars), (parts) => {
       const score = readScore(`${HEAD}${parts.join("")}\n`);
       const bars = score.voices[0]?.bars ?? [];
       const order = playedBars(bars);
       expect([...new Set(order)].toSorted((a, b) => a - b)).toEqual(bars.map((_, i) => i));
       played(score);
+      if (order.length > bars.length) seen.repeated++;
+      if (bars.filter((b) => b.ending).length > 1) seen["with endings"]++;
     }), { numRuns: 1500 });
+    expect(Math.min(...Object.values(seen)), JSON.stringify(seen)).toBeGreaterThan(200);
   });
 
   it("asks for no more than ninety-nine times through", () => {

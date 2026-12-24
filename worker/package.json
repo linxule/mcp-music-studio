@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "cf dev",
-    "deploy": "cf deploy --no-provision",
+    "deploy": "bun ../scripts/recordings/files.mjs && cf deploy --no-provision",
     "tail": "cf observability tail --worker mcp-music-studio",
     "build": "cf build"
   },

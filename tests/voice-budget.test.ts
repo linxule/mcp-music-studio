@@ -57,6 +57,16 @@ const done = (key: string, clip = new Uint8Array(0)) =>
   new Request("https://voice-budget/done", { method: "POST", headers: { "x-line-key": key }, body: clip });
 
 describe("the VoiceBudget Durable Object", () => {
+  it("never empties the month, though the counters of links are emptied by an alarm", async () => {
+    const state = fakeState(), budget = new VoiceBudget(state, undefined, () => at("2026-10-04T12:00:00Z"));
+    await budget.fetch(post("/reserve", { chars: 100, budgetMicro: 10_000_000 }));
+    const kept = structuredClone(state.store.get("ledger"));
+    expect(kept).toMatchObject({ monthMicro: 3000 });
+    await budget.alarm();
+    await new VoiceBudget(state).alarm();
+    expect(state.store.get("ledger")).toEqual(kept);
+  });
+
   it("reserves, refuses past the budget, refunds, and persists", async () => {
     const state = fakeState();
     const now = () => at("2026-10-04T12:00:00Z");

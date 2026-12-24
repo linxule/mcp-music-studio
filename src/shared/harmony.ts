@@ -10,6 +10,7 @@
 // (for play-sheet-music) and the Strudel form (for play-live-pattern).
 // =============================================================================
 
+import { listed, quoted, theirs } from "./theirs.js";
 import { Chord, Interval, Key, Mode, Note, Progression, Scale } from "tonal";
 
 export const HARMONY_TASKS = [
@@ -197,10 +198,26 @@ export function irealChordSymbol(symbol: string): string | null {
   suffix ??= aliases.find((a) => IREAL_VOICING_SUFFIXES.has(a));
   if (suffix === undefined) return null;
 
-  // renderVoicing ignores the bass note, but tokenizeChord accepts it, so a
-  // slash chord still voices — keep it for the reader.
-  const bass = chord.bass && chord.bass !== chord.tonic ? `/${chord.bass}` : "";
-  return `${chord.tonic}${suffix}${bass}`;
+  // Without its bass: a voicing leaves it out, and between double quotes `D/F#` is D slowed down by F#.
+  return `${chord.tonic}${suffix}`;
+}
+
+/** The note that a slash chord wants under it, as Strudel writes one: `f#2` for `D/F#`. */
+export function slashBass(symbol: string): string | null {
+  const { empty, tonic, bass } = Chord.get(asciiChordSymbol(symbol));
+  return !empty && tonic && bass && bass !== tonic ? `${bass.toLowerCase()}2` : null;
+}
+
+/** `Dm/F` for `Dm6`: what iv6 means to whoever learnt it with a figured bass. */
+function firstInversion(symbol: string): string {
+  const triad = symbol.replace(/6$/, "");
+  return `${triad}/${Chord.get(triad).notes[1] ?? ""}`;
+}
+
+/** Chords as code that runs, with a line for the basses where one is written. */
+function strudelChords(symbols: readonly string[]): string {
+  const basses = symbols.map(slashBass), chords = `chord("<${irealChordList(symbols)}>").voicing()`;
+  return basses.some(Boolean) ? `stack(${chords}, note("<${basses.map((b) => b ?? "~").join(" ")}>")).s("gm_epiano1")` : `${chords}.s("gm_epiano1")`;
 }
 
 /**
@@ -359,6 +376,22 @@ function pitchClassesFromChords(chords: readonly string[]): {
     pcs.push(chord.notes[0]!, ...chord.notes);
   }
   return { pcs, unknown };
+}
+
+/**
+ * What the notes leave open, the order of the chords says. Am F C G and C G Am F hold the same notes, and
+ * nobody hears them in the same key: where it begins, where it ends, and which dominant is resolved decide.
+ */
+function hintsFromChords(chords: readonly string[]): (key: KeyScore) => number {
+  const read = chords.map((symbol) => Chord.get(symbol)).filter((c) => !c.empty && c.tonic).map((c) => ({
+    root: Note.chroma(c.tonic!)!, minor: c.intervals.includes("3m"), dominant: c.intervals.includes("3M") && c.intervals.includes("7m"),
+  }));
+  return ({ tonic, mode }) => {
+    const home = (c?: { root: number; minor: boolean }) => c?.root === Note.chroma(tonic) && c.minor === (mode === "minor");
+    // A dominant comes home to a chord at rest. In a blues C7 goes to F7 and nobody has arrived.
+    const resolved = read.filter((c, i) => c.dominant && (c.root + 5) % 12 === read[i + 1]?.root && !read[i + 1]!.dominant && home(read[i + 1])).length;
+    return (home(read[0]) ? 3 : 0) + (home(read.at(-1)) ? 2 : 0) + (resolved ? 4 : 0);
+  };
 }
 
 // -----------------------------------------------------------------------------
@@ -573,12 +606,18 @@ function alongMajor(numeral: string, scale: readonly string[]): string {
   return lies > 0 && diminished ? `#${numeral}` : numeral;
 }
 
-const CANNED_PROGRESSIONS: { label: string; major: string[]; minor: string[] }[] = [
-  { label: "ii-V-I (jazz cadence)", major: ["iim7", "V7", "Imaj7"], minor: ["iim7b5", "V7", "im7"] },
-  { label: "I-V-vi-IV (pop)", major: ["I", "V", "vim", "IV"], minor: ["i", "bVI", "bIII", "bVII"] },
-  { label: "I-vi-ii-V (turnaround)", major: ["I", "vim", "iim", "V"], minor: ["im", "bVI", "iim7b5", "V"] },
-  { label: "12-bar blues (first 4)", major: ["I7", "IV7", "I7", "I7"], minor: ["im7", "ivm7", "im7", "im7"] },
+/** Counted along the major scale, whatever the key. */
+const CANNED_PROGRESSIONS: { called: string; major: string[]; minor: string[] }[] = [
+  { called: "jazz cadence", major: ["ii7", "V7", "Imaj7"], minor: ["iiø7", "V7", "i7"] },
+  { called: "pop", major: ["I", "V", "vi", "IV"], minor: ["i", "bVI", "bIII", "bVII"] },
+  { called: "turnaround", major: ["I", "vi", "ii", "V"], minor: ["i", "bVI", "iiø7", "V"] },
+  { called: "12-bar blues, first 4", major: ["I7", "IV7", "I7", "I7"], minor: ["i7", "iv7", "i7", "i7"] },
 ];
+/** The same step as it is counted in this key, so that it is read back as the chord it stands for: `bVI` is `VI` in A minor. */
+function inKey(numeral: string, scale: readonly string[]): string {
+  const meant = normalizeRomanNumeral(numeral);
+  return [numeral.replace(/^b/, ""), numeral, `#${numeral}`].find((it) => alongMajor(normalizeRomanNumeral(it), scale) === meant) ?? numeral;
+}
 
 // -----------------------------------------------------------------------------
 // Chord scales
@@ -620,6 +659,7 @@ export const CHORD_SCALE_NAMES = [
   "lydian #9",
   "lydian minor",
   "double harmonic major",
+  "phrygian dominant",
 ] as const;
 
 export type ChordScaleName = (typeof CHORD_SCALE_NAMES)[number];
@@ -665,6 +705,21 @@ function chordScaleFor(chordName: string): ChordScaleName {
   return [...habit, ...CHORD_SCALE_NAMES].find(holds) ?? "major";
 }
 
+/**
+ * The same where the key is known. A chord of the key has the key's own notes; the major chord on the
+ * fifth step of a minor key comes from its harmonic minor. Any other is told by what it is.
+ */
+function chordScaleIn(chordName: string, key: KeyMaterial | null): { scale: string; why?: string } {
+  const chord = Chord.get(chordName), root = Note.chroma(chord.tonic!)!, tones = new Set(chord.notes.map((note) => Note.chroma(note)!));
+  const step = key ? key.scale.findIndex((note) => Note.chroma(note) === root) : -1;
+  if (!key || step < 0) return { scale: chordScaleFor(chordName) };
+  const within = (notes: readonly string[]) => { const all = new Set(notes.map((note) => Note.chroma(note))); return [...tones].every((tone) => all.has(tone)); };
+  if (within(key.scale)) return { scale: key.chordScales[step]!.replace(/^\S+ /, "") };
+  if (step === 4 && key.strudelScale === "minor" && chord.intervals.includes("3M") && within(Scale.get(`${chord.tonic} phrygian dominant`).notes))
+    return { scale: "phrygian dominant", why: `the fifth mode of ${key.scale[0]} harmonic minor` };
+  return { scale: chordScaleFor(chordName) };
+}
+
 // -----------------------------------------------------------------------------
 // Task handlers
 // -----------------------------------------------------------------------------
@@ -698,7 +753,7 @@ function pickHomeKey(
 const HELP =
   "Tasks: detect-chord (needs notes), detect-key (needs notes or chords), " +
   "suggest-progression (needs key, optional romanNumerals), " +
-  "scale-for-chord (needs chords), key-chords (needs key).";
+  "scale-for-chord (needs chords, optional key), key-chords (needs key).";
 
 function nonEmpty(list: string[] | undefined): string[] {
   return (list ?? []).map((s) => String(s).trim()).filter((s) => s.length > 0);
@@ -722,7 +777,7 @@ function detectChord(args: AnalyzeHarmonyArgs): HarmonyResult {
   const bad = notes.filter((n) => Note.get(n).empty);
   if (parsed.length < 2) {
     return failure(
-      `Could not read those note names: ${notes.join(", ")}. ` +
+      `Could not read those note names: ${listed(notes)}. ` +
       'Use scientific pitch names like "c4", "eb4", "f#5" (or bare pitch classes "C", "Eb").'
     );
   }
@@ -740,7 +795,7 @@ function detectChord(args: AnalyzeHarmonyArgs): HarmonyResult {
     // `note("c4 e4 g4")` plays a SEQUENCE in Strudel; a chord is one bracketed
     // step with the notes comma-separated.
     lines.push(`Strudel: note("[${parsed.map((n) => strudelNote(n)).join(",")}]")`);
-    if (bad.length) lines.push(`Ignored unreadable notes: ${bad.join(", ")}.`);
+    if (bad.length) lines.push(`Ignored unreadable notes: ${listed(bad)}.`);
     return success(lines.join("\n"));
   }
 
@@ -772,10 +827,10 @@ function detectChord(args: AnalyzeHarmonyArgs): HarmonyResult {
   const spelled = `note("[${ascendingStrudelNotes(chord.notes).join(",")}]")`;
   lines.push(
     voiced
-      ? `Strudel: chord("${voiced}").voicing()  —  or spelled out: ${spelled}`
+      ? `Strudel: ${slashBass(best) ? `stack(chord("${voiced}").voicing(), note("${slashBass(best)}"))` : `chord("${voiced}").voicing()`}  —  or spelled out: ${spelled}`
       : `Strudel: ${spelled}  (no ireal voicing for "${best}" — spell it out)`,
   );
-  if (bad.length) lines.push(`Ignored unreadable notes: ${bad.join(", ")}.`);
+  if (bad.length) lines.push(`Ignored unreadable notes: ${listed(bad)}.`);
   return success(lines.join("\n"));
 }
 
@@ -799,12 +854,17 @@ function detectKey(args: AnalyzeHarmonyArgs): HarmonyResult {
 
   if (pcs.length === 0) {
     return failure(
-      `Could not read any of: ${[...notes, ...chords].join(", ")}. ` +
+      `Could not read any of: ${listed([...notes, ...chords])}. ` +
       'Notes look like "c4"/"Eb"; chords look like "Dm7"/"G7"/"Cmaj7".'
     );
   }
 
-  const ranked = scoreKeys(pcs);
+  const hint = hintsFromChords(chords);
+  // Nothing but dominant sevenths is a blues, and its first chord is home, whatever the notes add up to.
+  const read = chords.map((c) => Chord.get(asciiChordSymbol(c))).filter((c) => !c.empty && c.tonic);
+  const blues = read.length > 2 && new Set(read.map((c) => c.tonic)).size > 1 && read.every((c) => c.intervals.includes("3M") && c.intervals.includes("7m")) ? Note.chroma(read[0]!.tonic!) : null;
+  const home = (key: KeyScore) => Number(key.mode === "major" && Note.chroma(key.tonic) === blues);
+  const ranked = scoreKeys(pcs).map((key) => ({ ...key, score: key.score + hint(key) })).sort((a, b) => home(b) - home(a) || b.score - a.score);
   const best = ranked[0]!;
   const material = keyMaterial({ tonic: best.tonic, mode: best.mode, name: best.name });
   const lines: string[] = [];
@@ -824,7 +884,8 @@ function detectKey(args: AnalyzeHarmonyArgs): HarmonyResult {
   }
   lines.push(`ABC key field: K:${best.tonic}${best.mode === "minor" ? "m" : ""}`);
   lines.push(`Strudel: n("0 2 4").scale("${best.tonic}:${best.mode}")`);
-  if (unreadable.length) lines.push(`Ignored unreadable input: ${unreadable.join(", ")}.`);
+  if (blues !== null) lines.push(`Every chord is a dominant seventh, as in a blues: tunes over it take n().scale("${best.tonic}:blues").`);
+  if (unreadable.length) lines.push(`Ignored unreadable input: ${listed(unreadable)}.`);
   return success(lines.join("\n"));
 }
 
@@ -836,7 +897,7 @@ function suggestProgression(args: AnalyzeHarmonyArgs): HarmonyResult {
   const parsed = parseKeyName(keyInput);
   const material = parsed ? keyMaterial(parsed) : null;
   if (!parsed || !material) {
-    return failure(`Could not read the key "${keyInput}". ${KEY_HELP}`);
+    return failure(`Could not read the key ${quoted(keyInput, 40)}. ${KEY_HELP}`);
   }
 
   const numerals = nonEmpty(args.romanNumerals);
@@ -851,14 +912,16 @@ function suggestProgression(args: AnalyzeHarmonyArgs): HarmonyResult {
     const unresolved = numerals.filter((_, i) => !isChordSymbol(converted[i] ?? ""));
     if (unresolved.length) {
       return failure(
-        `Could not read roman numerals: ${unresolved.join(", ")}. ` +
+        `Could not read roman numerals: ${listed(unresolved)}. ` +
         "Use supported chord qualities, e.g. I, ii7, V7, V/V, bVII, vii° or iiø7.",
       );
     }
     const chords = converted.map((c) => friendlyChordSymbol(asciiChordSymbol(c)));
-    lines.push(`${numerals.join(" - ")}  →  ${chords.join(" ")}`);
+    lines.push(`${numerals.map((n) => theirs(n, 24)).join(" - ")}  →  ${chords.join(" ")}`);
     const moved = normalized.findIndex((n, i) => n !== read[i]);
-    if (moved >= 0) lines.push(`Numerals count along the ${material.name} scale: ${numerals[moved]} is ${chords[moved]}. A sharp raises a step of it.`);
+    if (moved >= 0) lines.push(`${theirs(numerals[moved], 24)} is ${chords[moved]}, counted along the ${material.name} scale.`);
+    const sixth = numerals.findIndex((n) => /[iv]6$/i.test(n.trim()));
+    if (sixth >= 0) lines.push(`6 is an added sixth here, ${chords[sixth]}. The first inversion of a figured bass is the chord over its third: write ${firstInversion(chords[sixth]!)}.`);
     lines.push(`ABC: ${chords.map((c) => `"${c}"`).join(" ")}`);
     const unvoiced = chords.filter((c) => irealChordSymbol(c) === null);
     if (unvoiced.length) {
@@ -867,7 +930,8 @@ function suggestProgression(args: AnalyzeHarmonyArgs): HarmonyResult {
         "Spell their notes explicitly to hear the full progression.",
       );
     }
-    lines.push(`Strudel: chord("<${irealChordList(chords)}>").voicing().s("gm_epiano1")`);
+    lines.push(`Strudel: ${strudelChords(chords)}`);
+    if (!unvoiced.length && !chords.some(slashBass)) lines.push(`  and its bass: "<${irealChordList(chords)}>".rootNotes(2).note().s("upright_bass")`);
     return success(lines.join("\n"));
   }
 
@@ -881,14 +945,14 @@ function suggestProgression(args: AnalyzeHarmonyArgs): HarmonyResult {
     const chords = Progression.fromRomanNumerals(
       parsed.tonic,
       numeralSet.map(normalizeRomanNumeral),
-    ).map(friendlyChordSymbol);
-    lines.push(`${preset.label}: ${chords.join(" ")}`);
-    lines.push(`  Strudel: chord("<${irealChordList(chords)}>").voicing().s("gm_epiano1")`);
+    ).map((c) => friendlyChordSymbol(asciiChordSymbol(c)));
+    lines.push(`${numeralSet.map((n) => inKey(n, material.scale)).join("-")} (${preset.called}): ${chords.join(" ")}`);
+    lines.push(`  Strudel: ${strudelChords(chords)}`);
   }
   lines.push("");
   lines.push(`Diatonic sevenths: ${material.sevenths.join(" ")}`);
   lines.push(
-    "Pass romanNumerals (e.g. [\"iim7\",\"V7\",\"Imaj7\"]) to render your own progression in this key.",
+    `Pass romanNumerals (e.g. ${JSON.stringify([material.romans[1], material.romans[4], material.romans[0]])}) to render your own progression in this key.`,
   );
   return success(lines.join("\n"));
 }
@@ -899,19 +963,24 @@ function scaleForChord(args: AnalyzeHarmonyArgs): HarmonyResult {
     return failure(`scale-for-chord needs chords, e.g. chords: ["Dm7","G7","Cmaj7"]. ${HELP}`);
   }
 
-  const lines: string[] = [];
-  const unknown: string[] = [];
+  const lines: string[] = [], unknown: string[] = [], over: string[] = [];
+  // The key that was named, or the one that several chords together are in.
+  const named = (args.key ?? "").trim(), given = named ? parseKeyName(named) : null;
+  if (named && !given) return failure(`Could not read the key ${quoted(named, 40)}. ${KEY_HELP}`);
+  const detected = detectKey({ task: "detect-key", chords }).text.split("\n")[0] ?? "", heard = /^Best key: (\S+ \S+)/.exec(detected)?.[1];
+  const readable = chords.filter((c) => Chord.get(c).tonic), parsed = given ?? (readable.length > 1 && heard ? parseKeyName(heard) : null), key = parsed ? keyMaterial(parsed) : null;
   for (const symbol of chords) {
     const chord = Chord.get(symbol);
     if (chord.empty || !chord.tonic) {
       unknown.push(symbol);
       continue;
     }
-    const scaleName = chordScaleFor(symbol);
+    const { scale: scaleName, why } = chordScaleIn(symbol, key);
+    over.push(`${chord.tonic}4:${strudelScaleName(scaleName)}`);
     const scale = Scale.get(`${chord.tonic} ${scaleName}`);
     const notes = scale.notes.length > 0 ? scale.notes : chord.notes;
     lines.push(
-      `${friendlyChordSymbol(symbol)} (${chord.notes.join(" ")}) → ${chord.tonic} ${scaleName}: ${notes.join(" ")}`,
+      `${friendlyChordSymbol(symbol)} (${chord.notes.join(" ")}) → ${chord.tonic} ${scaleName}: ${notes.join(" ")}${why ? ` (${why})` : ""}`,
     );
     lines.push(
       `  Strudel: n("${notes.map((_, i) => i).join(" ")}").scale("${chord.tonic}:${strudelScaleName(scaleName)}")`,
@@ -919,13 +988,13 @@ function scaleForChord(args: AnalyzeHarmonyArgs): HarmonyResult {
   }
 
   if (lines.length === 0) {
-    return failure(`Could not read any of those chord symbols: ${chords.join(", ")}. Try "Dm7", "G7", "Cmaj7".`);
+    return failure(`Could not read any of those chord symbols: ${listed(chords)}. Try "Dm7", "G7", "Cmaj7".`);
   }
-  if (unknown.length) lines.push(`Ignored unreadable chords: ${unknown.join(", ")}.`);
+  if (over.length > 1) lines.push(`One tune over all of them, a bar each, in Strudel: n("0 2 4 6").scale("<${over.join(" ")}>")`);
+  if (unknown.length) lines.push(`Ignored unreadable chords: ${listed(unknown)}.`);
 
-  const detected = detectKey({ task: "detect-key", chords });
-  const bestLine = detected.text.split("\n")[0];
-  if (bestLine?.startsWith("Best key")) lines.push(bestLine);
+  if (given) lines.push(`Key: ${given.name}, as you named it.`);
+  else if (heard) lines.push(detected);
   return success(lines.join("\n"));
 }
 
@@ -937,7 +1006,7 @@ function keyChords(args: AnalyzeHarmonyArgs): HarmonyResult {
   const parsed = parseKeyName(keyInput);
   const material = parsed ? keyMaterial(parsed) : null;
   if (!parsed || !material) {
-    return failure(`Could not read the key "${keyInput}". ${KEY_HELP}`);
+    return failure(`Could not read the key ${quoted(keyInput, 40)}. ${KEY_HELP}`);
   }
 
   const rows = material.romans.map(
@@ -952,7 +1021,7 @@ function keyChords(args: AnalyzeHarmonyArgs): HarmonyResult {
     ...rows,
     `ABC key field: K:${parsed.tonic}${material.abcModeSuffix}`,
     `ABC chord symbols: ${material.sevenths.map((c) => `"${c}"`).join(" ")}`,
-    `Strudel: chord("<${irealChordList(material.sevenths.slice(0, 4))}>").voicing().s("gm_epiano1")`,
+    `Strudel: ${strudelChords(material.sevenths.slice(0, 4))}`,
     `Strudel scale: n("0 1 2 3 4 5 6").scale("${parsed.tonic}:${strudelScaleName(material.strudelScale)}")`,
   ].join("\n"));
 }
@@ -979,7 +1048,7 @@ export function analyzeHarmonyResult(args: AnalyzeHarmonyArgs): HarmonyResult {
       case "key-chords":
         return keyChords(args);
       default:
-        return failure(`Unknown task "${String(args?.task)}". ${HELP}`);
+        return failure(`Unknown task ${quoted(args?.task, 40)}. ${HELP}`);
     }
   } catch (err) {
     return failure(`Could not analyze that input (${(err as Error).message}). ${HELP}`);

@@ -3,9 +3,9 @@
 // work and screenshots. Params: ?band=grand,guitar,ebass,drums (GM programs or
 // names below), ?t=<seconds> (a frozen moment), ?focus=<n>,
 // ?play=1, ?theme=dark, ?h=<px>, ?mute=<n> (that player's notes become "yours");
-// ?focus=<n> and ?mute=<n> count from 0 in ?band order.
+// ?solo=<n> (that player begins alone, for five bars: the camera goes there by itself, and back);
+// ?focus=<n>, ?mute=<n> and ?solo=<n> count from 0 in ?band order. From a console: __hush(n), __at(seconds).
 // =============================================================================
-import "../src/global.css";
 import "../src/stage/stage.css";
 import { StageView } from "../src/stage/stage-view";
 import type { Sound } from "../src/score/sounds";
@@ -14,7 +14,7 @@ import { playersFrom } from "../src/stage/stage-model";
 const q = new URLSearchParams(location.search);
 if (q.has("eye")) (globalThis as { __STAGE_EYE?: number }).__STAGE_EYE = Number(q.get("eye"));
 if (q.get("theme")) document.documentElement.dataset.theme = q.get("theme")!;
-const PROGRAMS: Record<string, number> = { grand: 0, keys: 4, organ: 16, flute: 73, whistle: 78, clarinet: 71, trumpet: 56, guitar: 24, electric: 27, ebass: 33, upright: 32, cello: 42, violin: 40, marimba: 12, drums: 128 };
+const PROGRAMS: Record<string, number> = { grand: 0, keys: 4, organ: 16, flute: 73, whistle: 78, clarinet: 71, trumpet: 56, soprano: 64, alto: 65, tenor: 66, baritone: 67, oboe: 68, english: 69, bassoon: 70, harp: 46, guitar: 24, electric: 27, ebass: 33, upright: 32, cello: 42, violin: 40, marimba: 12, drums: 128 };
 const band = (q.get("band") ?? "grand,guitar,ebass,drums").split(",").map((s) => PROGRAMS[s] ?? Number(s));
 
 // Eight bars of 4/4 at ♩=100: C Am F G under a stepwise tune.
@@ -41,17 +41,18 @@ const tracks = band.map((program, i) => {
   }
   return out;
 });
+if (q.has("solo")) tracks.forEach((track, i) => { if (i !== Number(q.get("solo"))) track.splice(0, track.length, ...track.filter((n) => n.at >= 5 * WHOLE)); });
 const players = playersFrom(tracks.flat(), (voice) => q.get("mute") === String(voice));
 
 let t0 = performance.now(), playing = q.get("play") === "1";
-const frozen = q.has("t") ? Number(q.get("t")) : null;
+let frozen = q.has("t") ? Number(q.get("t")) : null;
 let ctx: AudioContext | null = null;
 const tones = new Map<string, { stop(): void }>();
 const stage = new StageView({
   position: () => {
-    if (frozen !== null) return { t: frozen, running: true };
-    if (!playing) return { t: 0, running: false };
-    return { t: ((performance.now() - t0) / 1000) % (8 * WHOLE), running: true };
+    if (frozen !== null) return { t: frozen, running: true, begun: true };
+    if (!playing) return { t: 0, running: false, begun: false };
+    return { t: ((performance.now() - t0) / 1000) % (8 * WHOLE), running: true, begun: true };
   },
   noteOn(program, pitch) {
     ctx ??= new AudioContext();
@@ -80,6 +81,11 @@ document.getElementById("wrap")!.appendChild(stage.el);
 stage.setPlayers(players, "Stepwise in C", WHOLE / 4);
 stage.setVisible(true);
 if (q.get("focus")) stage.setFocus(players[Number(q.get("focus"))]?.id ?? null);
-document.getElementById("play")!.onclick = () => { playing = !playing; t0 = performance.now(); };
+document.getElementById("play")!.onclick = () => { playing = !playing; t0 = performance.now(); stage.wake(); };
 document.getElementById("names")!.onclick = () => stage.el.classList.toggle("names");
 (window as unknown as { __stage: StageView }).__stage = stage;
+// From a console: silence whoever has this number in ?band (or let them in), and go to a moment.
+Object.assign(window, {
+  __hush: (n: number | null) => stage.setPlayers(playersFrom(tracks.flat(), (voice) => voice === n), "Stepwise in C", WHOLE / 4),
+  __at: (t: number) => { frozen = t; stage.wake(); },
+});

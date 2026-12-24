@@ -77,8 +77,11 @@ iframe {
   min-height: 520px;
   border: 1px solid #2c2c3a;
   border-radius: 6px;
-  background: #fff;
+  /* The players let the host's own ground through. */
+  color-scheme: dark;
+  background: #262624;
 }
 /* Fill mode (fixed container or fullscreen): the frame is exactly the pane,
    never the 520px floor above. */
 .frame-wrap.fills iframe { min-height: 0; }
+[data-host="light"] iframe { color-scheme: light; background: #fff; }

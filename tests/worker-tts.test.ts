@@ -250,7 +250,8 @@ describe("say() prerender — tool calls warm /tts (0.12)", () => {
   const CODE = [
     `const hello = say('hi. it is me.', { voice: 'orion' })`,
     `const now = say('now. at the same time.', { voice: 'orion' })`,
-    `stack(s('bd*4'), hello, now, say('hi. it is me.', { voice: 'orion' }), say("mini, not words"))`,
+    `const never = () => say("mini, not words")`,
+    `stack(s('bd*4'), hello, now, say('hi. it is me.', { voice: 'orion' }))`,
   ].join("\n");
 
   it("play-live-pattern renders each distinct line once, charges once each, and /tts then hits", async () => {

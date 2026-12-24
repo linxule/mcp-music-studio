@@ -1,0 +1,242 @@
+{
+  "virtuosity-drums": {
+    "title": "Virtuosity Drums",
+    "by": "Virtuosity Musical Instruments, Boston; played by Austin McMahon",
+    "short": "Virtuosity and Austin McMahon",
+    "licence": "CC0 1.0",
+    "spdx": "CC0-1.0",
+    "link": "https://github.com/sfzinstruments/virtuosity_drums",
+    "says": "CC0 1.0 Universal",
+    "where": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/LICENSE"
+  },
+  "big-rusty-drums": {
+    "title": "Big Rusty Drums",
+    "by": "D. Smolken of Karoryfer Lecolds",
+    "short": "Karoryfer Lecolds",
+    "licence": "CC0 1.0",
+    "spdx": "CC0-1.0",
+    "link": "https://github.com/sfzinstruments/karoryfer.big-rusty-drums",
+    "says": "CC0 1.0 Universal",
+    "where": "https://github.com/sfzinstruments/karoryfer.big-rusty-drums/blob/f07ce00df34a46b6b08375be56fe116cf15782bc/LICENSE"
+  },
+  "world-percussion": {
+    "title": "World Percussion",
+    "by": "the FreePats project: Xavimart, Gonzalo and Roberto; claves and congas first recorded by Versilian Studios",
+    "short": "the FreePats project",
+    "licence": "CC0 1.0",
+    "spdx": "CC0-1.0",
+    "link": "https://github.com/freepats/world-percussion",
+    "says": "Published under the terms of Creative Commons CC0 public domain dedication",
+    "where": "https://github.com/freepats/world-percussion/blob/e54eb2912a0d6d4444ab205d52f778e27da0fc96/README.txt"
+  },
+  "black-and-blue-basses": {
+    "title": "Black And Blue Basses",
+    "by": "D. Smolken of Karoryfer Lecolds",
+    "short": "Karoryfer Lecolds",
+    "licence": "CC0 1.0",
+    "spdx": "CC0-1.0",
+    "link": "https://github.com/sfzinstruments/karoryfer.black-and-blue-basses",
+    "says": "CC0 1.0 Universal",
+    "where": "https://github.com/sfzinstruments/karoryfer.black-and-blue-basses/blob/6e7d674cdb41be7a54dbccb15472401ad01099b9/license"
+  },
+  "jrhodes": {
+    "title": "jRhodes3c",
+    "by": "Jeff Learman",
+    "licence": "CC BY 4.0",
+    "spdx": "CC-BY-4.0",
+    "link": "https://github.com/sfzinstruments/jlearman.jRhodes3c",
+    "says": "To distribute the samples themselves, such as in an application, software instrument, or as a sample set, the jRhodes samples are licensed under CC BY 4.0.",
+    "where": "https://github.com/sfzinstruments/jlearman.jRhodes3c/blob/a61459a0cbf9c8f20d269b68693c656ff352de78/LICENSE",
+    "asks": "based on jRhodes3d - https://github.com/sfzinstruments/jlearman.jRhodes3d",
+    "credit": true
+  },
+  "old-piano": {
+    "title": "Piano FB",
+    "by": "Piotr Barcz for the FreePats project",
+    "short": "the FreePats project",
+    "licence": "CC0 1.0",
+    "spdx": "CC0-1.0",
+    "link": "https://github.com/freepats/old-piano-FB",
+    "says": "Published under the terms of Creative Commons CC0 public domain dedication",
+    "where": "https://github.com/freepats/old-piano-FB/blob/9707673c65d8a52d7b374af807384005564a89f2/README.txt"
+  },
+  "caveman-cosmonaut": {
+    "title": "Caveman Cosmonaut",
+    "by": "D. Smolken of Karoryfer Lecolds",
+    "short": "Karoryfer Lecolds",
+    "licence": "CC0 1.0",
+    "spdx": "CC0-1.0",
+    "link": "https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut",
+    "says": "Royalty-free for all commercial and non-commercial use.",
+    "where": "https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut/blob/9de9bcfcbc6d2b20bea5c1116cd07a310febc339/readme.txt"
+  },
+  "hang": {
+    "title": "Hang in D minor",
+    "by": "Gonzalo and Roberto of the FreePats project, on the hang of Mar",
+    "short": "the FreePats project",
+    "licence": "CC0 1.0",
+    "spdx": "CC0-1.0",
+    "link": "https://github.com/freepats/hang-D-minor",
+    "says": "Published under the terms of Creative Commons CC0 public domain dedication",
+    "where": "https://github.com/freepats/hang-D-minor/blob/fdeca2ec981ab374607f250bccb1452b531ac13a/README.txt"
+  },
+  "glass": {
+    "title": "Glasses of water",
+    "by": "Roberto of the FreePats project",
+    "short": "the FreePats project",
+    "licence": "CC0 1.0",
+    "spdx": "CC0-1.0",
+    "link": "https://github.com/freepats/glass",
+    "says": "Published under the terms of Creative Commons CC0 public domain dedication",
+    "where": "https://github.com/freepats/glass/blob/8b2fd2c0dfc334b6c16eaac418c8e73020be1105/README.md"
+  },
+  "erhu": {
+    "title": "Aliexpress Erhu",
+    "by": "D. Smolken of Karoryfer Lecolds",
+    "short": "Karoryfer Lecolds",
+    "licence": "CC0 1.0",
+    "spdx": "CC0-1.0",
+    "link": "https://github.com/sfzinstruments/aliexpress-erhu",
+    "says": "CC0 1.0 Universal",
+    "where": "https://github.com/sfzinstruments/aliexpress-erhu/blob/6615047b2fd06126877483e97b8bb4af9d00b080/LICENSE"
+  },
+  "hungarian-zither": {
+    "title": "Hungarian zither",
+    "by": "D. Smolken of Karoryfer Lecolds",
+    "short": "Karoryfer Lecolds",
+    "licence": "CC0 1.0",
+    "spdx": "CC0-1.0",
+    "link": "https://github.com/sfzinstruments/hungarian_zither",
+    "says": "CC0 1.0 Universal",
+    "where": "https://github.com/sfzinstruments/hungarian_zither/blob/973d9445ba890661a4f4cd8e417d36134fb5f337/LICENSE"
+  },
+  "guitars": {
+    "title": "Black And Green Guitars",
+    "by": "Brian Wood for Karoryfer Lecolds",
+    "short": "Karoryfer Lecolds",
+    "licence": "CC0 1.0",
+    "spdx": "CC0-1.0",
+    "link": "https://github.com/sfzinstruments/karoryfer.black-and-green-guitars",
+    "says": "Royalty-free for all commercial and non-commercial use.",
+    "where": "https://github.com/sfzinstruments/karoryfer.black-and-green-guitars/blob/b3b3249d37dc977a1a297bd2dc053e6d9b6b805c/readme.txt"
+  },
+  "switchangel-pad": {
+    "title": "Switch Angel's pads",
+    "by": "Switch Angel",
+    "licence": "Unlicense",
+    "spdx": "Unlicense",
+    "link": "https://github.com/switchangel/pad",
+    "says": "This is free and unencumbered software released into the public domain.",
+    "where": "https://github.com/switchangel/pad/blob/4f1b7bbddc72556a4246cc24e5ef282812f44d80/LICENSE"
+  },
+  "berklee-1": {
+    "title": "Berklee samples for One Laptop per Child, volume 1",
+    "by": "Berklee College of Music, recorded for Richard Boulanger",
+    "short": "Berklee College of Music",
+    "licence": "CC BY 3.0",
+    "spdx": "CC-BY-3.0",
+    "link": "https://archive.org/details/Berklee44v1",
+    "says": "These sample libraries were donated to OLPC, but are also offered to all computer musicians under the Creative Commons Attribution License.",
+    "where": "https://college.berklee.edu/berklee-musicians-donate-files-olpc-initiative",
+    "credit": true
+  },
+  "berklee-5": {
+    "title": "Berklee samples for One Laptop per Child, volume 5",
+    "by": "Berklee College of Music, recorded for Richard Boulanger",
+    "short": "Berklee College of Music",
+    "licence": "CC BY 3.0",
+    "spdx": "CC-BY-3.0",
+    "link": "https://archive.org/details/Berklee44v5",
+    "says": "These sample libraries were donated to OLPC, but are also offered to all computer musicians under the Creative Commons Attribution License.",
+    "where": "https://college.berklee.edu/berklee-musicians-donate-files-olpc-initiative",
+    "credit": true
+  },
+  "berklee-12": {
+    "title": "Berklee samples for One Laptop per Child, volume 12",
+    "by": "Berklee College of Music, recorded for Richard Boulanger",
+    "short": "Berklee College of Music",
+    "licence": "CC BY 3.0",
+    "spdx": "CC-BY-3.0",
+    "link": "https://archive.org/details/Berklee44v12",
+    "says": "These sample libraries were donated to OLPC, but are also offered to all computer musicians under the Creative Commons Attribution License.",
+    "where": "https://college.berklee.edu/berklee-musicians-donate-files-olpc-initiative",
+    "credit": true
+  },
+  "openpathmusic": {
+    "title": "OpenPathMusic samples for One Laptop per Child",
+    "by": "OpenPathMusic, recorded for Richard Boulanger",
+    "short": "OpenPathMusic",
+    "licence": "CC BY 3.0",
+    "spdx": "CC-BY-3.0",
+    "link": "https://archive.org/details/OpenPathMusic44V1",
+    "says": "The samples are being released under a CC BY license",
+    "where": "https://creativecommons.org/2008/03/27/85-gb-of-cc-licensed-samples-for-the-olpc/",
+    "credit": true
+  },
+  "khadaroo": {
+    "title": "Eshan Khadaroo's loops for One Laptop per Child",
+    "by": "Eshan Khadaroo, recorded for Richard Boulanger",
+    "short": "Eshan Khadaroo",
+    "licence": "CC BY 3.0",
+    "spdx": "CC-BY-3.0",
+    "link": "https://archive.org/details/EshanKhadaroo",
+    "says": "The samples are being released under a CC BY license",
+    "where": "https://creativecommons.org/2008/03/27/85-gb-of-cc-licensed-samples-for-the-olpc/",
+    "credit": true
+  },
+  "beijing-opera": {
+    "title": "Beijing Opera Percussion Instrument Dataset",
+    "by": "Mi Tian, Ajay Srinivasamurthy, Mark Sandler and Xavier Serra",
+    "short": "Mi Tian and others",
+    "licence": "CC BY 4.0",
+    "spdx": "CC-BY-4.0",
+    "link": "https://doi.org/10.5281/zenodo.1285212",
+    "says": "Attribution: http://creativecommons.org/licenses/by/3.0/",
+    "where": "https://zenodo.org/records/1285212, _readme_and_license.txt in the archive",
+    "note": "The record itself says version 4.0.",
+    "credit": true
+  },
+  "solar": {
+    "title": "Solar Sample Pack I, audified from public-domain data of NASA spacecraft",
+    "by": "Robert Alexander",
+    "licence": "CC BY 4.0",
+    "spdx": "CC-BY-4.0",
+    "link": "https://doi.org/10.5281/zenodo.20171838",
+    "says": "The underlying data is from NASA and is public domain. NASA media may be used freely with acknowledgment of NASA as the source.",
+    "where": "https://zenodo.org/records/20171838, README.txt in the archive",
+    "note": "For the sounds made of the data its record gives CC BY 4.0. They ask that nobody claim to be endorsed by NASA.",
+    "credit": true
+  },
+  "detmold": {
+    "title": "Spatial Room Impulse Responses at Detmold University of Music",
+    "by": "Sebastia V. Amengual Gari, Banu Sahin, Dusty Eddy and Malte Kob",
+    "short": "Sebastia V. Amengual Gari and others",
+    "licence": "CC BY 4.0",
+    "spdx": "CC-BY-4.0",
+    "link": "https://doi.org/10.5281/zenodo.4116247",
+    "says": "Creative Commons Attribution 4.0 International",
+    "where": "https://zenodo.org/records/4116247",
+    "note": "Nothing in the archive says otherwise.",
+    "credit": true
+  },
+  "yellowstone": {
+    "title": "Yellowstone Sound Library",
+    "by": "National Park Service",
+    "licence": "public domain",
+    "link": "https://www.nps.gov/yell/learn/photosmultimedia/soundlibrary.htm",
+    "says": "The files available here were recorded in the park and are in the public domain. They may be downloaded and used without limitation",
+    "where": "https://www.nps.gov/yell/learn/photosmultimedia/soundlibrary.htm",
+    "note": "They ask to be named where appropriate."
+  },
+  "sounds-of-changes": {
+    "title": "Sounds of Changes: a joinery",
+    "by": "Sounds of Changes; Konrad Gutkowski",
+    "short": "Konrad Gutkowski",
+    "licence": "CC BY 4.0",
+    "spdx": "CC-BY-4.0",
+    "link": "https://www.soundsofchanges.eu/sounds/",
+    "says": "All sounds are free to use in any type of project, even commercial ones. Just credit the author/maker according to the CC-BY license.",
+    "where": "https://www.soundsofchanges.eu/use-the-sounds/",
+    "credit": true
+  }
+}

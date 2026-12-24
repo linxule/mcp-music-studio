@@ -416,10 +416,11 @@ export function installStudioBridge(dispatch: StudioSession): void {
     // Button-based settings (room/loop) do not dispatch input/change.
     document.addEventListener("click", () => setTimeout(() => { if (!signal.aborted) changed(); }, 0), { capture: true, signal });
   }
+  // The score looks the same wherever it is. The pattern player is still dressed for the studio.
   const surface = document.createElement("link");
   surface.rel = "stylesheet";
   surface.href = new URL("/studio-widget.css", host.origin).href;
-  document.head.append(surface);
+  if (dispatch.mode === "live") document.head.append(surface);
   dispatch.onDispose(() => { controller.abort(); surface.remove(); });
   window.addEventListener("message", async (event) => {
     if (event.source !== parent || event.origin !== host.origin) return;

@@ -70,13 +70,15 @@ describe("the band", () => {
     style: fc.option(fc.constantFrom(...styles), { nil: undefined }),
     metre: fc.constantFrom("4/4", "3/4", "6/8", "2/4", "12/8"),
     chords: fc.array(fc.tuple(fc.constantFrom("C", "Am7", "F", "G7", "Bdim", "Eb/G", "N.C."), fc.integer({ min: 1, max: 3 })), { minLength: 1, maxLength: 4 }),
+    /** The last bar, if it is not a full one. */
+    short: fc.integer({ min: 0, max: 3 }),
   });
-  const write = ({ metre, chords }: { metre: string; chords: [string, number][] }) => {
+  const write = ({ metre, chords, short }: { metre: string; chords: [string, number][]; short: number }) => {
     const [n, d] = metre.split("/").map(Number);
     const units = (n! * 8) / d!;
     let left = units;
     const body = chords.flatMap(([name, length], i) => { const take = i === chords.length - 1 ? left : Math.min(length, left); left -= take; return take > 0 ? [`"${name}"C${take}`] : []; }).join("");
-    return tune(metre, `${body}|D${units}|`);
+    return tune(metre, `${body}|D${units}|${short ? `E${short}|` : ""}`);
   };
 
   it("sounds every chord that is written, as soon as it is written, and nothing after N.C.", () => {

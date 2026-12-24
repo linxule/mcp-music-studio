@@ -1,62 +1,42 @@
 /**
- * The validation child: a process whose only job is to run model-written
- * Strudel and post back what it did.
+ * @file A process whose only work is to say what patterns play. The pattern runs in QuickJS in here
+ * (src/sealed/seal.ts), which is the first wall; this process is the second. It has no environment,
+ * and whoever started it (strudel-validate-host.ts) ends it when it does not answer in time.
  *
- * Nothing here is interesting except WHERE it runs. strudel-validate-host.ts
- * forks this file with `env: {}`, a harmless cwd, a 512 MB heap cap and
- * `stdio: ["ignore", "ignore", "pipe", "ipc"]` — so a pattern that reads
- * `process.env` finds nothing worth having, one that allocates forever dies
- * here instead of taking the MCP server with it, and one that prints to stdout
- * writes to /dev/null rather than into the server's JSON-RPC frame. The host
- * SIGKILLs this process on any timeout and forks a fresh one next time.
+ * One request at a time, and all of it JSON:
  *
- * Protocol, one request in flight at a time (the host serialises):
- *
- *   child → host   { type: "ready" }                     once, after warm-up
- *   host  → child  { id, code, cycles, timeoutMs }
+ *   child → host   { type: "ready" }                     once, when everything is loaded
+ *   host  → child  { id, code, options }
  *   child → host   { id, result: StrudelValidation }
- *
- * Everything the child sends is plain JSON (fork's default serialisation), so
- * a pattern cannot hand the parent anything but data.
  */
-import { validateStrudelInProcess } from "./strudel-validate-core.js";
+import variant from "@jitl/quickjs-wasmfile-release-sync";
+import { readFileSync } from "node:fs";
+import { sealedReader } from "../sealed/reader.js";
+import type { StrudelValidation, ValidateRequest } from "./strudel-validation-types.js";
+import { quoted } from "./theirs.js";
 
-interface ValidateRequest {
-  id: number;
-  code: string;
-  cycles?: number;
-  timeoutMs?: number;
-}
-
-function isRequest(msg: unknown): msg is ValidateRequest {
-  const m = msg as ValidateRequest | undefined;
-  return typeof m?.id === "number" && typeof m?.code === "string";
-}
-
-const send = (msg: unknown): void => {
-  // `process.send` is absent if this file is ever run without an IPC channel;
-  // exiting is better than silently evaluating untrusted code into the void.
+const isRequest = (message: unknown): message is ValidateRequest =>
+  typeof (message as ValidateRequest | undefined)?.id === "number" && typeof (message as ValidateRequest).code === "string";
+const send = (message: { type: "ready" } | { id: number; result: StrudelValidation }): void => {
+  // Without somebody to tell there is nothing to do here.
   if (!process.send) process.exit(2);
-  process.send(msg);
+  process.send(message);
 };
 
-process.on("message", (msg: unknown) => {
-  if (!isRequest(msg)) return;
-  const { id, code, cycles, timeoutMs } = msg;
-  // validateStrudelInProcess never throws; the catch is for the impossible.
-  void validateStrudelInProcess(code, { cycles, timeoutMs }).then(
+// Both lie beside this file in dist/ (scripts/build-sealed.mjs).
+const beside = (name: string) => readFileSync(new URL(name, import.meta.url));
+const reader = sealedReader({ variant, wasm: new WebAssembly.Module(beside("./quickjs.wasm")), script: beside("./sealed.txt").toString("utf8") });
+
+process.on("message", (message: unknown) => {
+  if (!isRequest(message)) return;
+  const { id, code, options } = message;
+  void reader.validate(code, options ?? {}).then(
     (result) => send({ id, result }),
-    (err: unknown) => send({ id, result: { ok: false, error: { message: String(err) } } }),
+    (error: unknown) => send({ id, result: { ok: true, unread: `the reader failed: ${quoted(String(error))}` } }),
   );
 });
-
-// A parent that goes away leaves nothing to answer.
+// Whoever started this has gone.
 process.on("disconnect", () => process.exit(0));
 
-// Warm up before announcing readiness: the first validation otherwise pays for
-// importing ~200 KiB of Strudel and running evalScope, which would land inside
-// the caller's timeout budget rather than the host's (generous) spawn budget.
-void validateStrudelInProcess('s("bd")', { cycles: 1, timeoutMs: 10_000 }).then(
-  () => send({ type: "ready" }),
-  () => send({ type: "ready" }),
-);
+await reader.ready();
+send({ type: "ready" });

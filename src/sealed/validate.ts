@@ -1,0 +1,132 @@
+/**
+ * @file What there is to say about a pattern: whether it runs, what it plays, and what in it is
+ * silent. The code itself runs elsewhere, behind the seal (src/sealed/seal.ts). What comes from there is
+ * data, and all the words are made here.
+ *
+ * What this certifies: the code parses, every name resolves, the pattern produces events, and the
+ * sounds it names are there. What it does not: how it sounds.
+ */
+import { hear, type Readable } from "../ears/hear.js";
+import { missing } from "../ears/sounds.js";
+import { lostSteps } from "../ears/steps.js";
+import { describe } from "../ears/words.js";
+import { nameBySound, PAGE } from "../lanes/lanes.js";
+import { beatsSaid } from "../strudel/count.js";
+import { ENDLESS, NOT_IN_TIME, type StrudelValidation, type ValidateOptions } from "../shared/strudel-validation-types.js";
+import { readJs } from "../shared/js.js";
+import { inNotation } from "../shared/notation-slips.js";
+import { oneLine, quoted } from "../shared/theirs.js";
+import { SPAN_CEILING } from "../shared/span-ceiling.js";
+import { MOST_NOTES, MOST_SOUNDS, type Ask, type Asked, type Ran, type Stretch, type Thrown, type Why } from "./crossing.js";
+
+/** The pattern once it has run. */
+export interface Player {
+  /** `stopped`: it had to be, and nothing of this stretch came. */
+  stretch(ask: Ask): Stretch & { stopped?: Why };
+  /** The milliseconds that reading is counted in. */
+  now(): number;
+}
+
+/** How long reading may take once the pattern is known to run. A piece that takes longer is read as far as it goes. */
+export const READING_MS = 1500;
+const IDLE_SUM = /Can't do arithmetic on control pattern/;
+const UNKNOWN_CHORD = /unknown chord "([^"]+)"/;
+/** Strudel logs what goes wrong in a query, and plays silence. */
+const LOGGED_ERROR = /^\[[^\]]+\]\s*error:\s*(.+)$/;
+
+const warned = ({ from, said, of }: Ran["warnings"][number]): string =>
+  from === "score" ? `score(${quoted(of, 40)}): ${quoted(said)}`
+  : from === "remember" ? `remember: a merge failed, so this piece's state changes were skipped: ${quoted(said)}`
+  : `${from} callback threw on a test frame: ${quoted(said)}`;
+
+/** `"C/E"` slows C down by E, and all that Strudel says of it is "Invalid argument". */
+const SLASH_CHORD = /(?<![\w#])([A-G][b#]?[\w^+#-]{0,8})\/([A-G][b#]?)(?![\w(])/;
+function explained(message: string, code: string): string {
+  // String by string, and each of them once: a pattern may be as long as it is allowed to be, and all of it chords.
+  const strings = message === "Invalid argument" ? readJs(code).notCode.filter(({ from }) => /["`]/.test(code.slice(Math.max(0, from - 1), from + 1))) : [];
+  const [, chord, bass] = strings.flatMap(({ from, to }) => [SLASH_CHORD.exec(code.slice(from, to)) ?? []]).find((it) => it.length) ?? [];
+  return chord ? `Invalid argument: in a pattern / means slower, so ${chord}/${bass} is no chord there. Write ${chord}, and its bass as a note of its own: note('${bass!.toLowerCase()}2')` : message;
+}
+const inWords = ({ name, message }: Thrown): string => (!message ? "it threw something without a word" : name && name !== "Error" && !message.startsWith(name) ? `${name}: ${message}` : message);
+
+const wrong = (message: string): StrudelValidation => ({ ok: false, error: { message, ours: true } });
+const unread = (why: string): StrudelValidation => ({ ok: true, unread: why });
+/** How it ended, when that was not for the pattern to say. What only this reader has too little of is no mistake of the piece. */
+export const ended = (why: Why): StrudelValidation => ({
+  work: () => wrong(ENDLESS),
+  time: () => unread(NOT_IN_TIME),
+  waits: () => wrong("it waits for something that never comes: an await at the top level that nothing ends"),
+  memory: () => unread("it needs more memory than a pattern gets here. If nothing in it grows without end, it may well play"),
+  deep: () => unread("it is nested too deep: calls or brackets inside one another"),
+  broken: () => unread("the reader could not go on with it"),
+})[why]();
+const grouped = (n: number) => (n < 1e15 ? String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, ",") : "far too many");
+
+const changed = (what: string) => unread(`it replaces ${quoted(what, 80)}, a part of the language itself, and such a piece is not read here`);
+
+const CYCLES = 4;
+export const asked = (code: string, { cycles = CYCLES, tempo }: ValidateOptions): Asked => ({ code, cycles, ...(tempo?.going ? { going: tempo.going } : {}) });
+
+/** All at once and without waiting for anything: on the Worker the next pattern would come in between. */
+export function tell(ran: Ran, player: Player, code: string, { cycles = CYCLES, tempo }: ValidateOptions): StrudelValidation {
+  const about: Partial<StrudelValidation> = {
+    ...(ran.warnings.length ? { warnings: [...new Set(ran.warnings.map(warned))] } : {}),
+    ...(ran.layers > 0 ? { layers: ran.layers } : {}),
+    ...(ran.cps !== null ? { cps: ran.cps } : {}),
+    ...(ran.usesHydra ? { usesHydra: true } : {}),
+    ...(ran.visuals.length ? { visuals: ran.visuals } : {}),
+    ...(ran.sampleUrls.length ? { sampleUrls: ran.sampleUrls } : {}),
+    ...(ran.missed ? { missed: ran.missed } : {}),
+  };
+  if (ran.changed) return { ...changed(ran.changed), ...about };
+  if (ran.expands !== null) return { ...wrong(`it asks for ${grouped(ran.expands)} cycles at once, and no more than ${grouped(SPAN_CEILING)} are read: look at .fast() and at the numbers behind *`), ...about };
+  const said = ran.error ?? ran.lost;
+  // Missing here, and there in the player: what went wrong after that says nothing about the piece.
+  if (said && ran.missed) return { ...unread(`it uses ${quoted(ran.missed, 60)}, which a browser has and this reader has not, and here that ended in ${quoted(inWords(said))}`), ...about };
+  if (ran.error) {
+    const mini = inNotation(ran.error.message, code), { line, column } = mini ?? ran.error;
+    return { ok: false, error: { message: mini?.message ?? explained(inWords(ran.error), code), ...(line !== null ? { line, ...(column !== null ? { column } : {}) } : {}) }, ...about };
+  }
+  // It threw when it was asked; or it was logged, and nothing plays.
+  const failure = (ran.lost && inWords(ran.lost)) ?? ran.logs.flatMap((line) => LOGGED_ERROR.exec(line.trim())?.[1] ?? [])[0];
+  if (failure) return { ok: false, error: { message: inNotation(failure, code)?.message ?? explained(failure, code) }, ...about };
+
+  const sounds = new Set<string>(), unregistered = new Set<string>(), instead: Record<string, string> = {};
+  for (const { s, bank, own } of ran.sounds) {
+    // Code can name a hundred thousand sounds in a line. Nobody reads more of them than this.
+    if (sounds.size < MOST_SOUNDS) sounds.add(oneLine(bank ? `${bank}:${s}` : s, 80));
+    const not = own || unregistered.size >= MOST_SOUNDS ? null : missing(s, bank ?? undefined);
+    if (!not) continue;
+    unregistered.add(not.sound);
+    if (not.instead) instead[not.sound] = not.instead;
+  }
+
+  let turned: string | null = null;
+  const struck = new Set<number>(), logs = [...ran.logs];
+  const parts: Readable["parts"] = (from, to, { most = MOST_NOTES, ms = READING_MS }) => {
+    const { until, problem, stopped = null, parts, struck: more, logs: said, changed: now } = player.stretch({ from, to, most, ms });
+    turned ??= now;
+    more.forEach((at) => struck.add(at));
+    logs.push(...said);
+    // Called as on the page: by the author's word for it, or by what it plays first.
+    const first = (notes: Stretch["parts"][number]["notes"]) => notes.filter((n) => Math.floor(n.from / PAGE) === Math.floor(notes[0]!.from / PAGE));
+    return { until, problem, stopped, parts: parts.map(({ id, named, from, to, notes }) => ({ id, name: named ?? (notes.length ? nameBySound(first(notes)) : ""), silent: false, notes, place: { name: named, from, to } })) };
+  };
+  const heard = hear({ parts }, { cps: tempo?.fixed ?? ran.cps ?? ran.pace, ms: READING_MS, now: () => player.now(), beats: tempo?.fixed === undefined ? beatsSaid(code) : null });
+  if (turned) return { ...changed(turned), ...about };
+  const { text: reading } = describe(heard, lostSteps(code, ran.words, [{ places: [...struck].map((from) => ({ from, to: from })) }], heard.bars));
+
+  const unknownChords = [...new Set(logs.flatMap((line) => UNKNOWN_CHORD.exec(line)?.[1] ?? []))].slice(0, MOST_SOUNDS);
+  return {
+    ok: true,
+    ...(reading ? { reading } : {}),
+    ...(unknownChords.length ? { unknownChords } : {}),
+    ...(logs.some((line) => IDLE_SUM.test(line)) ? { idleSum: true } : {}),
+    eventsPerCycle: Math.round((ran.onsets / cycles) * 10) / 10,
+    sounds: [...sounds].sort(),
+    // samples() registers names we cannot see from here, so anything "unknown" may well be one of them: unverifiable, not wrong.
+    ...(ran.sampleUrls.length ? {} : { unregistered: [...unregistered].sort(), ...(Object.keys(instead).length ? { instead } : {}) }),
+    usesNotes: ran.usesNotes,
+    ...about,
+  };
+}

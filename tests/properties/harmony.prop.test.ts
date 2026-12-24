@@ -79,54 +79,23 @@ const CHORD_FORMS = ["", "m", "7", "maj7", "m7", "m7b5", "dim7"] as const;
 
 describe("harmony scale-for-chord & Strudel scale fixture properties", () => {
   it("every scale name emitted by scale-for-chord exists in tests/fixtures/strudel-scale-names.json", () => {
-    fc.assert(
-      fc.property(
-        fc.array(
-          fc.tuple(fc.constantFrom(...ROOTS), fc.constantFrom(...CHORD_QUALITIES)).map(
-            ([r, q]) => `${r}${q}`,
-          ),
-          { minLength: 1, maxLength: 4 },
-        ),
-        (chords) => {
-          const res = analyzeHarmonyResult({ task: "scale-for-chord", chords });
-          expect(res.ok).toBe(true);
-          const toolRes = buildAnalyzeHarmonyResult({ task: "scale-for-chord", chords });
-          expect(toolRes.isError).toBeUndefined();
-
-          const scaleCalls = [...res.text.matchAll(/\.scale\("([^"]+)"\)/g)];
-          expect(scaleCalls.length).toBe(chords.length);
-          for (const m of scaleCalls) {
-            const arg = m[1]!;
-            const colon = arg.indexOf(":");
-            expect(colon).toBeGreaterThan(0);
-            const scalePart = arg.slice(colon + 1);
-            // Strudel maps "C4:lydian:augmented" to "lydian augmented"
-            const spaceName = scalePart.replace(/:/g, " ");
-            expect(STRUDEL_SCALE_NAMES.has(spaceName)).toBe(true);
-          }
-        },
-      ),
-      { numRuns: 200 },
-    );
+    for (const quality of CHORD_QUALITIES) {
+      const chords = ROOTS.map((root) => root + quality);
+      const { ok, text } = analyzeHarmonyResult({ task: "scale-for-chord", chords });
+      expect(ok).toBe(true);
+      expect(buildAnalyzeHarmonyResult({ task: "scale-for-chord", chords }).isError).toBeUndefined();
+      // Strudel reads "C4:lydian:augmented" as "lydian augmented".
+      const names = [...text.matchAll(/\.scale\("[^"<:]+:([^"]+)"\)/g)].map((m) => m[1]!.replaceAll(":", " "));
+      expect(names).toHaveLength(chords.length);
+      expect(names.filter((name) => !STRUDEL_SCALE_NAMES.has(name)), quality).toEqual([]);
+    }
   });
 
   it("irealChordSymbol only emits suffixes present in IREAL_VOICING_SUFFIXES", () => {
-    fc.assert(
-      fc.property(
-        fc.constantFrom(...ROOTS),
-        fc.constantFrom(...CHORD_QUALITIES),
-        (root, qual) => {
-          const sym = irealChordSymbol(`${root}${qual}`);
-          if (sym === null) return;
-          // Strip root (letter + optional accidentals) and optional /bass
-          const main = sym.split("/")[0]!;
-          const m = /^[A-G][b#]*(.*)$/.exec(main);
-          expect(m).not.toBeNull();
-          expect(IREAL_VOICING_SUFFIXES.has(m![1]!)).toBe(true);
-        },
-      ),
-      { numRuns: 200 },
-    );
+    for (const root of ROOTS) for (const quality of CHORD_QUALITIES) {
+      const [, suffix] = /^[A-G][b#]*([^/]*)/.exec(irealChordSymbol(root + quality) ?? "") ?? [];
+      expect(IREAL_VOICING_SUFFIXES.has(suffix!), root + quality).toBe(true);
+    }
   });
 });
 

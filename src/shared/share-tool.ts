@@ -2,18 +2,17 @@ import { z } from "zod";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { MAX_SOURCE_CHARS } from "./input-bounds.js";
 import { STYLE_NAMES } from "../music-logic.js";
-import { VISUAL_PRESETS } from "./visual-presets.js";
+import { toPlayShareArgs, VISUAL_PRESETS } from "./visual-presets.js";
 import {
   DEFAULT_SHARE_ORIGIN,
   SHARE_NUMBER_BOUNDS,
   type ShareNumberKey,
   SHARE_PARAM_MAX_BYTES,
-  toPlayShareArgs,
   type SharePayload,
 } from "./share-url.js";
 
 export const CREATE_SHARE_DESCRIPTION =
-  "Create a hosted music share link only when the user asks to share or store a piece online. " +
+  "Create a hosted music share link only when the user asks to share or store a piece online, or says yes to your offer. " +
   "Uploads the supplied score or pattern to MCP Music Studio for 30 days; anyone with the link can view and play it without signing in. " +
   "Creating the same share again refreshes its expiry. Playback does not require this tool, and a play result's " +
   "'▶ Play in browser' link already opens the piece for anyone when it fit in the link; this tool gives a short stored link. " +

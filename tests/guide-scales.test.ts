@@ -20,15 +20,12 @@ import { ABC_GUIDES } from "../src/abc-guide";
  * Multi-word scales must be spelled with colons: "melodic:minor".
  */
 
-/** The exact transform @strudel/tonal@1.2.6 applies before Scale.get(). */
+/** The exact transform @strudel/tonal applies before Scale.get(). */
 const toTonal = (name: string) => name.replaceAll(":", " ");
 
 /**
- * @strudel/repl@1.3.0 bundles an older tonal table than our `tonal` dependency
- * (it spells "neopolitan major" where tonal 6.4.3 spells it "neapolitan
- * major"), so a name is only safe to teach if BOTH accept it.
- * tests/fixtures/strudel-scale-names.json is scraped from the pinned bundle by
- * scripts/sync-strudel-scales.mjs.
+ * Strudel is made with an older tonal than ours, so a name is only safe to
+ * teach if BOTH accept it. scripts/sync-strudel.mjs writes down what that one knows.
  */
 const bundleScaleNames = new Set(strudelScales.names as string[]);
 
@@ -71,29 +68,9 @@ function collectScales(): Mention[] {
   return out;
 }
 
-/**
- * Scale names the guides list as prose (the "Available scales" block in
- * `patterns` and the "Scales" block in `advanced`). These are what an agent
- * actually copies from, so they matter as much as the executable examples.
- */
-function collectProseScaleNames(): Mention[] {
-  const out: Mention[] = [];
-  const blocks: Array<[string, string]> = [
-    ["patterns", STRUDEL_GUIDES.patterns.split("Single-word scales:")[1]?.split("\n\n")[0] ?? ""],
-    [
-      "patterns",
-      STRUDEL_GUIDES.patterns.split("Multi-word scales (mind the colon):")[1]?.split("\n\n")[0] ?? "",
-    ],
-    ["advanced", STRUDEL_GUIDES.advanced.split("## Scales")[1]?.split("\n\n")[1] ?? ""],
-  ];
-  for (const [where, block] of blocks) {
-    for (const raw of block.split(/[,\n]/)) {
-      const name = raw.replace(/^\s*-\s*/, "").trim();
-      if (/^[a-z][a-z0-9:#-]*[a-z0-9]$/.test(name)) out.push({ where: `strudel:${where}`, name });
-    }
-  }
-  return out;
-}
+/** Scale names that topic `patterns` lists. These are what an agent actually copies from. */
+const collectProseScaleNames = (): Mention[] =>
+  STRUDEL_GUIDES.patterns.split("Scale names:")[1]!.split("\n\n")[0]!.split(/\s+/).filter((w) => /^[A-G]:/.test(w)).map((name) => ({ where: "strudel:patterns", name }));
 
 const calls = collectScales();
 const prose = collectProseScaleNames();
@@ -109,7 +86,7 @@ describe("guide scale names resolve in tonal", () => {
   });
 
   it("every scale name listed in prose is a real tonal scale", () => {
-    expect(prose.length).toBeGreaterThan(30);
+    expect(prose.length).toBeGreaterThan(20);
     const bad = prose.filter((m) => !isKnownScale(m.name)).map((m) => `${m.where}: ${m.name}`);
     expect([...new Set(bad)]).toEqual([]);
   });
@@ -153,15 +130,9 @@ describe("guide scale names resolve in tonal", () => {
     expect(scaleTypeOf("C4:whole:tone")).toBe("whole tone");
   });
 
-  it("guards the one name the bundled tonal spells differently", () => {
-    // tonal 6.4.3 renamed neopolitan -> neapolitan; @strudel/repl@1.3.0 still
-    // ships the old table, so neither spelling is safe to teach.
-    expect(Scale.get("C neapolitan major").empty).toBe(false);
-    expect(bundleScaleNames.has("neapolitan major")).toBe(false);
+  it("knows a scale by its new spelling, and by the one that Strudel 1.3.0 had", () => {
+    expect(isKnownScale("neapolitan:major")).toBe(true);
+    expect(bundleScaleNames.has("neapolitan major")).toBe(true);
     expect(bundleScaleNames.has("neopolitan major")).toBe(true);
-    expect(isKnownScale("neapolitan:major")).toBe(false);
-    const all = [...Object.values(STRUDEL_GUIDES), ...Object.values(ABC_GUIDES)].join("\n");
-    expect(all).not.toContain("neapolitan");
-    expect(all).not.toContain("neopolitan");
   });
 });

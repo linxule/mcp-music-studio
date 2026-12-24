@@ -16,13 +16,15 @@ import { McpServer, WebStandardStreamableHTTPServerTransport } from "@modelconte
 
 import { VERSION } from "../../src/version.js";
 import { staticCheckStrudel } from "../../src/shared/strudel-static-check.js";
+import { inNotation } from "../../src/shared/notation-slips.js";
+import type { StrudelValidation } from "../../src/shared/strudel-validation-types.js";
 import { TTS_MAX_BYTES, TTS_MODEL, normalizeTts, ttsUrl, type TtsRequest } from "../../src/shared/tts.js";
 import { extractSayLines } from "../../src/shared/say-lines.js";
 import { ASR_MODEL, mp3Info, parseWhisperWords } from "../../src/shared/sing.js";
 import { asrChars, budgetMicro, dayCapMicro, lineChars, usd, type VoiceLedger } from "../../src/shared/voice-budget.js";
 import { parseClient } from "../../src/shared/parse-client.js";
 import { mintSessionId, SESSION_ID_RE } from "../../src/shared/session.js";
-import { attachSession, httpSessionBackend, registerSessionTools, type SessionBackend } from "../../src/shared/session-tools.js";
+import { attachSession, checkedBy, httpSessionBackend, registerSessionTools, type SessionBackend } from "../../src/shared/session-tools.js";
 import {
   SHEET_RESOURCE_URI,
   STRUDEL_RESOURCE_URI,
@@ -32,12 +34,13 @@ import {
   STRUDEL_CSP,
   PLAY_SHEET_BASE_DESCRIPTION,
   PLAY_SHEET_EXT_APPS_SUFFIX,
+  answering,
   playSheetInputSchema,
   PLAY_LIVE_BASE_DESCRIPTION,
   PLAY_LIVE_EXT_APPS_SUFFIX,
   playLiveInputSchema,
   buildPlayLiveResult,
-  PLAY_LIVE_PARSED_AND_HEARD,
+  PLAY_LIVE_UNVALIDATED_REMOTE,
   registerSharedCapabilities,
   WORKER_SERVER_ICONS,
   WEBSITE_URL,
@@ -62,14 +65,13 @@ import {
   parseScoreSearchParams,
   shareId,
   shareKvKey,
-  toPlayShareArgs,
   type ScoreShareArgs,
   type SharePayload,
 } from "../../src/shared/share-url.js";
+import { toPlayShareArgs } from "../../src/shared/visual-presets.js";
 // The two standalone player pages `--render-mode browser` writes to disk. Both
 // generators are node-free (see src/open-in-browser.ts for the half that isn't).
 import { readScore } from "../../src/score/read.js";
-import { generateStrudelPlayerHtml } from "../../src/strudel-browser-fallback.js";
 import { bytesToBase64 } from "../../src/bytes-to-base64.js";
 
 // Bundled ext-apps HTML (wrangler imports as text via rules config)
@@ -77,9 +79,11 @@ import sheetMusicHtml from "../../dist/mcp-app.html";
 import strudelHtml from "../../dist/strudel-app.html";
 import shareHostHtml from "../../dist/share-host.html";
 import homeHtml from "../../dist/home.html";
+import { STRUDEL_FILE } from "../../src/generated/strudel-file.js";
+import listenHtml from "../../dist/listen.html";
 import { fnv1a32, safeJsonForScript } from "../../src/shared/safe-json.js";
 import { injectTempo } from "../../src/shared/tempo.js";
-import privacyHtml from "../../privacy.html";
+import privacyHtml from "../../dist/privacy.html";
 
 // =============================================================================
 // Types
@@ -87,8 +91,8 @@ import privacyHtml from "../../privacy.html";
 
 type Env = {
   ANALYTICS: AnalyticsEngineDataset;
+  /** Shares, spoken lines and rate limits. Named after what it was made for. */
   DOCS_CACHE: KVNamespace;
-  CONTEXT7_API_KEY: string;
   /** Workers AI — renders say() lines (GET /tts). */
   AI?: { run(model: string, input: Record<string, unknown>): Promise<unknown> };
   /** Cloudflare rate-limit bindings for /tts misses (see wrangler.jsonc). */
@@ -121,6 +125,9 @@ function track(
   } catch {}
 }
 
+/** As much of a request as is read to count it: more than the longest piece takes, with every sign of it escaped (6 x 64 Ki). */
+export const COUNTED_BODY_BYTES = 512 * 1024;
+
 function trackRequest(env: Env, ctx: ExecutionContext, request: Request) {
   const rawUA = request.headers.get("user-agent") ?? "";
   const client = parseClient(rawUA);
@@ -140,11 +147,10 @@ function trackRequest(env: Env, ctx: ExecutionContext, request: Request) {
 
   if (request.method !== "POST") return;
 
-  const cloned = request.clone();
   ctx.waitUntil(
-    cloned
-      .json()
-      .then((body: any) => {
+    readBodyWithinLimit(request.clone(), COUNTED_BODY_BYTES)
+      .then((text) => {
+        const body: any = JSON.parse(text);
         const method = body?.method ?? "unknown";
 
         if (method === "tools/call") {
@@ -236,10 +242,15 @@ function widgetFingerprint(html: string): string {
   return `${fnv1a32(html)}-${html.length}`;
 }
 
+/** The live player for a chat, which fetches Strudel from the Worker that hands it out: a lab has a file of its own. */
+const strudelFrom = (origin: string): string => strudelHtml.replaceAll(`${WEBSITE_URL}/engine/`, () => `${origin}/engine/`);
 export const WIDGET_BUILD = {
   abc: widgetFingerprint(sheetMusicHtml),
   strudel: widgetFingerprint(strudelHtml),
+  /** The file that the live player asks for: /engine/<this> must answer after a deploy. */
+  engine: STRUDEL_FILE,
 } as const;
+
 
 // =============================================================================
 // Share links ("Tier 3") — a URL that actually plays
@@ -247,8 +258,8 @@ export const WIDGET_BUILD = {
 //
 // Hosts without ext-apps (Claude Code, CLIs, mobile web, anything hitting this
 // Worker from a terminal) never render the widget, so a play tool used to end
-// at "nothing has played yet". These routes serve the same standalone pages the
-// local `--render-mode browser` path writes to disk, and the tool results link
+// at "nothing has played yet". These routes serve the players themselves, hosted
+// by a page of ours (src/share-host.ts), and the tool results link
 // to them.
 //
 // Playback only returns stateless links for short pieces. Persistent links are
@@ -271,22 +282,12 @@ function playerResponse(html: string, csp: string): Response {
   });
 }
 
-// Derived from the very constants the widget declares, so a domain added for it
-// reaches the hosted page too.
-const STRUDEL_PAGE_CSP = buildPlayerCsp(STRUDEL_CSP, { dataScripts: true });
-
-function renderSharePayload(payload: SharePayload, url: URL): Response {
-  if (payload.kind === "score") return renderFullScorePlayer(payload.args);
-  return url.searchParams.get("classic") === "1"
-    ? playerResponse(generateStrudelPlayerHtml(payload.args), STRUDEL_PAGE_CSP)
-    : renderFullPlayer(payload.args, url);
-}
+const renderSharePayload = (payload: SharePayload, url: URL): Response =>
+  payload.kind === "score" ? renderFullScorePlayer(payload.args) : renderFullPlayer(payload.args, url);
 
 // -----------------------------------------------------------------------------
 // The full player: the real widget, hosted by a page of our own
-// (src/share-host.ts), for patterns and scores alike. A pattern's standalone page
-// stays behind ?classic=1 — and is still what the local --render-mode browser
-// path writes to disk.
+// (src/share-host.ts), for patterns and scores alike.
 // -----------------------------------------------------------------------------
 
 /** The share page only frames our widget and talks to nothing itself. */
@@ -295,6 +296,7 @@ const SHARE_HOST_CSP = [
   "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
+  "font-src data:",
   "connect-src 'self'",
   "frame-src 'self'",
   "frame-ancestors 'none'",
@@ -336,7 +338,6 @@ export interface FullPlayerInit {
   bpm?: number;
   session?: { id: string; origin: string; rev?: number };
   widget: string;
-  classic?: string;
   /** `?watch`: the stage alone — code hidden, one tap to start (Strudel only). */
   watch?: boolean;
 }
@@ -350,21 +351,17 @@ function renderFullPlayer(
   url: URL,
   session?: { id: string; origin: string; rev?: number },
 ): Response {
-  const classic = new URL(url);
-  classic.searchParams.set("classic", "1");
-  // The same tempo policy the standalone page and the widget run
-  // (src/shared/tempo.ts), applied once here so the code the page shows is
-  // the code that plays. Only "unchanged-ambiguous" (the pattern owns its
-  // setcps) leaves the bpm for the widget to apply at runtime.
+  // The widget's own tempo policy (src/shared/tempo.ts), applied once here so the code the page shows is
+  // the code that plays. A pattern that owns its setcps leaves the bpm for the
+  // widget to apply at runtime.
   const tempo = typeof args.bpm === "number" ? injectTempo(args.code, args.bpm) : null;
-  const runtimeBpm = tempo && (tempo.policy as string) === "unchanged-ambiguous" ? args.bpm : undefined;
+  const runtimeBpm = tempo?.left ? args.bpm : undefined;
   const html = fullPlayerHtml({
     code: tempo ? tempo.code : args.code,
     ...(args.title ? { title: args.title } : {}),
     ...(runtimeBpm !== undefined ? { bpm: runtimeBpm } : {}),
     ...(session ? { session } : {}),
     widget: "/widget/strudel",
-    ...(session ? {} : { classic: `${classic.pathname}${classic.search}` }),
     ...(url.searchParams.has("watch") ? { watch: true } : {}),
   });
   const res = playerResponse(html, SHARE_HOST_CSP);
@@ -565,115 +562,32 @@ function coerceSharePayload(raw: unknown): SharePayload {
 // one share but not the NUMBER of them, so one address could fill the namespace
 // at whatever rate it liked.
 //
-// A fixed window per IP is enough here: this is anti-flood, not a quota system,
-// and the ids are content digests, so the same pattern posted repeatedly
-// rewrites one key rather than consuming the budget's worth of storage. The
-// limiter is deliberately best-effort — if KV can't answer, the request goes
-// through rather than the route going down.
+// A fixed window per address is enough here: this is anti-flood, not a quota
+// system, and the ids are content digests, so the same pattern posted repeatedly
+// rewrites one key rather than consuming the budget's worth of storage. An
+// address has an object of its own that counts (VoiceBudget, /share): KV counted
+// forty at once as one. If it cannot answer, the request goes through rather
+// than the route going down.
 //
 // The explicit share tool uses this same limiter before storing anything.
 
-/** Accepted POST /share requests per IP per window. */
-export const SHARE_RATE_LIMIT_MAX = 30;
-
-/** Length of the fixed window, in seconds. */
-export const SHARE_RATE_LIMIT_WINDOW_SECONDS = 60 * 60;
-
-/** KV key for one address's bucket. Namespaced alongside `share:` and the docs cache. */
-export function shareRateLimitKey(ip: string): string {
-  return `ratelimit:share:${ip}`;
-}
-
-interface ShareRateBucket {
-  /** Requests counted so far in this window. */
-  n: number;
-  /** Unix seconds at which the window ends. */
-  reset: number;
-}
-
-function parseBucket(raw: string | null, now: number): ShareRateBucket | null {
-  if (!raw) return null;
+/** Counts this request for its address: a 429 when its hour is full, `null` when it may go on. */
+async function enforceShareRateLimit(env: Env, request: Request): Promise<Response | null> {
+  if (!env.VOICE_BUDGET) return null;
+  // Cloudflare sets CF-Connecting-IP on every edge request; "unknown" is only for `wrangler dev` and tests.
+  const address = clientBucket(request.headers.get("CF-Connecting-IP") ?? "unknown");
+  let wait: number;
   try {
-    const parsed = JSON.parse(raw) as Partial<ShareRateBucket>;
-    if (typeof parsed?.n !== "number" || typeof parsed?.reset !== "number") {
-      return null;
-    }
-    // Expired windows are treated as absent — KV's own TTL is the backstop,
-    // not the source of truth, so a clock skew can't lock anyone out.
-    return parsed.reset <= now ? null : { n: parsed.n, reset: parsed.reset };
+    const counter = env.VOICE_BUDGET.get(env.VOICE_BUDGET.idFromName(`shares:${address}`));
+    ({ wait } = (await (await counter.fetch("https://voice-budget/share", { method: "POST" })).json()) as { wait: number });
   } catch {
     return null;
   }
-}
-
-/**
- * Count this request against the caller's bucket.
- *
- * Returns a 429 when the window is already full, `null` when the request may
- * proceed. The counter is NOT incremented once the limit is hit, so the window
- * expires on schedule instead of sliding forward under a sustained flood.
- */
-async function enforceShareRateLimit(
-  env: Env,
-  request: Request,
-): Promise<Response | null> {
-  return enforceRateLimit(env, request, {
-    key: shareRateLimitKey,
-    max: SHARE_RATE_LIMIT_MAX,
-    message: "Too many share links from this address. Try again later.",
+  if (!wait) return null;
+  return new Response("Too many share links from this address. Try again later.", {
+    status: 429,
+    headers: { "content-type": "text/plain; charset=utf-8", "retry-after": String(wait), "x-robots-tag": "noindex" },
   });
-}
-
-/** The same fixed window, for any route: a bucket name, a budget, a message. */
-async function enforceRateLimit(
-  env: Env,
-  request: Request,
-  limit: { key: (ip: string) => string; max: number; message: string },
-): Promise<Response | null> {
-  const kv = env.DOCS_CACHE;
-  if (!kv) return null;
-
-  // Cloudflare sets CF-Connecting-IP on every edge request; the fallback bucket
-  // only matters for local `wrangler dev` and tests.
-  const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
-  const key = limit.key(ip);
-  const now = Math.floor(Date.now() / 1000);
-
-  let bucket: ShareRateBucket | null;
-  try {
-    bucket = parseBucket(await kv.get(key), now);
-  } catch {
-    return null; // KV is unwell — don't take the route down with it.
-  }
-
-  if (bucket && bucket.n >= limit.max) {
-    const retryAfter = Math.max(1, bucket.reset - now);
-    return new Response(
-      limit.message,
-      {
-        status: 429,
-        headers: {
-          "content-type": "text/plain; charset=utf-8",
-          "retry-after": String(retryAfter),
-          "x-robots-tag": "noindex",
-        },
-      },
-    );
-  }
-
-  const next: ShareRateBucket = bucket
-    ? { n: bucket.n + 1, reset: bucket.reset }
-    : { n: 1, reset: now + SHARE_RATE_LIMIT_WINDOW_SECONDS };
-  try {
-    await kv.put(key, JSON.stringify(next), {
-      // TTL tracks the window, so a bucket never outlives the limit it encodes.
-      // KV's floor is 60s; the window is an hour, so the max() is belt and braces.
-      expirationTtl: Math.max(60, next.reset - now),
-    });
-  } catch {
-    /* best effort — a lost increment costs one extra request, not correctness */
-  }
-  return null;
 }
 
 /**
@@ -750,18 +664,11 @@ export function createMusicServer(
       }
       return storeShare(env, payload, origin);
     },
-    context7ApiKey: env.CONTEXT7_API_KEY,
-    searchCache: env.DOCS_CACHE
-      ? {
-          get: (key) => env.DOCS_CACHE.get(key),
-          put: (key, value) => env.DOCS_CACHE.put(key, value, { expirationTtl: 86400 }),
-        }
-      : undefined,
     readAbc: readScore,
     readSheetHtml: () => sheetMusicHtml,
-    readStrudelHtml: () => strudelHtml,
+    readStrudelHtml: () => strudelFrom(origin),
     // A preview/lab deployment's widget joins sessions on ITS origin.
-    strudelCsp: { ...STRUDEL_CSP, connectDomains: withOrigin(STRUDEL_CSP.connectDomains, origin) },
+    strudelCsp: { resourceDomains: withOrigin(STRUDEL_CSP.resourceDomains, origin), connectDomains: withOrigin(STRUDEL_CSP.connectDomains, origin) },
   });
 
   // ===========================================================================
@@ -774,12 +681,12 @@ export function createMusicServer(
     {
       title: "Play Sheet Music",
       description: PLAY_SHEET_BASE_DESCRIPTION + PLAY_SHEET_EXT_APPS_SUFFIX,
-      inputSchema: playSheetInputSchema,
+      inputSchema: playSheetInputSchema.loose(),
       annotations: PLAY_TOOL_ANNOTATIONS,
       _meta: uiToolMeta(SHEET_RESOURCE_URI),
     },
-    async (args) => {
-      const result = playSheetMusicResult(args, readScore(injectTempoHeader(args.abcNotation, args)), { hint: "" });
+    answering(playSheetInputSchema, async (args) => {
+      const result = playSheetMusicResult(args, readScore(injectTempoHeader(args.abcNotation, args)));
       // attachPlayLink is already a no-op on errors — don't mint a share URL
       // for notation that won't render.
       if (result.isError) return result;
@@ -789,7 +696,7 @@ export function createMusicServer(
           buildShareQueryUrl({ kind: "score", args }, origin),
         ),
       );
-    },
+    }),
   );
 
   // ===========================================================================
@@ -800,39 +707,37 @@ export function createMusicServer(
     {
       title: "Play Live Pattern",
       description: PLAY_LIVE_BASE_DESCRIPTION + PLAY_LIVE_EXT_APPS_SUFFIX,
-      inputSchema: playLiveInputSchema,
+      inputSchema: playLiveInputSchema.loose(),
       annotations: PLAY_TOOL_ANNOTATIONS,
       _meta: uiToolMeta(STRUDEL_RESOURCE_URI),
     },
-    async (args) => {
-      // Parse-only: no evaluation in workerd, but a syntax or mini-notation
-      // error comes back with its line:column in the code the model sent.
-      const syntaxError = staticCheckStrudel(args.code);
-      if (syntaxError) return withViewId(buildPlayLiveResult(args, { ok: false, error: syntaxError }));
-      warmSayLines(env, ctx, request, args.code);
+    answering(playLiveInputSchema, async (args) => {
+      const validation = checkPattern(args.code);
+      if (validation?.ok !== false) warmSayLines(env, ctx, request, args.code);
       const played = withViewId(
         attachPlayLink(
-          buildPlayLiveResult(args, undefined, PLAY_LIVE_PARSED_AND_HEARD),
+          buildPlayLiveResult(args, validation, PLAY_LIVE_UNVALIDATED_REMOTE),
           // toPlayShareArgs folds the `visuals` preset into the code (and drops
-          // `theme`, which is editor chrome the standalone page doesn't have), so
+          // `theme`, which only colours the editor), so
           // the linked page shows the animation the tool call asked for.
           buildShareQueryUrl({
             kind: "play",
             args: toPlayShareArgs(args),
           }, origin),
+          { keepOnError: true },
         ),
       );
       return args.session ? attachSession(played, sessions, origin, toPlayShareArgs(args).code) : played;
-    },
+    }),
   );
 
   // Live sessions: get-session / update-session (src/shared/session-tools.ts).
-  // Code that parses is about to be sent to the player: warm its say() lines.
-  registerSessionTools(server, sessions, async (code) => {
-    const problem = staticCheckStrudel(code);
-    if (!problem) warmSayLines(env, ctx, request, code);
-    return problem;
-  });
+  // Code that runs is about to be sent to the player: warm its say() lines.
+  registerSessionTools(server, sessions, checkedBy(async (code) => {
+    const validation = checkPattern(code) ?? { ok: true };
+    if (validation.ok) warmSayLines(env, ctx, request, code);
+    return validation;
+  }));
 
   return server;
 }
@@ -1301,6 +1206,12 @@ export async function prerenderSayLines(env: Env, ctx: ExecutionContext, code: s
   await Promise.all(Array.from({ length: Math.min(PRERENDER_PARALLEL, lines.length) }, worker));
 }
 
+/** Whether it parses. Patterns run in the player, and nobody's runs on this server. */
+function checkPattern(code: string): StrudelValidation | undefined {
+  const error = staticCheckStrudel(code), slip = error && inNotation(error.message, code);
+  return error ? { ok: false, error: slip ? { message: slip.message, line: slip.line ?? undefined, column: slip.column ?? undefined } : error } : undefined;
+}
+
 /** Start warming without holding the reply; no-op without a context (tests, local). */
 function warmSayLines(env: Env, ctx: ExecutionContext | undefined, request: Request | undefined, code: string): void {
   if (!ctx) return;
@@ -1426,7 +1337,7 @@ export default {
       return new Response(privacyHtml, { headers: {
         "content-type": "text/html; charset=utf-8",
         "x-content-type-options": "nosniff",
-        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
       } });
     }
 
@@ -1569,34 +1480,6 @@ export default {
       return handleMcpRequest(createMusicServer(env, url.origin, request, ctx), request);
     }
 
-    // Server icon for MCP client UIs (serverInfo.icons → this URL). Proxies the
-    // 256px variant as DIRECT bytes — no 301, since some icon-fetchers won't
-    // follow redirects — and same-origin as /mcp so domain-restricted clients
-    // accept it. Distinct from /favicon.* below, which stays a redirect for
-    // browsers/crawlers.
-    if (url.pathname === "/icon.png") {
-      try {
-        const upstream = await fetch(
-          "https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/icons/logo-256.png",
-        );
-        if (!upstream.ok) {
-          // Don't relay a 404 HTML/text page under content-type: image/png.
-          return new Response("icon unavailable", { status: 502 });
-        }
-        return new Response(upstream.body, {
-          status: 200,
-          headers: {
-            "content-type": "image/png",
-            "cache-control": "public, max-age=86400",
-            "access-control-allow-origin": "*",
-          },
-        });
-      } catch {
-        // fetch can throw (DNS/timeout) — keep the worker from crashing.
-        return new Response("icon unavailable", { status: 502 });
-      }
-    }
-
     // Favicon — redirect to GitHub raw (no proxy subrequests)
     if (url.pathname === "/favicon.ico" || url.pathname === "/favicon.png") {
       return new Response(null, {
@@ -1714,6 +1597,11 @@ Disallow: /session/
 Content-Signal: search=yes, ai-input=yes, ai-train=yes
 `;
       return new Response(request.method === "HEAD" ? null : robotsBody, { status: 200, headers });
+    }
+
+    // The twelve sounds alone, and who made them: what the README points to.
+    if (url.pathname === "/listen") {
+      return new Response(listenHtml.replace("__VERSION__", VERSION), { headers: { "content-type": "text/html; charset=utf-8" } });
     }
 
     // Landing page (HTML so Google's favicon crawler finds the <link rel="icon">)

@@ -1,4 +1,6 @@
 import type { App } from "@modelcontextprotocol/ext-apps";
+import { signed } from "../strudel/sounds/signed";
+import { soundsInFull } from "../strudel/sounds/used";
 import { audioBufferToWavBytesAsync } from "../wav-encoder";
 import { bytesToBase64Async } from "../bytes-to-base64";
 import { nativeExportStatus, planRecordingExport } from "../recording-export";
@@ -52,6 +54,19 @@ interface Recording {
   recordedAt: Date;
   /** Live-session changes heard while it ran (video only); offered as a .txt. */
   setlist: SetlistEntry[] | null;
+  /** Every sound that was played while it ran, whatever the piece was: the file names who made them. */
+  sounds: Set<string>;
+}
+
+/** What was struck so long before a recording began may still ring in it: the longest sound of the shelf is shorter. */
+const RINGS_MS = 20_000;
+const lately = new Map<string, number>();
+/** These are heard now. */
+export function noteSounds(sounds: Iterable<string>): void {
+  for (const sound of sounds) {
+    lately.set(sound, performance.now());
+    activeRecording?.sounds.add(sound);
+  }
 }
 
 /**
@@ -77,15 +92,13 @@ export function pickRecordingMime(): string | null {
 
 interface RecordingHost {
   app: App;
-  recordBtn: HTMLButtonElement;
-  /** "Rec video"; absent where the widget has none. */
-  videoBtn?: HTMLButtonElement | null;
-  downloadBtn: HTMLButtonElement;
+  /** What is being recorded, for how long, and whether there is a recording to save. */
+  changed(now: { recording: RecordKind | null; seconds: number; recorded: boolean }): void;
   setStatus(text: string, type?: StatusType): void;
   showPlayingStatus(text: string, type: StatusType): void;
   replAudioContext(): AudioContext | null;
-  ensureLimiter(): void;
-  currentLimiter(): AudioNode | null;
+  /** All that is heard, behind the limiter. */
+  output(): AudioNode | null;
   recordingFileStem(): string;
   /** The stage's canvases bottom to top, its CSS size and background. */
   visualLayers?(): HTMLCanvasElement[];
@@ -100,25 +113,30 @@ interface RecordingHost {
 
 /** Own the recorder and its tap; the entry keeps host/event wiring. */
 let app: RecordingHost["app"];
-let recordBtn: RecordingHost["recordBtn"];
-let downloadBtn: RecordingHost["downloadBtn"];
 let setStatus: RecordingHost["setStatus"];
 let showPlayingStatus: RecordingHost["showPlayingStatus"];
 let replAudioContext: RecordingHost["replAudioContext"];
-let ensureLimiter: RecordingHost["ensureLimiter"];
-let currentLimiter: RecordingHost["currentLimiter"];
+let output: RecordingHost["output"];
 let recordingFileStem: RecordingHost["recordingFileStem"];
-let videoBtn: HTMLButtonElement | null = null;
 let host: RecordingHost;
 
 export function initRecording(h: RecordingHost): void {
   host = h;
   ({
-    app, recordBtn, downloadBtn,
-    setStatus, showPlayingStatus, replAudioContext,
-    ensureLimiter, currentLimiter, recordingFileStem,
+    app, setStatus, showPlayingStatus, replAudioContext,
+    output, recordingFileStem,
   } = h);
-  videoBtn = h.videoBtn ?? null;
+}
+
+let clockTimer: ReturnType<typeof setInterval> | undefined;
+/** While it is being saved there is nothing to save. */
+let saving = false;
+function tell(): void {
+  host.changed({
+    recording: activeRecording?.kind ?? null,
+    seconds: activeRecording ? (performance.now() - activeRecording.startedAt) / 1000 : 0,
+    recorded: lastRecording !== null && !saving,
+  });
 }
 
 /** canvas.captureStream + MediaRecorder: what video recording needs. */
@@ -139,24 +157,18 @@ let recordingStream: MediaStream | null = null;
 let recordingMasterGain: AudioNode | null = null;
 let recordingDest: AudioNode | null = null;
 
-/** The recorder currently filling, and the finished one the ↓ button exports. */
+/** The recorder currently filling, and the finished one that can be saved. */
 let activeRecording: Recording | null = null;
 let lastRecording: Recording | null = null;
 let recordingLimitTimer: ReturnType<typeof setTimeout> | null = null;
 
 function setupRecordingTap(): MediaStream | null {
   try {
-    // After prebake(), audio functions are on globalThis, NOT window.strudel
-    const audioCtx: AudioContext | undefined = (window as any).getAudioContext?.();
+    const audioCtx = replAudioContext();
     if (!audioCtx) return null;
 
     const dest = audioCtx.createMediaStreamDestination();
-    // Master output: superdough controller's destinationGain node
-    const controller = (window as any).getSuperdoughAudioController?.();
-    // Record what is HEARD: after the master limiter when there is one
-    // (Codex review — the export skipped the limiting playback had).
-    ensureLimiter();
-    const masterGain: AudioNode | undefined = currentLimiter() ?? controller?.output?.destinationGain;
+    const masterGain = output();
     if (masterGain?.connect) {
       masterGain.connect(dest);
       recordingMasterGain = masterGain;
@@ -214,6 +226,7 @@ export function startRecording(kind: RecordKind = "audio"): void {
   const limits = RECORD_LIMITS[kind];
   const recording: Recording = {
     kind,
+    sounds: new Set([...lately].flatMap(([sound, at]) => (performance.now() - at < RINGS_MS ? [sound] : []))),
     chunks: [],
     mimeType: recorder.mimeType || mime || (kind === "video" ? "video/webm" : "audio/webm"),
     bytes: 0,
@@ -239,16 +252,13 @@ export function startRecording(kind: RecordKind = "audio"): void {
     // The negotiated type is only reliably readable once recording has begun.
     recording.mimeType = recorder.mimeType || recording.mimeType;
     if (recording.chunks.length > 0) lastRecording = recording;
-    downloadBtn.disabled = !lastRecording;
+    tell();
   };
 
   recorder.start(kind === "video" ? 1000 : 100);
   widgetState.setIsRecording(true);
-  const button = kind === "video" && videoBtn ? videoBtn : recordBtn;
-  button.classList.add("recording");
-  button.textContent = "Stop Rec";
-  const other = button === recordBtn ? videoBtn : recordBtn;
-  if (other) other.disabled = true;
+  tell();
+  clockTimer = setInterval(tell, 1000);
   setStatus(kind === "video" ? "Recording video..." : "Recording...", "playing");
 
   if (recordingLimitTimer !== null) clearTimeout(recordingLimitTimer);
@@ -366,21 +376,17 @@ export function stopRecording(reason?: "time" | "size"): void {
   if (kind === "video") stopVideoFrames();
   widgetState.setIsRecording(false);
   activeRecording = null;
-  for (const [button, label] of [[recordBtn, "Record"], [videoBtn, "Rec video"]] as const) {
-    if (!button) continue;
-    button.classList.remove("recording");
-    button.textContent = label;
-    button.disabled = false;
-  }
+  clearInterval(clockTimer);
+  tell();
   if (reason === "time") {
     setStatus(
-      `Recording stopped at the ${RECORD_LIMITS[kind].minutes}-minute limit — ready to download`,
+      `Recording stopped at the ${RECORD_LIMITS[kind].minutes}-minute limit — ready to save`,
       "normal",
     );
     return;
   }
   if (reason === "size") {
-    setStatus("Recording stopped at the size limit — ready to download", "normal");
+    setStatus("Recording stopped at the size limit — ready to save", "normal");
     return;
   }
   if (widgetState.isPlaying) {
@@ -425,8 +431,9 @@ export async function handleDownload(): Promise<void> {
     return;
   }
 
-  downloadBtn.disabled = true;
-  downloadBtn.textContent = "...";
+  saving = true;
+  tell();
+  setStatus("saving…");
   try {
     await afterNextPaint();
     if (recording.kind === "video") {
@@ -442,7 +449,7 @@ export async function handleDownload(): Promise<void> {
     const plan = planRecordingExport(decoded, recording.mimeType);
     let bytes: Uint8Array;
     if (plan.format === "wav") {
-      bytes = await audioBufferToWavBytesAsync(decoded);
+      bytes = signed(await audioBufferToWavBytesAsync(decoded), soundsInFull(recording.sounds));
     } else {
       bytes = new Uint8Array(await blob.arrayBuffer());
     }
@@ -465,14 +472,14 @@ export async function handleDownload(): Promise<void> {
     });
     if (result?.isError) {
       setStatus("Download was cancelled or refused by the host", "normal");
-    } else if (plan.format === "native") {
-      setStatus(nativeExportStatus(plan), "normal");
+    } else {
+      setStatus(plan.format === "native" ? nativeExportStatus(plan) : "saved");
     }
   } catch (err) {
     setStatus(`Download failed: ${(err as Error).message}`, "error");
   } finally {
-    downloadBtn.textContent = "↓";
-    downloadBtn.disabled = !lastRecording;
+    saving = false;
+    tell();
   }
 }
 
@@ -519,6 +526,7 @@ export function teardownRecording(): void {
   if (mediaRecorder?.state === "recording") mediaRecorder.stop();
   mediaRecorder = null;
   activeRecording = null;
+  clearInterval(clockTimer);
   stopVideoFrames();
   if (recordingLimitTimer !== null) {
     clearTimeout(recordingLimitTimer);

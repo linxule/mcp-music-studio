@@ -83,7 +83,7 @@ async function play(code) {
       // The strip exists only once a control is declared; the negative
       // control below proves this selector still finds it.
       controls: document.querySelectorAll(".ms-controls > *").length,
-      stage: need(".repl-section").classList.contains("stage-on"),
+      stage: need(".main").classList.contains("stage-on"),
       badge: !need("#session-badge").hidden,
       pass: !need("#pass-btn").hidden,
       end: !need("#end-btn").hidden,

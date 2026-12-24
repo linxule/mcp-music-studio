@@ -174,12 +174,12 @@ describe("the rest", () => {
   });
 
   it("a slide is in the MIDI file: the bend reaches the next note, and goes back for it", () => {
-    const bytes = [...toMidi(play(tune("!~(!c2!~)!g2|")))];
+    const bytes = [...toMidi(play(tune("!~(!c2!~)!g2|"))).file];
     const bends = bytes.flatMap((b, i) => (b === 0xe1 ? [((bytes[i + 1]! | (bytes[i + 2]! << 7)) - 0x2000) / 0x1fff * 24] : []));
     expect(Math.max(...bends)).toBeCloseTo(7, 2);
     expect(bends.at(-1)).toBe(0);
     expect(bends.slice(0, -1)).toEqual(bends.slice(0, -1).toSorted((a, b) => a - b));
     expect(bytes.join().includes([0xb1, 101, 0, 0, 0xb1, 100, 0, 0, 0xb1, 6, 24].join())).toBe(true); // the range they are told in
-    expect([...toMidi(play(tune("CDEF|")))].includes(0xe1)).toBe(false);
+    expect([...toMidi(play(tune("CDEF|"))).file].includes(0xe1)).toBe(false);
   });
 });

@@ -142,7 +142,7 @@ const RECORDER = `(() => {
         globalThis.__rec.chunks.push([e.playbackTime - a.length / this.sampleRate, mono]);
       };
       setInterval(() => {
-        if (typeof globalThis.cycle === 'function') globalThis.__rec.clock.push([this.currentTime, globalThis.cycle()]);
+        if (globalThis.__player) globalThis.__rec.clock.push([this.currentTime, globalThis.__player.cycle()]);
       }, 20);
       t = g; taps.set(this, t);
     }
@@ -188,7 +188,7 @@ await page.mouse.click(500, 700); // a gesture inside the page, after Strudel lo
 let heard = 0;
 for (let i = 0; i < 160; i++) {
   await sleep(250);
-  heard = await frame().evaluate(() => (typeof globalThis.cycle === "function" ? globalThis.cycle() : 0));
+  heard = await frame().evaluate(() => (globalThis.__player ? globalThis.__player.cycle() : 0));
   if (heard > CYCLES + 1.2) break;
 }
 console.log(`  ${BROWSER}; /tts: ${tts.join(", ") || "none"}; played to cycle ${heard.toFixed(2)}`);

@@ -6,8 +6,9 @@
  * here; nothing else interprets ABC.
  */
 import type { AbcSymbol } from "../generated/abc2svg.js";
-import { TYPE, UNFINISHED_PAGE, runEngine, units, type Parsed } from "./engine.js";
+import { NARROW, TYPE, UNFINISHED_PAGE, runEngine, units, type Parsed } from "./engine.js";
 import { paceIn } from "./metre.js";
+import { programNamed } from "./named.js";
 import { ZERO, add, compare, equal, format, ratio, toNumber, type Ratio } from "./ratio.js";
 import { applyEdits, tidy, restWhereLeftOut, withoutSlurs, type Edit, type Source } from "./source.js";
 import { howMuch, signIn } from "./unroll.js";
@@ -61,6 +62,12 @@ export interface ScoreBar {
   /** Marks written on the closing bar line, such as `D.C.`. */
   marks?: string[];
   span: Span;
+  /**
+   * What is typed for this bar, from bar line to bar line: with the chord names, the ornaments
+   * and the spaces, without `[V:1]`. The later bars of a `Z4` have none of their own, nor has a
+   * bar that is broken off for another voice.
+   */
+  text?: Span;
 }
 
 export interface ScoreVoice {
@@ -68,6 +75,13 @@ export interface ScoreVoice {
   name: string;
   /** For a second line, written with `&`: the voice whose bars it is in. */
   over: number | null;
+  /** Which `{ }` of `%%score` its staff is in, if any. The staves of a piano share one. */
+  brace?: number;
+  /**
+   * What it plays on, and from which offset. The first is what it starts with: what the score
+   * says, or else the instrument the voice is called after, or else null.
+   */
+  plays: { from: number; program: number | null; named?: true }[];
   /** Set on the parts the band adds; their notes have no notehead, and an `id` of -1. */
   band?: "bass" | "chords" | "drums";
   bars: ScoreBar[];
@@ -77,11 +91,20 @@ export interface ScoreVoice {
 export interface Score {
   abc: string;
   title: string;
+  /** The `T:` lines of the header after the first. */
+  subtitles: string[];
+  /** Who wrote it, where it is from, or "Somebody (Ireland)": `C:` and `O:`. */
+  composer?: string;
+  /** The key it begins in, as it sounds: how many sharps, or below zero how many flats. */
+  fifths: number;
   voices: ScoreVoice[];
   /** Bars counted before the music starts, at times below zero. */
   countIn?: ScoreVoice;
-  /** Tempo changes, in seconds per whole note. The first is at 0; `written` is false if nobody asked for it. */
-  tempo: { at: Ratio; secondsPerWhole: number; written: boolean }[];
+  /**
+   * Tempo changes, in seconds per whole note. The first is at 0; `written` is false if nobody asked for it.
+   * `beat` is the note its number counts, and `words` what is written with it, such as "Andante".
+   */
+  tempo: { at: Ratio; secondsPerWhole: number; written: boolean; beat?: Ratio; words?: string }[];
   /** `%%MIDI` and `%%transpose` lines, in source order. */
   directives: { voice: string | null; offset: number; command: string; params: string[] }[];
   /** Voices left out of part of the page, which rest there. */
@@ -115,22 +138,46 @@ const MOST_NOTES = 50_000;
 /** Nobody reads more than this about one score. */
 const MOST_PROBLEMS = 100;
 
-function readVoice(voice: Parsed["voices"][number], index: number, { times, directives }: Parsed, source: Source, tooLong: () => void) {
-  const out: ScoreVoice = { id: voice.id, name: voice.nm ?? "", over: null, bars: [], notes: [] };
+/** Words in quotes and remarks may hold anything, `[V:2]` too: here they are blanks of the same length. */
+const withoutWords = (abc: string) => abc.replace(/"[^"\n]*"|%.*/g, (words) => " ".repeat(words.length));
+
+/** What is typed between two bar lines of a voice, around the music at `from`. Another voice may stand between them. */
+function typedFor({ text, origin }: Source, past: number, from: number, end: number, ending: boolean): { text?: Span } {
+  const before = withoutWords(text.slice(past, from));
+  const label = before.lastIndexOf("[V:");
+  let start = past + Math.max(before.lastIndexOf("\n") + 1, label < 0 ? 0 : before.indexOf("]", label) + 1);
+  // `| [1` and `.|` belong to the bar lines.
+  if (ending) start += /^\s*\[("[^"\n]*"|[\d,.-]+)/.exec(text.slice(start, from))?.[0].length ?? 0;
+  if (text[end - 1] === "." && text[end] === "|") end--;
+  return /\[V:|\nV:/.test(withoutWords(text.slice(start, end))) ? {} : { text: { start: origin(start), end: origin(end) } };
+}
+
+function readVoice(voice: Parsed["voices"][number], player: typeof voice, index: number, { times, directives }: Parsed, source: Source, tooLong: () => void) {
+  const out: ScoreVoice = { id: voice.id, name: voice.nm ?? "", over: null, plays: [], bars: [], notes: [] };
   const tempo: Score["tempo"] = [];
-  const programs = directives.filter((d) => d.command === "program" && (d.voice === null || d.voice === voice.id))
-    .map((d) => ({ offset: d.offset, program: Number(d.params.at(-1)) })).filter((d) => d.program >= 0 && d.program < 128);
+  const programs = directives.filter((d) => d.command === "program" && (d.voice === null || d.voice === player.id))
+    .map((d) => ({ from: d.offset, program: Number(d.params.at(-1)) })).filter((d) => d.program >= 0 && d.program < 128);
+  let first = voice.sym;
+  while (first && first.type !== TYPE.NOTE) first = first.next;
+  const said = programs.findLast((p) => p.from < (first?.istart ?? Infinity));
+  const named = said ? null : programNamed(player.nm ?? "");
+  const plays: ScoreVoice["plays"] = [
+    { from: -1, program: said?.program ?? named, ...(named === null ? {} : { named: true }) }, ...programs.slice(said ? programs.indexOf(said) + 1 : 0),
+  ];
+  out.plays = plays.map((p) => ({ ...p, from: p.from < 0 ? -1 : source.origin(p.from) }));
   const drums = new Map(directives.filter((d) => d.command === "drummap").map((d) => [d.params.slice(0, -1).join(""), Number(d.params.at(-1))]));
   /** The key it sounds: for a drum, the one its written note stands for. */
   const keyOf = (note: Written, program: number) => (program === DRUMS && drums.get(nameOf(note))) || note.midi;
-  const channels = directives.filter((d) => d.command === "channel" && (d.voice === null || d.voice === voice.id));
+  const channels = directives.filter((d) => d.command === "channel" && (d.voice === null || d.voice === player.id));
   const programAt = (offset: number) =>
-    Number(channels.findLast((d) => d.offset < offset)?.params[0]) === 10 ? DRUMS : programs.findLast((d) => d.offset < offset)?.program ?? 0;
+    Number(channels.findLast((d) => d.offset < offset)?.params[0]) === 10 ? DRUMS : plays.findLast((p) => p.from < offset)!.program ?? 0;
   let meter = voice.meter.wmeasure > 1 ? units(voice.meter.wmeasure) : null;
   let signature = metreOf(voice.meter.a_meter);
   let length = ZERO;
   let barAt: Ratio | null = null;
   let from = -1;
+  /** Behind the last bar line, and behind the last note. */
+  let [past, last] = [0, 0];
   let opening = "";
   let ending: string | undefined;
   let grace: number[] = [];
@@ -140,7 +187,10 @@ function readVoice(voice: Parsed["voices"][number], index: number, { times, dire
     out.bars.push({
       index: out.bars.length, at: barAt!, length, meter, signature, close: line, open: opening,
       ...(ending ? { ending } : {}), span: { start: source.origin(from), end: source.origin(end) },
+      // Without a bar line it goes on to the end of its last line.
+      ...(from >= past ? typedFor(source, past, from, line ? end : last + source.text.slice(last).search(/\n|$/), ending !== undefined) : {}),
     });
+    past = end;
     opening = line;
     ending = undefined;
     length = ZERO;
@@ -155,12 +205,13 @@ function readVoice(voice: Parsed["voices"][number], index: number, { times, dire
       meter = (s.wmeasure ?? 0) > 1 ? units(s.wmeasure!) : null;
       signature = metreOf(s.a_meter);
     } else if (s.type === TYPE.TEMPO) {
-      if (s.tempo && s.tempo_notes?.length)
-        tempo.push({ at, secondsPerWhole: 60 / (s.tempo * toNumber(units(s.tempo_notes.reduce((a, b) => a + b)))), written: true });
-      else {
-        const pace = paceIn(s.tempo_str1 ?? "");
-        if (pace) tempo.push({ at, secondsPerWhole: 240 / pace, written: true });
-      }
+      const words = [s.tempo_str1, s.tempo_str2].filter(Boolean).join(" ");
+      const pace = paceIn(s.tempo_str1 ?? "");
+      if (s.tempo && s.tempo_notes?.length) {
+        const beat = units(s.tempo_notes.reduce((a, b) => a + b));
+        tempo.push({ at, secondsPerWhole: 60 / (s.tempo * toNumber(beat)), written: true, beat, ...(words ? { words } : {}) });
+      } else if (pace) tempo.push({ at, secondsPerWhole: 240 / pace, written: true, words });
+      else if (words && !at.n) tempo.push({ ...UNWRITTEN_TEMPO, words });
     } else if (s.type === TYPE.BAR) {
       const line = s.bar_type ?? "|";
       if (barAt) {
@@ -180,6 +231,7 @@ function readVoice(voice: Parsed["voices"][number], index: number, { times, dire
       out.notes.at(-1)?.marks.push(...marks.filter((m) => m.endsWith(")")));
       const signs = [...marks.filter((m) => !m.endsWith(")")), ...(s.a_gch ?? []).map((g) => g.text).filter((words) => signIn(words))];
       if (closed && signs.length) closed.marks = [...(closed.marks ?? []), ...signs];
+      past = s.iend;
     } else if (s.type === TYPE.GRACE) {
       for (let g = s.extra; g; g = g.next)
         if (g.type === TYPE.NOTE) grace.push(...(g.notes ?? []).map((n) => keyOf(n, programAt(s.istart))));
@@ -188,6 +240,7 @@ function readVoice(voice: Parsed["voices"][number], index: number, { times, dire
       const annotations = s.a_gch ?? [];
       const chord = annotations.find((g) => g.type === "g")?.text;
       const span = { start: source.origin(s.istart), end: source.origin(s.iend) };
+      last = s.iend;
       // `Z4` is one symbol and four bars.
       const bars = s.type === TYPE.MREST ? Math.max(1, s.nmeas ?? 1) : 1;
       if (out.bars.length + bars > MOST_BARS) {
@@ -247,7 +300,7 @@ const lineOf = (abc: string, offset: number) => abc.slice(0, offset).split("\n")
 function parse(abc: string, edits: Edit[], format = "", page?: string[], drawn?: Drawn[], onNarrow?: (times: number) => void): Score {
   const source = applyEdits(abc, format ? [{ at: 0, remove: 0, insert: format }, ...edits] : edits);
   const score: Score = {
-    abc, title: "", voices: [], tempo: [UNWRITTEN_TEMPO], directives: [], rests: [], problems: [],
+    abc, title: "", subtitles: [], fifths: 0, voices: [], tempo: [UNWRITTEN_TEMPO], directives: [], rests: [], problems: [],
   };
   runEngine(source.text, {
     onProblem(message, severe, at) {
@@ -256,11 +309,32 @@ function parse(abc: string, edits: Edit[], format = "", page?: string[], drawn?:
     },
     onParsed(parsed) {
       let within = true;
-      const read = parsed.voices.map((v, i) => readVoice(v, i, parsed, source, () => { within = false; }));
-      const tempo = read.flatMap((r) => r.tempo).sort((a, b) => compare(a.at, b.at));
-      score.title = parsed.info.T?.split("\n")[0] ?? "";
-      score.voices = read.map((r) => r.voice);
-      // What follows a `&` is a voice of its own to the engine, with no bar lines. It has the bars of the voice it is over.
+      // What follows a `&` is a voice of its own to the engine. Whoever plays the line it is over plays it too.
+      const player = (voice: Parsed["voices"][number]): typeof voice => {
+        const over = parsed.voices.find((v) => v.voice_down === voice);
+        return over ? player(over) : voice;
+      };
+      const read = parsed.voices.map((v, i) => readVoice(v, player(v), i, parsed, source, () => { within = false; }));
+      const tempo: Score["tempo"] = [];
+      let bare: string | undefined; // Words with no number of their own, at the place of the last one
+      for (const next of read.flatMap((r) => r.tempo).sort((a, b) => compare(a.at, b.at))) {
+        const before = tempo.at(-1);
+        const elsewhere = !before || compare(before.at, next.at) !== 0;
+        bare = next.written ? (elsewhere ? undefined : bare) : next.words;
+        if (elsewhere) tempo.push(next);
+        // Of several at one place the last is played: `Q:90` and then `[Q:140]`. Words and a number are one: `[Q:"Freely"][Q:1/4=60]`.
+        else if (next.written) tempo.splice(-1, 1, { ...(bare ? { words: bare } : {}), ...next });
+        else before.words ??= next.words!;
+      }
+      // `$1` changes the face, on a page.
+      const [title = "", ...subtitles] = (parsed.info.T ?? "").replace(/\$\d/g, "").split("\n");
+      Object.assign(score, { title, subtitles });
+      const [by, from] = [parsed.info.C, parsed.info.O].map((lines) => lines?.replaceAll("\n", ", "));
+      const composer = by && from ? `${by} (${from})` : by || from;
+      if (composer) score.composer = composer;
+      score.fifths = parsed.voices[0]?.key?.k_sf ?? 0;
+      score.voices = read.map(({ voice }, i) => (parsed.braces[i] ? { ...voice, brace: parsed.braces[i] } : voice));
+      // It has no bar lines, and so the bars of the voice it is over.
       parsed.voices.forEach((below, i) => {
         const over = parsed.voices.findIndex((v) => v.voice_down === below);
         if (over < 0) return;
@@ -268,6 +342,9 @@ function parse(abc: string, edits: Edit[], format = "", page?: string[], drawn?:
         voice.over = score.voices[over]!.over ?? over;
         if (!bars.length) return;
         voice.bars = bars;
+        // A bar without a bar line at its end goes on for as long as either of the two.
+        const [open, final] = [bars.at(-1)!, voice.notes.at(-1)?.span.end ?? 0];
+        if (!open.close && open.text && final > open.text.end) open.text.end = final + abc.slice(final).search(/\n|$/);
         let bar = 0;
         for (const note of voice.notes) {
           while (bars[bar + 1] && compare(bars[bar + 1]!.at, note.at) <= 0) bar++;
@@ -331,7 +408,7 @@ function read(abc: string, format?: string, onNarrow?: (times: number) => void):
   const zero = DIVIDED_BY_ZERO.exec(abc);
   if (zero)
     return { page: [], score: {
-      abc, title: "", voices: [], tempo: [UNWRITTEN_TEMPO], directives: [], rests: [],
+      abc, title: "", subtitles: [], fifths: 0, voices: [], tempo: [UNWRITTEN_TEMPO], directives: [], rests: [],
       problems: [{ severe: true, message: `A note cannot have a length divided by zero: ${zero[0]}`, offset: zero.index, line: lineOf(abc, zero.index) }],
     } };
   const pass = (edits: Edit[]) => {
@@ -369,14 +446,15 @@ export const readScore = (abc: string): Score => read(abc).score;
 
 /**
  * Read it and draw it: SVG, a line of music to each, `width` pixels wide. Every note
- * and rest lies under a box named after its `id`. The markup is the engine's own and
+ * and rest lies under a box named after its `id`. What stands over a score or beside it (the
+ * title, who wrote it, the first tempo, who plays) is in the Score and not on the page. The markup is the engine's own and
  * must go through src/page/page.ts before it is shown.
  */
 export function drawScore(abc: string, width: number): { score: Score; page: string[] } {
   const draw = (across: number, onNarrow?: (times: number) => void) => read(abc,
-    `%%pagewidth ${Math.max(200, Math.round(across))}px\n%%leftmargin 0\n%%rightmargin 0\n%%topmargin 0\n%%botmargin 0\n%%topspace 0\n%%titlespace 0\n%%musicspace 6\n`, onNarrow);
+    `%%pagewidth ${Math.max(200, Math.round(across))}px\n%%leftmargin 0\n%%rightmargin 0\n%%topmargin 0\n%%botmargin 0\n%%topspace 0\n%%titlespace 0\n%%musicspace 6\n%%writefields TCO 0\n`, onNarrow);
   let times = 1;
   const drawing = draw(width, (n) => { times = Math.max(times, n); });
   // A bar too dense for a phone gets a wider page, shown smaller, rather than notes on top of each other.
-  return times > 1.02 ? draw(width * times * 1.02) : drawing;
+  return times > NARROW ? draw(width * times * 1.02) : drawing;
 }

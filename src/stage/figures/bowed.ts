@@ -67,15 +67,14 @@
  *  bow    hair, stick (cambered), grip and winding, button, frog with its eye,
  *         ferrule, head, ivory tip plate
  */
-import "./bowed.css";
 import {
-  box, cylinder, decal, lathe, part, prism, rod, rotation, translate, unionBox,
+  box, cross, cylinder, decal, lathe, part, prism, rod, rotation, scale, sidesOf, sub, translate, unionBox,
   type Decal, type Face, type Part, type PartOptions, type Vec3,
-} from "../iso";
+} from "../solids";
 import {
-  type Figure, type P2, decalAt, insetPoly, loftRings, mirrorX, pBox, pLathe, pRod, smooth2, svgPath,
+  type Bowing, type Figure, type P2, decalAt, insetPoly, loftRings, mirrorX, mirrored, nextSurfId, pBox, pLathe, pRod, smooth2, svgPath,
 } from "./common";
-import { type NeckSpec, bodyOutline, neckFigure, neckParts, stopZ, stringX } from "./necks";
+import { type NeckSpec, frontAt, neckFigure, neckParts, stopZ, stringX } from "./necks";
 
 export type BowedKind = "violin" | "viola" | "cello" | "bass";
 
@@ -168,13 +167,6 @@ const BASS_RIGHT: P2[] = [
 ];
 const CORNERS = [12, 22];
 
-/** Arching contours as (height, half-width): the first terrace, and the crown pinched inside the f-holes. */
-const ARCH1: P2[] = [[0.9, 0], [1.2, 4.4], [2.6, 7.4], [5.0, 9.0], [8.2, 9.5], [11, 9.0], [13.3, 7.7], [15.0, 5.8], [16.6, 4.7], [18.0, 4.45], [19.4, 4.65], [20.8, 5.6], [22.6, 6.8], [25, 7.4], [27, 7.45], [29.6, 7.05], [31.8, 6.0], [33.5, 4.0], [34.4, 2.0], [34.6, 0]];
-const ARCH1_BASS: P2[] = [...ARCH1.slice(0, 12), [24, 7.0], [26, 6.3], [28.5, 5.0], [31, 3.6], [33.3, 2.0], [34.4, 0.8], [34.6, 0]];
-const CROWN: P2[] = [[2.6, 0], [3.0, 3.0], [4.4, 5.0], [6.8, 6.1], [9.0, 5.9], [10.8, 4.8], [12.4, 3.75], [14.2, 2.85], [15.7, 2.35], [17.4, 2.0], [19.6, 1.8], [21.4, 2.25], [23.2, 3.3], [25.2, 4.1], [27.4, 4.2], [29.0, 3.5], [29.8, 1.8], [30.0, 0]];
-const CROWN_BASS: P2[] = [...CROWN.slice(0, 13), [24.8, 3.6], [26.8, 3.0], [28.6, 1.8], [29.4, 0]];
-const BACK_CROWN: P2[] = [[2.6, 0], [3.0, 3.0], [4.4, 5.0], [6.8, 6.1], [9.5, 6.0], [12, 4.8], [15, 3.6], [18, 3.3], [21, 3.7], [24, 4.3], [27, 4.3], [29.6, 3.4], [31.6, 1.8], [32, 0]];
-
 const mirror = mirrorX;
 const inset = (poly: readonly P2[], d: number) => insetPoly(poly, d, 0.5);
 const path = (pts: readonly P2[], close = true) => svgPath(pts, close, false, 2);
@@ -196,13 +188,11 @@ export function bowed(kind: BowedKind): Figure {
   const bridgeZ = Z0 + D.L - stop;
   const nutZ = bridgeZ + D.string;
   const bodyTop = Z0 + D.L;
-  const shadow = "bowed";
 
   // ---- Heights through the body (y), before the neck angle.
   const rib = D.rib;
   const topFace = rib + D.edge;
-  const arch1Top = topFace + D.a1;
-  const archTop = arch1Top + D.a2;
+  const archTop = topFace + D.a1 + D.a2;
   const S = archTop + D.bridgeH; // the string plane
   const yRibMid = rib / 2;
 
@@ -231,59 +221,78 @@ export function bowed(kind: BowedKind): Figure {
   const parts: Part[] = [];
 
   // ---------------------------------------------------------------------------
-  // Body: back, ribs, top — each plate in terraces so the arching reads.
+  // Body: ribs between two plates, each arched as it is carved: flat in the channel along the edge, highest along the middle.
   // ---------------------------------------------------------------------------
   const right = smooth2((D.sloped ? BASS_RIGHT : VIOLIN_RIGHT).map(([x, z]) => [x * sx, Z0 + z * sz] as P2), CORNERS);
-  const outline = mirror(right);
-  const ribs = inset(outline, D.over);
-  const contour = (table: readonly P2[]) => bodyOutline(table.map(([z, w]) => [z * sz, w * sx] as const), Z0);
-  const arch1 = contour(D.sloped ? ARCH1_BASS : ARCH1);
-  const crown = contour(D.sloped ? CROWN_BASS : CROWN);
-  const plateLine = (y: number, normal: 1 | -1) => {
-    const a = inset(outline, 0.35 * u), b = inset(outline, 0.5 * u);
-    const svg = `<path class="purfling" d="${path(a.map(([x, z]) => [x, -normal * z] as P2))}"/><path class="purfling" d="${path(b.map(([x, z]) => [x, -normal * z] as P2))}"/>`;
-    return decalAt([0, y, 0], [1, 0, 0], [0, 0, -normal], 0, -normal * (Z0 + D.L / 2), svg);
+  const outline = mirror(right), ribs = inset(outline, D.over), length = D.L;
+  /** Half the body's width at a height, and how far the arching stands above the edge at (x, z). */
+  const halfAt = (z: number) => { let w = 0; for (let i = 0; i + 1 < right.length; i++) { const [a, b] = [right[i]!, right[i + 1]!]; if (Math.min(a[1], b[1]) <= z && z <= Math.max(a[1], b[1])) w = Math.max(w, Math.abs(b[1] - a[1]) < 1e-9 ? Math.max(a[0], b[0]) : a[0] + ((b[0] - a[0]) * (z - a[1])) / (b[1] - a[1])); } return w; };
+  // The arching knows nothing of the corners: as wide as the body is all round a height, and evened out.
+  const LEVELS = 160, REACH = 9, halves = Array.from({ length: LEVELS + 1 }, (_, i) => halfAt(Z0 + (length * i) / LEVELS));
+  const near = (all: readonly number[], i: number, of: (some: number[]) => number) => of(all.slice(Math.max(0, i - REACH), i + REACH + 1));
+  const least = halves.map((_, i) => near(halves, i, (some) => Math.min(...some))), arch = least.map((_, i) => near(least, i, (some) => some.reduce((a, b) => a + b, 0) / some.length));
+  const archAt = (z: number) => { const t = Math.min(LEVELS - 1e-6, Math.max(0, ((z - Z0) / length) * LEVELS)), i = Math.floor(t); return arch[i]! + (arch[i + 1]! - arch[i]!) * (t - i); };
+  const bulge = (x: number, z: number) => {
+    const across = Math.min(1, Math.abs(x) / Math.max(0.1, archAt(z))), end = Math.min(1, Math.min(z - Z0, Z0 + length - z) / (length * 0.3));
+    return ((1 + Math.cos(Math.PI * across)) / 2) * (1 - (1 - end) ** 2.4);
   };
-
-  const bodyPrism = (mat: string, pts: readonly P2[], y0: number, y1: number, pri: number, decals?: Decal[]) =>
-    bodyPart(mat, prism(pts, "y", y0, y1, true), { pri, sortFaces: true, shadow, ...(decals ? { decals } : {}) });
-  if (D.b1 > 0) parts.push(bodyPrism("wood", contour(BACK_CROWN), -D.back - D.b1 - D.b2, -D.back - D.b1, 0), bodyPrism("wood", arch1, -D.back - D.b1, -D.back, 0.1));
-  parts.push(bodyPrism("wood", outline, -D.back, 0, 0.2, [plateLine(-D.back, -1)]), bodyPrism("wood", ribs, 0, rib, 0.3), bodyPrism("spruce", outline, rib, topFace, 0.4, [plateLine(topFace, 1)]));
+  const plateFaces = (y: number, high: number, out: 1 | -1): Face[] => {
+    const edge = right.filter(([, z], i) => right.slice(0, i).every((q) => q[1] < z - 1e-6));
+    const rows = edge.flatMap((p, i) => { const q = edge[i + 1], m = q ? Math.ceil((q[1] - p[1]) / (length / 28)) : 1; return Array.from({ length: m }, (_, k): P2 => { const z = q ? p[1] + ((q[1] - p[1]) * k) / m : p[1]; return k ? [halfAt(z), z] : p; }); });
+    const id = nextSurfId(), n = Math.max(8, Math.ceil(sidesOf(D.B) / 4)), faces: Face[] = [];
+    const at = ([w, z]: P2, k: number): Vec3 => { const x = 0.965 * w * Math.sin((Math.PI / 2) * (2 * (k / n) - 1)); return [x, y + out * high * bulge(x, z), z]; };
+    for (let r = 0; r + 1 < rows.length; r++) for (let k = 0; k < n; k++) {
+      const pts = [at(rows[r]!, k), at(rows[r]!, k + 1), at(rows[r + 1]!, k + 1), at(rows[r + 1]!, k)];
+      const [a, b] = [sub(pts[2]!, pts[0]!), sub(pts[3]!, pts[1]!)], nn = cross(a, b), l = Math.hypot(...nn);
+      if (l > 1e-9) faces.push({ pts, n: scale(nn, (Math.sign(nn[1]) * out || 1) / l), strip: [id, r * n + k, 1e6, 0] });
+    }
+    return faces;
+  };
+  const archTopH = D.a1 + D.a2, archBackH = D.b1 + D.b2;
+  /** Drawn on a plate, over its arching: a line along the edge, or an f-hole. */
+  const onTop = ([x, z]: P2): Vec3 => [x, topFace + archTopH * bulge(x, z) + 0.09 * u, z];
+  const edgeLine = (y: number) => [0.42, 0.62].map((d) => { const line = inset(outline, d * u); return { cls: "purfling", pts: [...line, line[0]!].map(([x, z]) => [x, y, z] as Vec3) }; });
+  const slab = (pts: readonly P2[], y0: number, y1: number) => prism(pts, "y", y0, y1, true);
+  parts.push(
+    bodyPart("wood", [...slab(outline, -D.back, 0), ...plateFaces(-D.back, archBackH, -1)], { strokes: edgeLine(-D.back - 0.03) }),
+    bodyPart("wood", slab(ribs, 0, rib)),
+    bodyPart("spruce", [...slab(outline, rib, topFace), ...plateFaces(topFace, archTopH, 1)], { strokes: edgeLine(topFace + 0.03) }),
+  );
 
   // The f-holes (template: right side, relative to the bridge line): stem, eyes, wings, and the notches the bridge feet line up with.
   const zb = (bridgeZ - Z0) / sz;
-  const fhole = (side: 1 | -1) => {
-    const P = ([x, z]: P2): P2 => [side * x * sx, -(Z0 + (zb + z) * sz)];
-    const stem = smooth2([[2.6, 3.65], [3.0, 2.6], [3.28, 1.2], [3.35, 0], [3.5, -1.4], [3.85, -2.5], [4.3, -3.2]], [], 4);
-    const w = (i: number) => 0.06 + 0.1 * Math.sin((Math.PI * i) / (stem.length - 1));
+  const fhole = (side: 1 | -1): Face[] => {
+    const P = ([x, z]: P2): P2 => [side * x * sx, Z0 + (zb + z) * sz];
+    const stem = smooth2([[2.6, 3.65], [3.0, 2.6], [3.28, 1.2], [3.35, 0], [3.5, -1.4], [3.85, -2.5], [4.3, -3.2]], [], 4).flatMap((p, i, all) => { const q = all[i + 1], n = q ? Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 0.3) : 1; return Array.from({ length: n }, (_, k) => (q ? [p[0] + ((q[0] - p[0]) * k) / n, p[1] + ((q[1] - p[1]) * k) / n] : p) as P2); });
+    const w = (i: number) => 0.09 + 0.12 * Math.sin((Math.PI * i) / (stem.length - 1));
     const edge = (sgn: number) => stem.map((p, i) => {
       const a = stem[Math.max(0, i - 1)], b = stem[Math.min(stem.length - 1, i + 1)];
       const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
       return [p[0] - (dz / l) * w(i) * sgn, p[1] + (dx / l) * w(i) * sgn] as P2;
     });
-    const eye = (c: P2, r: number) => { const [cx, cy] = P(c); return `<ellipse class="fdot" cx="${cx.toFixed(2)}" cy="${cy.toFixed(2)}" rx="${(r * sx).toFixed(2)}" ry="${(r * sz).toFixed(2)}"/>`; };
-    const wing = (pts: P2[]) => `<path class="fdot" d="${path(pts.map(P))}"/>`;
-    const notch = (dx: number) => { const [x1, y1] = P([3.35 + dx * 0.12, 0]), [x2, y2] = P([3.35 + dx * 0.42, 0]); return `<line class="fhole" x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}"/>`; };
-    return `<path class="fdot" d="${path(edge(1).concat(edge(-1).reverse()).map(P))}"/>` + eye([2.45, 3.9], 0.33) + eye([4.55, -3.5], 0.4) +
-      wing([[2.66, 3.3], [3.3, 3.95], [2.98, 2.95]]) + wing([[4.12, -2.85], [3.55, -3.95], [4.38, -3.25]]) + notch(1) + notch(-1);
+    const [l, r] = [edge(1), edge(-1)], shapes: P2[][] = stem.slice(1).map((_, i) => [l[i]!, l[i + 1]!, r[i + 1]!, r[i]!]);
+    for (const [c, radius] of [[[2.45, 3.9], 0.36], [[4.55, -3.5], 0.44]] as const) { const k = sidesOf(radius * sx, 8); shapes.push(Array.from({ length: k }, (_, i) => [c[0] + radius * Math.cos((2 * Math.PI * i) / k), c[1] + radius * Math.sin((2 * Math.PI * i) / k)] as P2)); }
+    shapes.push([[2.66, 3.3], [3.3, 3.95], [2.98, 2.95]], [[4.12, -2.85], [3.55, -3.95], [4.38, -3.25]]);
+    for (const dx of [1, -1]) shapes.push([[3.35 + dx * 0.12, -0.05], [3.35 + dx * 0.45, -0.05], [3.35 + dx * 0.45, 0.05], [3.35 + dx * 0.12, 0.05]]);
+    return shapes.map((pts) => ({ pts: pts.map(P).map(onTop), n: [0, 1, 0] as Vec3 }));
   };
-  parts.push(bodyPrism("spruce", arch1, topFace, arch1Top, 0.5, [decalAt([0, arch1Top, 0], [1, 0, 0], [0, 0, -1], 0, -bridgeZ, fhole(1) + fhole(-1))]), bodyPrism("spruce", crown, arch1Top, archTop, 0.6));
+  parts.push(bodyPart("hollow", [...fhole(1), ...fhole(-1)]));
 
   // The saddle at the lower edge, and end button / endpin on the bottom rib.
   const saddleW = 1.6 * D.tpB, saddleL = 0.7 * u, saddleTop = topFace + 0.25 * u, endZ = Z0 + D.over, plugDepth = D.endpin ? 2.6 * (u / 1.9) : 1.0;
-  parts.push(bodyPart("ebony", box(-saddleW / 2, rib, Z0 - 0.02, saddleW / 2, saddleTop, Z0 + saddleL), { pri: 0.55, shadow: false }));
+  parts.push(bodyPart("ebony", box(-saddleW / 2, rib, Z0 - 0.02, saddleW / 2, saddleTop, Z0 + saddleL)));
   if (D.endpin) {
     const r = 0.75 * u;
-    parts.push(bodyPart("ebony", lathe("z", [0, yRibMid], [[r, endZ], [r, endZ - 0.25 * u], [r * 0.82, endZ - 0.32 * u], [r * 0.7, endZ - plugDepth + 0.2], [r * 0.55, endZ - plugDepth]], 16, [1, 2]), { pri: 0.35, shadow: false }));
-    parts.push(bodyPart("metal", lathe("x", [yRibMid, endZ - plugDepth * 0.55], [[0.18 * u, r * 0.7], [0.18 * u, r * 0.7 + 0.35 * u], [0.32 * u, r * 0.7 + 0.35 * u], [0.32 * u, r * 0.7 + 0.6 * u]], 10, [1]), { pri: 0.36, shadow: false }));
+    parts.push(bodyPart("ebony", lathe("z", [0, yRibMid], [[r, endZ], [r, endZ - 0.25 * u], [r * 0.82, endZ - 0.32 * u], [r * 0.7, endZ - plugDepth + 0.2], [r * 0.55, endZ - plugDepth]], 16, [1, 2])));
+    parts.push(bodyPart("metal", lathe("x", [yRibMid, endZ - plugDepth * 0.55], [[0.18 * u, r * 0.7], [0.18 * u, r * 0.7 + 0.35 * u], [0.32 * u, r * 0.7 + 0.35 * u], [0.32 * u, r * 0.7 + 0.6 * u]], 10, [1])));
   } else {
-    parts.push(bodyPart("ebony", lathe("z", [0, yRibMid], [[0.55, endZ], [0.55, endZ - 0.15], [0.32, endZ - 0.22], [0.32, endZ - 0.45], [0.5, endZ - 0.55], [0.5, endZ - 0.8], [0.22, endZ - 0.95], [0, endZ - 1.0]], 14, [1, 2, 4]), { pri: 0.35, shadow: false }));
+    parts.push(bodyPart("ebony", lathe("z", [0, yRibMid], [[0.55, endZ], [0.55, endZ - 0.15], [0.32, endZ - 0.22], [0.32, endZ - 0.45], [0.5, endZ - 0.55], [0.5, endZ - 0.8], [0.22, endZ - 0.95], [0, endZ - 1.0]], 14, [1, 2, 4])));
   }
   const pinTop = R.point([0, yRibMid, endZ - plugDepth]);
   if (D.endpin) {
     const pr = 0.26 * u, tipR = 0.55 * u;
-    parts.push(pRod("metal", pinTop, [pinTop[0], pinTop[1], 2.6 * (u / 1.9)], pr, pr * 0.9, 10, { pri: 0.3, shadow: false }),
-      pLathe("felt", "z", [pinTop[0], pinTop[1]], [[tipR * 0.7, 0], [tipR, 0.3 * u], [tipR, 2.2 * (u / 1.9)], [pr, 2.6 * (u / 1.9)]], 14, [1], { pri: 0.31, shadow: false }));
+    parts.push(pRod("metal", pinTop, [pinTop[0], pinTop[1], 2.6 * (u / 1.9)], pr, pr * 0.9, 10),
+      pLathe("felt", "z", [pinTop[0], pinTop[1]], [[tipR * 0.7, 0], [tipR, 0.3 * u], [tipR, 2.2 * (u / 1.9)], [pr, 2.6 * (u / 1.9)]], 14, [1]));
   }
 
   // ---------------------------------------------------------------------------
@@ -292,17 +301,17 @@ export function bowed(kind: BowedKind): Figure {
   const after = D.string / 6, tpBot = Z0 + saddleL + 0.45 * u, tpTopZ = bridgeZ - after, tpLen = tpTopZ - tpBot;
   const tpY0 = archTop + 0.15 * D.bridgeH, tpY1 = tpY0 + D.tpT, tw = D.tpW / 2, bw = D.tpB / 2;
   const tpRight: P2[] = [[0, 0], [bw * 0.85, 0.02 * tpLen], [bw, 0.07 * tpLen], [bw + (tw - bw) * 0.35, 0.45 * tpLen], [bw + (tw - bw) * 0.78, 0.8 * tpLen], [tw, 0.93 * tpLen], [tw * 0.86, 0.985 * tpLen], [tw * 0.45, tpLen + 0.08 * u], [0, tpLen + 0.1 * u]];
-  parts.push(bodyPart("ebony", prism(mirror(smooth2(tpRight.map(([x, z]) => [x, tpBot + z] as P2))), "y", tpY0, tpY1, true), { pri: 0.9, sortFaces: true, shadow: false }));
+  parts.push(bodyPart("ebony", prism(mirror(smooth2(tpRight.map(([x, z]) => [x, tpBot + z] as P2))), "y", tpY0, tpY1, true)));
   const fretZ0 = tpTopZ - 0.75 * u, fretZ1 = tpTopZ - 0.15 * u, fretY = tpY1 + 0.3 * u;
-  parts.push(bodyPart("ebony", box(-tw * 0.84, tpY1, fretZ0, tw * 0.84, fretY, fretZ1), { pri: 1.0, shadow: false }));
-  const neckStub = (): NeckSpec => ({ tuning: spec.tuning, frets: 14, nutZ, bridgeZ, nutHalf: D.spreadN / 2, bridgeHalf: D.spreadB / 2, y: S - 0.4, fretted: false, tail: () => [0, 0, 0], head: () => [0, 0, 0] });
+  parts.push(bodyPart("ebony", box(-tw * 0.84, tpY1, fretZ0, tw * 0.84, fretY, fretZ1)));
+  const neckStub = (): NeckSpec => ({ tuning: spec.tuning, frets: 14, nutZ, bridgeZ, nutHalf: D.spreadN / 2, bridgeHalf: D.spreadB / 2, y: S - 0.4, camber: D.camber, fretted: false, tail: () => [0, 0, 0], head: () => [0, 0, 0] });
   const tailX = (i: number) => stringX({ ...neckStub(), bridgeZ, nutZ }, i, bridgeZ) * 0.84;
   for (const i of D.tuners) {
     const x = tailX(i), zs = fretZ0 - 1.15 * u;
     parts.push(bodyPart("metal", [
       ...box(x - 0.28 * u, tpY1, fretZ0 - 2.1 * u, x + 0.28 * u, tpY1 + 0.32 * u, fretZ0 - 0.05),
       ...lathe("y", [x, zs], [[0.16 * u, tpY1 + 0.32 * u], [0.16 * u, tpY1 + 0.95 * u], [0.42 * u, tpY1 + 0.95 * u], [0.42 * u, tpY1 + 1.3 * u], [0.3 * u, tpY1 + 1.38 * u]], 12, [1, 2, 3]),
-    ], { pri: 1.1, sortFaces: true, shadow: false }));
+    ]));
   }
   const gutR = 0.1 * Math.max(1, u * 0.7), gut: Face[] = [];
   for (const sd of [-1, 1]) {
@@ -310,7 +319,7 @@ export function bowed(kind: BowedKind): Figure {
     const c: Vec3 = D.endpin ? [sd * 0.3 * u, yRibMid + 0.75 * u, endZ - 0.15 * u] : [sd * 0.22, yRibMid + 0.32, endZ - 0.33];
     gut.push(...rod(a, b, gutR), ...rod(b, c, gutR));
   }
-  parts.push(bodyPart("metal", gut, { pri: 0.8, sortFaces: true, shadow: false }));
+  parts.push(bodyPart("metal", gut));
 
   // ---------------------------------------------------------------------------
   // Chinrest (violin, viola): a cup on the bass side of the tailpiece, its foot on the edge, two barrels clamping the ribs.
@@ -322,17 +331,16 @@ export function bowed(kind: BowedKind): Figure {
       return [cx + rx * Math.cos(a) * (1 - dent), cz + rz * Math.sin(a)] as P2;
     });
     const dish = cup.map(([x, z]) => [cx + (x - cx) * 0.62, -(cz + (z - cz) * 0.6)] as P2);
-    parts.push(bodyPart("ebony", prism(cup, "y", cupY0, cupY1, true), { pri: 0.75, sortFaces: true, shadow: false,
-      decals: [decalAt([0, cupY1, 0], [1, 0, 0], [0, 0, -1], cx, -cz, `<path class="ring" d="${path(dish)}"/>`)] }));
+    parts.push(bodyPart("ebony", prism(cup, "y", cupY0, cupY1, true), { decals: [decalAt([0, cupY1, 0], [1, 0, 0], [0, 0, -1], cx, -cz, `<path class="ring" d="${path(dish)}"/>`)] }));
     const foot = smooth2([[-3.7 * sx, Z0 - 0.1], [-3.7 * sx, Z0 + 1.0 * sz], [-2.6 * sx, Z0 + 1.25 * sz], [-1.5 * sx, Z0 + 1.0 * sz], [-1.5 * sx, Z0 - 0.1]], [], 3);
-    parts.push(bodyPart("ebony", prism(foot, "y", topFace, cupY0, true), { pri: 0.7, sortFaces: true, shadow: false }));
-    for (const x of [-3.2 * sx, -1.0 * sx]) parts.push(bodyPart("metal", cylinder("y", [x, Z0 - 0.3], 0.24, 0.24, -D.back, topFace, 10), { pri: 0.36, shadow: false }));
+    parts.push(bodyPart("ebony", prism(foot, "y", topFace, cupY0, true)));
+    for (const x of [-3.2 * sx, -1.0 * sx]) parts.push(bodyPart("metal", cylinder("y", [x, Z0 - 0.3], 0.24, 0.24, -D.back, topFace, 10)));
   }
 
   // ---------------------------------------------------------------------------
   // Neck: one lofted D section from the heel (on the body's top end, down to the back's button) to the nut.
   // ---------------------------------------------------------------------------
-  const nutL = 0.6 * u, D_RING = 24;
+  const nutL = 0.6 * u, D_RING = sidesOf(D.fbN);
   const dRing = (z: number, a: number, depth: number, yFront: number, zAt: (y: number) => number = () => z): Vec3[] =>
     Array.from({ length: D_RING + 1 }, (_, j) => { const phi = (Math.PI * j) / D_RING, y = yFront - depth * Math.sin(phi); return [a * Math.cos(phi), y, zAt(y)] as Vec3; });
   const pTop = R.point([0, topFace, bodyTop]), pBack = R.point([0, -D.back, bodyTop]);
@@ -340,9 +348,10 @@ export function bowed(kind: BowedKind): Figure {
   const heelZ = Math.max(pTop[2], pBack[2]), yF0 = fbBottom(heelZ), heelDepth = yF0 - pBack[1];
   const aHeel = fbHalf(bodyTop) * 0.92, aNut = D.fbN / 2, heelH = (heelDepth - D.neckD[1]) * 0.4, neckTopZ = nutZ + nutL;
   const neckRings: Vec3[][] = [dRing(heelZ, aHeel, heelDepth, yF0, topAt)];
-  for (let k = 1; k <= 14; k++) { const t = k / 14, z = heelZ + 0.15 + heelH * t; neckRings.push(dRing(z, aHeel, D.neckD[1] + (heelDepth - D.neckD[1]) * Math.sqrt(1 - t * t), fbBottom(z))); }
+  const HEEL = Math.ceil(sidesOf(u * 2) / 3) + 2;
+  for (let k = 1; k <= HEEL; k++) { const t = k / HEEL, z = heelZ + 0.15 + heelH * t; neckRings.push(dRing(z, aHeel, D.neckD[1] + (heelDepth - D.neckD[1]) * Math.sqrt(1 - t * t), fbBottom(z))); }
   neckRings.push(dRing(neckTopZ, aNut, D.neckD[0], fbBottom(nutZ)));
-  parts.push(part("wood", loft(neckRings), { pri: 2, shadow }));
+  parts.push(part("wood", loft(neckRings)));
 
   // Fingerboard: cambered on top, flat beneath, the tapes where a beginner's go.
   const fbRing = (z: number): Vec3[] => {
@@ -351,9 +360,8 @@ export function bowed(kind: BowedKind): Figure {
     return [[h, fbBottom(z), z], ...arc, [-h, fbBottom(z), z]];
   };
   const tapes = spec.tapes.map((stopN) => { const z = stopZ(neckStub(), stopN), h = fbHalf(z); return `<line class="tape" x1="${(-h).toFixed(2)}" y1="${(-z).toFixed(2)}" x2="${h.toFixed(2)}" y2="${(-z).toFixed(2)}"/>`; }).join("");
-  parts.push(part("ebony", loft([fbRing(fbEnd), fbRing(nutZ)], (i) => i === 0 || i >= 9), { pri: 3, shadow: false,
-    decals: [decalAt([0, S - 0.1 - fbSlope * nutZ, 0], [1, 0, 0], [0, -fbSlope, -1], 0, -(nutZ - 6 * u), tapes)] }));
-  parts.push(pBox("ebony", -aNut, fbBottom(nutZ), nutZ, aNut, S, nutZ + nutL, { pri: 3.5, shadow: false }));
+  parts.push(part("ebony", loft([fbRing(fbEnd), fbRing(nutZ)], (i) => i === 0 || i >= 9), { decals: [decalAt([0, S - 0.1 - fbSlope * nutZ, 0], [1, 0, 0], [0, -fbSlope, -1], 0, -(nutZ - 6 * u), tapes)] }));
+  parts.push(pBox("ebony", -aNut, fbBottom(nutZ), nutZ, aNut, S, nutZ + nutL));
 
   // ---------------------------------------------------------------------------
   // Pegbox and scroll.
@@ -362,10 +370,10 @@ export function bowed(kind: BowedKind): Figure {
   const k = Math.log(3) / (4 * Math.PI), rAt = (t: number) => D.R0 * Math.exp(-k * t);
   const spiral = (t: number, r: number): P2 => [yc + r * Math.cos(Math.PI - t), zc + r * Math.sin(Math.PI - t)];
   const yB0 = fbBottom(nutZ) - D.neckD[0], yBs = yc - D.R0, yBack = (z: number) => yB0 + ((z - neckTopZ) * (yBs - yB0)) / (zc - neckTopZ), chinZ = zc - rAt(1.5 * Math.PI);
-  parts.push(part("wood", prism([[yB0, neckTopZ], [yB0 + wallT, neckTopZ], [yBs + wallT, zc], [yBs, zc]], "x", -hw, hw), { pri: 2.1, shadow }));
+  parts.push(part("wood", prism([[yB0, neckTopZ], [yB0 + wallT, neckTopZ], [yBs + wallT, zc], [yBs, zc]], "x", -hw, hw)));
   const cheek: P2[] = [[yB0 + wallT, neckTopZ], [pbF, neckTopZ], [pbF, chinZ], [yc, chinZ], [yBs + wallT, zc]];
-  for (const sd of [-1, 1]) parts.push(part("wood", prism(cheek, "x", sd * (hw - cheekT), sd * hw), { pri: 2.2, shadow }));
-  const W0 = D.scrollW, prof = Array.from({ length: 49 }, (_, i) => spiral((2 * Math.PI * i) / 48, rAt((2 * Math.PI * i) / 48)));
+  for (const sd of [-1, 1]) parts.push(part("wood", prism(cheek, "x", sd * (hw - cheekT), sd * hw)));
+  const W0 = D.scrollW, TURN = sidesOf(D.R0, 14), prof = Array.from({ length: TURN + 1 }, (_, i) => spiral((2 * Math.PI * i) / TURN, rAt((2 * Math.PI * i) / TURN)));
   const groove = Array.from({ length: 49 }, (_, i) => spiral(2 * Math.PI + (2 * Math.PI * i) / 48, rAt(2 * Math.PI + (2 * Math.PI * i) / 48)));
   const chamfer = inset(prof, 0.14 * u).slice(2, -2), eyeR = rAt(4 * Math.PI);
   const cheekArt = (sd: 1 | -1) => {
@@ -374,7 +382,6 @@ export function bowed(kind: BowedKind): Figure {
       `<circle class="ring" r="${eyeR.toFixed(2)}"/><circle class="purfling" r="${(eyeR * 0.45).toFixed(2)}"/>`;
   };
   parts.push(part("wood", prism(prof, "x", -W0 / 2, W0 / 2, true), {
-    pri: 2.5, sortFaces: true, shadow,
     decals: [1, -1].map((sd) => decal([(sd * W0) / 2, yc, zc], [0, -sd, 0], [0, 0, -1], cheekArt(sd as 1 | -1))),
     strokes: [-1, 1].map((sd) => ({ cls: "purfling", pts: Array.from({ length: 25 }, (_, i) => {
       const t = Math.PI / 4 + (Math.PI * i) / 24, [y, z] = spiral(t, rAt(t) + 0.02);
@@ -388,45 +395,45 @@ export function bowed(kind: BowedKind): Figure {
   const shaftR = (D.machines ? 0.5 : 0.28) * u * (D.machines ? 0.5 : 1);
   for (let i = 0; i < 4; i++) {
     const z = pegZ(i), y = pegY(z), s = sideOf(i);
-    parts.push(part(D.machines ? "metal" : "ebony", cylinder("x", [y, z], shaftR, shaftR, -inW, inW, 10), { pri: 2.3, shadow: false }));
+    parts.push(part(D.machines ? "metal" : "ebony", cylinder("x", [y, z], shaftR, shaftR, -inW, inW, 10)));
     if (D.machines) {
       const gx = s * (hw + 0.25 * u), ky = yBack(z) - 2.4 * u;
       const key = smooth2([[ky, z - 0.25 * u], [ky - 0.6 * u, z - 0.75 * u], [ky - 1.6 * u, z - 0.6 * u], [ky - 1.9 * u, z], [ky - 1.6 * u, z + 0.6 * u], [ky - 0.6 * u, z + 0.75 * u], [ky, z + 0.25 * u]], [], 3);
       parts.push(
-        part("brass", cylinder("x", [y, z], 0.9 * u, 0.9 * u, s * hw, gx, 16), { pri: 2.35, shadow: false, decals: [decal([gx, y, z], [0, -s, 0], [0, 0, -1], `<circle class="ring" r="${(0.55 * u).toFixed(2)}"/>`)] }),
-        pRod("metal", [gx + s * 0.12 * u, y - 0.95 * u, z], [gx + s * 0.12 * u, ky, z], 0.16 * u, 0.16 * u, 10, { pri: 2.36, shadow: false }),
-        part("metal", prism(key, "x", gx + s * 0.02 * u, gx + s * 0.24 * u, true), { pri: 2.37, sortFaces: true, shadow: false }),
+        part("brass", cylinder("x", [y, z], 0.9 * u, 0.9 * u, s * hw, gx, 16), { decals: [decal([gx, y, z], [0, -s, 0], [0, 0, -1], `<circle class="ring" r="${(0.55 * u).toFixed(2)}"/>`)] }),
+        pRod("metal", [gx + s * 0.12 * u, y - 0.95 * u, z], [gx + s * 0.12 * u, ky, z], 0.16 * u, 0.16 * u, 10),
+        part("metal", prism(key, "x", gx + s * 0.02 * u, gx + s * 0.24 * u, true)),
       );
     } else {
       const x0 = s * (hw + 0.75 * u), x1 = s * (hw + 2.75 * u), at = (f: number) => x0 + (x1 - x0) * f;
       const thumb = smooth2([[at(0), z - 0.3 * u], [at(0.3), z - 0.6 * u], [at(0.66), z - 0.72 * u], [at(0.92), z - 0.5 * u], [at(1), z], [at(0.92), z + 0.5 * u], [at(0.66), z + 0.72 * u], [at(0.3), z + 0.6 * u], [at(0), z + 0.3 * u]], [], 3);
       parts.push(
-        pLathe("ebony", "x", [y, z], [[0.26 * u, -s * hw], [0.24 * u, -s * (hw + 0.3 * u)], [0.15 * u, -s * (hw + 0.36 * u)]], 10, [], { pri: 2.3, shadow: false }),
-        pLathe("ebony", "x", [y, z], [[0.32 * u, s * hw], [0.32 * u, s * (hw + 0.22 * u)], [0.48 * u, s * (hw + 0.25 * u)], [0.48 * u, s * (hw + 0.42 * u)], [0.33 * u, s * (hw + 0.5 * u)], [0.36 * u, s * (hw + 0.75 * u)]], 12, [1, 2, 3, 4], { pri: 2.3, shadow: false }),
-        part("ebony", prism(thumb, "y", y - 0.22 * u, y + 0.22 * u, true), { pri: 2.3, sortFaces: true, shadow: false, decals: [decal([at(0.66), y + 0.22 * u, z], [1, 0, 0], [0, 0, -1], `<circle class="inlay" r="${(0.16 * u).toFixed(2)}"/>`)] }),
+        pLathe("ebony", "x", [y, z], [[0.26 * u, -s * hw], [0.24 * u, -s * (hw + 0.3 * u)], [0.15 * u, -s * (hw + 0.36 * u)]], 10, []),
+        pLathe("ebony", "x", [y, z], [[0.32 * u, s * hw], [0.32 * u, s * (hw + 0.22 * u)], [0.48 * u, s * (hw + 0.25 * u)], [0.48 * u, s * (hw + 0.42 * u)], [0.33 * u, s * (hw + 0.5 * u)], [0.36 * u, s * (hw + 0.75 * u)]], 12, [1, 2, 3, 4]),
+        part("ebony", prism(thumb, "y", y - 0.22 * u, y + 0.22 * u, true), { decals: [decal([at(0.66), y + 0.22 * u, z], [1, 0, 0], [0, 0, -1], `<circle class="inlay" r="${(0.16 * u).toFixed(2)}"/>`)] }),
       );
     }
   }
   if (D.machines) for (const s of [-1, 1]) {
     const zs = [0, 1, 2, 3].filter((i) => sideOf(i) === s).map(pegZ), y = pegY((zs[0] + zs[1]) / 2);
-    parts.push(pBox("brass", s > 0 ? hw : -hw - 0.12 * u, y - 1.2 * u, Math.min(...zs) - 1.2 * u, s > 0 ? hw + 0.12 * u : -hw, y + 1.0 * u, Math.max(...zs) + 1.2 * u, { pri: 2.32, shadow: false }));
+    parts.push(pBox("brass", s > 0 ? hw : -hw - 0.12 * u, y - 1.2 * u, Math.min(...zs) - 1.2 * u, s > 0 ? hw + 0.12 * u : -hw, y + 1.0 * u, Math.max(...zs) + 1.2 * u));
   }
 
   // ---------------------------------------------------------------------------
   // The bridge: standing on the crown between the f-hole notches, its top at the strings.
   // ---------------------------------------------------------------------------
   const bsx = D.bridgeW / 4.1, bsy = D.bridgeH / 3.3, bz0 = bridgeZ - D.bridgeT / 2, bz1 = bridgeZ + D.bridgeT / 2;
-  const bridgeRight: P2[] = [[0, 0.9], [0.6, 0.78], [1.0, 0.45], [1.15, 0.12], [1.15, 0], [2.05, 0], [2.05, 0.22], [1.86, 0.6], [1.78, 1.05], [1.62, 1.35], [1.42, 1.62], [1.5, 1.88], [1.78, 2.05], [2.0, 2.22], [2.08, 2.5], [2.1, 2.85], [1.85, 3.12], [1.2, 3.26], [0.6, 3.3], [0, 3.3]];
+  const bridgeRight: P2[] = [[0, 0.9], [0.6, 0.78], [1.0, 0.45], [1.15, 0.12], [1.15, 0], [2.05, 0], [2.05, 0.22], [1.86, 0.6], [1.78, 1.05], [1.62, 1.35], [1.42, 1.62], [1.5, 1.88], [1.78, 2.05], [2.0, 2.22], [2.08, 2.5], ...[1, 0.9, 0.7, 0.5, 0.3, 0.12, 0].map((t) => [2.04 * t, (D.bridgeH - drop(2.04 * t * bsx)) / bsy] as P2)];
   const holes = [
     `<path class="fdot" d="M0 ${(archTop + 2.05 * bsy).toFixed(2)}C${(-0.4 * bsx).toFixed(2)} ${(archTop + 2.25 * bsy).toFixed(2)} ${(-0.3 * bsx).toFixed(2)} ${(archTop + 2.62 * bsy).toFixed(2)} 0 ${(archTop + 2.48 * bsy).toFixed(2)}C${(0.3 * bsx).toFixed(2)} ${(archTop + 2.62 * bsy).toFixed(2)} ${(0.4 * bsx).toFixed(2)} ${(archTop + 2.25 * bsy).toFixed(2)} 0 ${(archTop + 2.05 * bsy).toFixed(2)}Z"/>`,
     ...[-1, 1].map((sd) => `<ellipse class="fdot" cx="${(sd * 0.92 * bsx).toFixed(2)}" cy="${(archTop + 1.28 * bsy).toFixed(2)}" rx="${(0.3 * bsx).toFixed(2)}" ry="${(0.16 * bsy).toFixed(2)}"/>`),
   ].join("");
   parts.push(part("maple", prism(mirror(bridgeRight.map(([x, y]) => [x * bsx, archTop + y * bsy] as P2)), "z", bz0, bz1, false), {
-    pri: 4, sortFaces: true, shadow: false, decals: [decalAt([0, 0, bz1], [1, 0, 0], [0, 1, 0], 0, archTop + 1.8 * bsy, holes)],
+    decals: [decalAt([0, 0, bz1], [1, 0, 0], [0, 1, 0], 0, archTop + 1.8 * bsy, holes)],
   }));
   if (D.machines) for (const sd of [-1, 1]) {
     const x = sd * 1.6 * bsx, y0 = archTop + 0.95 * bsy, y1 = y0 + 0.35 * u;
-    parts.push(pLathe("metal", "y", [x, bridgeZ], [[0.3 * u, y0 - 0.2 * u], [0.3 * u, y0], [1.0 * u, y0 + 0.03], [1.0 * u, y1 - 0.03], [0.3 * u, y1], [0.3 * u, y1 + 0.2 * u]], 16, [1, 2, 3, 4], { pri: 4.1, shadow: false }));
+    parts.push(pLathe("metal", "y", [x, bridgeZ], [[0.3 * u, y0 - 0.2 * u], [0.3 * u, y0], [1.0 * u, y0 + 0.03], [1.0 * u, y1 - 0.03], [0.3 * u, y1], [0.3 * u, y1 + 0.2 * u]], 16, [1, 2, 3, 4]));
   }
 
   // ---------------------------------------------------------------------------
@@ -454,27 +461,32 @@ export function bowed(kind: BowedKind): Figure {
     return W.gap[1] + (W.gap[2] - W.gap[1]) * (3 * s * s - 2 * s * s * s);
   };
   const radAt = (x: number) => (x <= xW ? W.r[0] : W.r[0] + ((W.r[1] - W.r[0]) * (x - xW)) / (xT - xW));
-  const bowOpts = (pri: number, extra: Partial<PartOptions> = {}): PartOptions => ({ key: "bow", cls: "bow", pri, shadow: false, ...extra });
-  parts.push(pBox("hair", xF, hairY, contact - W.hairW / 2, xT - 0.35 * bu, hairY + 0.06, contact + W.hairW / 2, bowOpts(7)));
-  const stickRings = Array.from({ length: 25 }, (_, i) => {
-    const x = xW + ((xT - 0.6 * bu - xW) * i) / 24, gy = hairY + gapAt(x), r = radAt(x);
-    return Array.from({ length: 10 }, (_, j) => [x, gy + r * Math.cos((j * Math.PI) / 5), contact + r * Math.sin((j * Math.PI) / 5)] as Vec3);
+  const bowOpts = (extra: Partial<PartOptions> = {}): PartOptions => ({ key: "bow", limb: "bow", ...extra });
+  const bowFrom = parts.length;
+  parts.push(pBox("hair", xF, hairY, contact - W.hairW / 2, xT - 0.35 * bu, hairY + 0.06, contact + W.hairW / 2, bowOpts()));
+  const BENDS = Math.ceil(sidesOf(30) / 4), SIDES = sidesOf(W.r[0], 6);
+  const stickRings = Array.from({ length: BENDS + 1 }, (_, i) => {
+    const x = xW + ((xT - 0.6 * bu - xW) * i) / BENDS, gy = hairY + gapAt(x), r = radAt(x);
+    return Array.from({ length: SIDES }, (_, j) => [x, gy + r * Math.cos((j * 2 * Math.PI) / SIDES), contact + r * Math.sin((j * 2 * Math.PI) / SIDES)] as Vec3);
   });
   const yS = hairY + W.gap[0], rF = W.r[0], xFrogBack = xF - W.frog;
-  parts.push(part("wood", [
+  parts.push(part("pernambuco", [
     ...loft(stickRings),
     ...lathe("x", [yS, contact], [[rF, xFrogBack - 0.3 * bu], [rF, xF], [rF + 0.07, xF + 0.02], [rF + 0.07, xF + 2.4 * bu], [rF + 0.04, xF + 2.45 * bu], [rF + 0.04, xW - 0.05], [rF, xW]], 10, [1, 2, 3, 4, 5]),
     ...lathe("x", [yS, contact], [[rF * 0.95, xFrogBack - 0.3 * bu], [rF * 1.05, xFrogBack - 0.4 * bu], [rF * 1.05, xFrogBack - 0.75 * bu], [rF * 0.8, xFrogBack - 0.8 * bu], [rF * 0.8, xFrogBack - 1.6 * bu], [rF * 1.05, xFrogBack - 1.65 * bu], [rF * 1.05, xFrogBack - 1.9 * bu], [rF * 0.5, xFrogBack - 2.0 * bu]], 10, [1, 2, 3, 4, 5, 6]),
-  ], bowOpts(7.5, { sortFaces: true })));
+  ], bowOpts()));
   const frogTop = yS - rF, fw = W.hairW / 2 + 0.14 * bu;
   const frog = smooth2([[xF, hairY - 0.05], [xF, frogTop], [xFrogBack, frogTop], [xFrogBack, frogTop - 0.45 * bu], [xFrogBack + 0.6 * bu, hairY + 0.35 * bu], [xFrogBack + 1.6 * bu, hairY - 0.25 * bu], [xF - 0.9 * bu, hairY - 0.3 * bu], [xF - 0.25 * bu, hairY - 0.2 * bu]], [0, 1, 2], 3);
-  parts.push(part("ebony", prism(frog, "z", contact - fw, contact + fw, true), bowOpts(7.2, { sortFaces: true,
-    decals: [decal([xF - 2.3 * bu, (hairY + frogTop) / 2, contact + fw], [1, 0, 0], [0, 1, 0], `<circle class="inlay" r="${(0.3 * bu).toFixed(2)}"/>`)] })));
-  parts.push(pBox("metal", xF - 0.6 * bu, hairY - 0.3 * bu, contact - fw - 0.04, xF + 0.03, hairY + 0.22 * bu, contact + fw + 0.04, bowOpts(7.3)));
+  parts.push(part("ebony", prism(frog, "z", contact - fw, contact + fw, true), bowOpts({ decals: [decal([xF - 2.3 * bu, (hairY + frogTop) / 2, contact + fw], [1, 0, 0], [0, 1, 0], `<circle class="inlay" r="${(0.3 * bu).toFixed(2)}"/>`)] })));
+  parts.push(pBox("metal", xF - 0.6 * bu, hairY - 0.3 * bu, contact - fw - 0.04, xF + 0.03, hairY + 0.22 * bu, contact + fw + 0.04, bowOpts()));
   const yHs = hairY + W.gap[2], rT = W.r[1];
   const head = smooth2([[xT - 1.0 * bu, yHs + rT], [xT + 0.55 * bu, yHs + rT * 1.25], [xT + 1.1 * bu, yHs - 0.2 * bu], [xT + 1.2 * bu, hairY - 0.05], [xT - 0.35 * bu, hairY - 0.05], [xT - 0.6 * bu, hairY + 0.4 * bu], [xT - 1.0 * bu, yHs - rT]], [3, 4], 3);
-  parts.push(part("wood", prism(head, "z", contact - rT * 1.15, contact + rT * 1.15, true), bowOpts(7.2, { sortFaces: true })));
-  parts.push(part("ivory", prism([[xT + 1.1 * bu, yHs - 0.2 * bu], [xT + 1.32 * bu, yHs - 0.24 * bu], [xT + 1.42 * bu, hairY - 0.05], [xT + 1.2 * bu, hairY - 0.05]], "z", contact - rT * 1.15, contact + rT * 1.15), bowOpts(7.3)));
+  parts.push(part("pernambuco", prism(head, "z", contact - rT * 1.15, contact + rT * 1.15, true), bowOpts()));
+  parts.push(part("ivory", prism([[xT + 1.1 * bu, yHs - 0.2 * bu], [xT + 1.32 * bu, yHs - 0.24 * bu], [xT + 1.42 * bu, hairY - 0.05], [xT + 1.2 * bu, hairY - 0.05]], "z", contact - rT * 1.15, contact + rT * 1.15), bowOpts()));
+
+  // A violinist's right hand is on the side of the high strings, a cellist's on that of the low ones.
+  const frogSide: 1 | -1 = D.chinrest ? 1 : -1;
+  if (frogSide > 0) parts.push(...parts.splice(bowFrom).map(mirrored));
 
   // ---------------------------------------------------------------------------
   // Frame: footprint from (0, 0), everything inside it.
@@ -484,5 +496,10 @@ export function bowed(kind: BowedKind): Figure {
   const placed = translate(parts, at);
   const size: Vec3 = [all.max[0] - all.min[0], all.max[1] - all.min[1], all.max[2]];
   const figure = neckFigure("bowed", placed, size, neck, at, ["bow"]);
-  return { ...figure, pitchOf: (key) => (key === "bow" ? null : figure.pitchOf(key)) };
+  const bowing: Bowing = {
+    hair: [at[0], at[1] + hairY, contact], reach: hairLen / 2 - 5, frog: frogSide, lane: [D.bow.at * 0.45, D.bow.at * 1.7],
+    touch: (i, near) => { const z = bridgeZ + near, x = stringX(neck, i, z); return { at: [at[0] + x, at[1] + frontAt(neck, x) + 0.08, z], lean: (Math.asin(x / D.camber) * 180) / Math.PI }; },
+  };
+  const held: Vec3 = D.endpin ? [at[0] + pinTop[0], at[1] + pinTop[1], 0] : [at[0], at[1] + yRibMid, endZ - 0.8];
+  return { ...figure, bowing, held, pitchOf: (key) => (key === "bow" ? null : figure.pitchOf(key)) };
 }

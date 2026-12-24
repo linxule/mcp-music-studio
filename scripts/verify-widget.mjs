@@ -23,10 +23,10 @@ const DRAW_COUNT = `(() => {
 })();`;
 
 /** A player on a page of its own. `run` replaces the code, as Ctrl+Enter does. */
-async function player(code, { routes = {} } = {}) {
+async function player(code, { routes = {}, args = {} } = {}) {
   const { context, page } = await openPage(browser, { viewport: { width: 900, height: 900 }, initScripts: [LEVEL_TAP, DRAW_COUNT] });
   for (const [url, handler] of Object.entries(routes)) await page.route(url, handler);
-  const { frame } = await loadHarness(page, HARNESS, { args: { code, autoplay: true } });
+  const { frame } = await loadHarness(page, HARNESS, { args: { code, autoplay: true, ...args } });
   const inFrame = (fn, arg) => frame().evaluate(fn, arg);
   const until = async (fn, ms = 20000) => {
     for (let t = 0; t < ms; t += 100) {
@@ -41,8 +41,8 @@ async function player(code, { routes = {} } = {}) {
     inFrame,
     until,
     close: () => context.close(),
-    playing: () => inFrame(() => document.querySelector("strudel-editor")?.editor?.repl?.scheduler?.started === true),
-    run: (next) => inFrame((c) => { const { editor } = document.querySelector("strudel-editor"); editor.setCode(c); return editor.evaluate(true); }, next),
+    playing: () => inFrame(() => globalThis.__player?.playing === true),
+    run: (next) => inFrame((c) => { const editor = globalThis.__player; editor.code = c; return editor.evaluate(true); }, next),
     /** The loudest sample over the next `ms`. */
     peak: async (ms) => {
       await inFrame(() => { globalThis.__peak = 0; });
@@ -55,14 +55,10 @@ async function player(code, { routes = {} } = {}) {
 }
 
 {
-  let refused = 0;
-  const p = await player(`note("c3*4").s("supersaw")`, {
-    routes: { "**/@strudel/repl@*": (route) => (refused++ ? route.continue() : route.abort()) },
-  });
-  const retry = await p.frame().waitForSelector(".retry-btn", { timeout: 15000 }).catch(() => null);
-  // Through the DOM, not the mouse: a mouse press would load the worklets the next check is about.
-  await retry?.evaluate((button) => button.click());
-  check(await p.until(p.playing), "a player that could not load Strudel plays after Retry");
+  // Nothing from outside but recordings: the player and Strudel are two files of ours (verify-fetched has the rest).
+  const outside = [];
+  const p = await player(`note("c3*4").s("supersaw")`, { routes: { "**/*": (route) => { const { hostname } = new URL(route.request().url()); if (/^(127\.0\.0\.1|localhost)$/.test(hostname)) return route.continue(); outside.push(hostname); return route.abort(); } } });
+  check((await p.until(p.playing)) && !outside.some((host) => /unpkg|jsdelivr/.test(host)), "a synthesizer plays with nothing fetched from outside", outside.join());
   const saw = await p.peak(1500);
   check(saw > 0.02, "a worklet sound is heard without a click", `peak ${saw.toFixed(3)}`);
 
@@ -74,11 +70,61 @@ async function player(code, { routes = {} } = {}) {
   await p.run(`s("bd nosuchsound")`);
   check(await p.until(async () => /sound not found: nosuchsound/.test(await p.told()), 8000), "the model hears that a sound does not exist");
 
+  await p.run(`note("c3").s("sawtooth").clip(500).room(1).roomsize(8).pianoroll()`);
+  await sleep(2500);
+  const drone = await p.peak(400);
+  await p.frame().click("#play-btn");
+  await sleep(120);
+  const stopped = await p.peak(500);
+  check(drone > 0.05 && stopped < 1e-3, "Stop is silent at once, long notes and rooms too", `peak ${drone.toFixed(3)}, then ${stopped.toFixed(5)}`);
+  await p.run(`note("c2*8").s("sawtooth").pianoroll()`);
+  check(await p.until(() => p.inFrame(() => globalThis.a.vol > 0.05)), "and what plays after it still moves the visuals");
+
+  // A picture that is there before the first sound listens as well.
+  const drawn = await player(`note("c2*8").s("sawtooth").pianoroll()`);
+  check(await drawn.until(() => drawn.inFrame(() => globalThis.a?.vol > 0.05)), "visuals that are there from the start move to the music");
+  await drawn.close();
+
+  // The server of a sound has it no more, or cannot be reached. The tones beside it play.
+  for (const [how, answer] of [["a server that has a sound no more", (route) => route.fulfill({ status: 404, headers: { "access-control-allow-origin": "*" }, body: "no" })], ["a server that cannot be reached", (route) => route.abort()]]) {
+    const q = await player(`stack(note("c4 e4").s("gm_flute"), s("bd*2"), note("a3*4").s("sine").gain(.3))`, { routes: { "**/*": (route) => (/^(127\.0\.0\.1|localhost)$/.test(new URL(route.request().url()).hostname) ? route.continue() : answer(route)) } });
+    const said = () => q.inFrame(() => { const line = document.getElementById("mistake"); return line.hidden ? "" : line.textContent; });
+    await q.until(async () => /could not be fetched/.test(await said()), 12000);
+    await sleep(2500);
+    check(/could not be fetched, so silent: (?=.*gm_flute)(?=.*bd)/.test(await said()) && (await q.playing()) && (await q.peak(500)) > 0.05, `${how} is named, and stays named while the rest plays`, await said());
+    check(/could not be fetched: (?=[^.]*gm_flute)(?=[^.]*bd)[^.]*\. The pattern is running/.test(await q.told()), "to the model as well");
+    await q.close();
+  }
+
+  {
+    // It comes at the second try, a quarter of a minute later. And one that fails only when nobody plays any more.
+    let there = false;
+    const tone = () => { const rate = 44100, bytes = Buffer.alloc(44 + rate); bytes.write("RIFF", 0); bytes.writeUInt32LE(36 + rate, 4); bytes.write("WAVEfmt ", 8); [16, 1 | (1 << 16), rate, 2 * rate, 2 | (16 << 16)].forEach((x, i) => bytes.writeUInt32LE(x, 16 + 4 * i)); bytes.write("data", 36); bytes.writeUInt32LE(rate, 40); for (let i = 0; i < rate / 2; i++) bytes.writeInt16LE(Math.round(20000 * Math.sin((2 * Math.PI * 330 * i) / rate)), 44 + 2 * i); return bytes; };
+    const headers = { "access-control-allow-origin": "*" }, list = `samples({ ${["one", "slow"].map((name) => `${name}: 'https://raw.githubusercontent.com/test/${name}.wav'`).join(", ")} })\nsetcps(1)\n`;
+    const q = await player(`${list}stack(s("one*2"), note("a3*4").s("sine").gain(.1))`, { routes: {
+      "**/test/one.wav": (route) => route.fulfill(there ? { headers, contentType: "audio/wav", body: tone() } : { headers, status: 404, body: "no" }),
+      "**/test/slow.wav": async (route) => { await sleep(4000); await route.fulfill({ headers, status: 404, body: "no" }).catch(() => {}); },
+    } });
+    const said = () => q.inFrame(() => { const line = document.getElementById("mistake"); return line.hidden ? "" : line.textContent; }), times = async (what) => (await q.told()).split(what).length - 1;
+    await q.until(async () => /silent: one$/.test(await said()), 12000);
+    const named = await said();
+    there = true;
+    const gone = await q.until(async () => (await said()) === "", 25000), heard = await times("are heard from now on: one"), missed = await times("could not be fetched: one");
+    check(/silent: one$/.test(named) && gone && heard === 1 && missed === 1, "a sound that comes at the second try is taken off the line, and the model hears it once", JSON.stringify([named, gone, heard, missed]));
+    await q.run(`${list}stack(s("slow*2"), note("a3*4").s("sine").gain(.1))`);
+    await sleep(500);
+    await q.frame().click("#play-btn");
+    await sleep(5500);
+    const after = await q.inFrame(() => [globalThis.__player.playing, document.getElementById("status").textContent, document.getElementById("mistake").hidden]);
+    check(JSON.stringify(after) === '[false,"Ready",true]' && (await times("could not be fetched: slow")) === 0, "what fails after Stop is not reported, and the page does not say that it plays", JSON.stringify(after));
+    await q.close();
+  }
+
   await p.run(`silence`);
   check(await p.until(async () => /produces NO events/.test(await p.told()), 3000), "the model hears that a pattern is silent");
 
   await p.run(`s("bd*4")`);
-  await p.inFrame(() => document.querySelector("strudel-editor").editor.repl.stop());
+  await p.inFrame(() => globalThis.__player.stop());
   check(await p.until(async () => /playback stopped/.test(await p.told()), 3000), "the model hears of a stop nobody pressed");
 
   await p.run(`globalThis.__n = remember('n', 1)\ns("bd*4")`);
@@ -92,6 +138,49 @@ async function player(code, { routes = {} } = {}) {
     await p.page.evaluate((t) => window.__harness.bridge.sendHostContextChange({ theme: t }), theme);
     check(await p.until(() => p.inFrame((t) => document.documentElement.dataset.theme === t, theme), 2000), `the player follows the host to ${theme}`);
   }
+  await p.close();
+}
+
+{
+  const p = await player(`const setcps = (x) => x\nnote("c3 e3 g3").pianoroll()`, { args: { bpm: 90 } });
+  await p.until(p.playing);
+  const tempo = () => p.inFrame(() => [globalThis.__player?.cps, document.getElementById("status").textContent]);
+  await p.until(async () => /as asked/.test((await tempo())[1]));
+  const [cps, said] = await tempo();
+  check(cps === 0.375 && /90 bpm, as asked/.test(said), "the tempo asked for reaches a piece with a setcps of its own", `${cps} cycles a second, "${said}"`);
+
+  // Beside the code: neither covers the other.
+  await p.inFrame(() => { document.getElementById("test-canvas").style.background = "rgb(255, 0, 255)"; });
+  await sleep(300);
+  /** The share of a strip at its right edge that is painted in that colour. */
+  const pinkIn = async (selector) => {
+    const box = await p.frame().locator(selector).boundingBox(), height = Math.min(120, box.height - 8);
+    const shot = await p.page.screenshot({ clip: { x: box.x + box.width - 40, y: box.y + 4, width: 8, height } });
+    return p.page.evaluate(async (data) => {
+      const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))]));
+      const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
+      ctx.drawImage(bitmap, 0, 0);
+      const { data: px } = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
+      let pink = 0;
+      for (let i = 0; i < px.length; i += 4) if (px[i] > px[i + 1] + 60 && px[i + 2] > px[i + 1] + 60) pink++;
+      return pink / (px.length / 4);
+    }, shot.toString("base64"));
+  };
+  const [picture, code] = [await pinkIn("#test-canvas"), await pinkIn(".cm-content")];
+  check(picture > 0.1 && code === 0, "what the pattern draws is seen, over its code and not behind it", `${picture.toFixed(2)} of the picture, ${code} of the code`);
+
+  await p.run(`const setcps = (x) => x\nnote("c4 e4").pianoroll()`);
+  const [kept] = await tempo();
+  await p.run(`setcps(0.7)\ns("bd*4")`);
+  const [own, saidThen] = await tempo();
+  check(kept === 0.375 && own === 0.7 && !/asked/.test(saidThen), "it outlives an edit of the notes, and gives way to a tempo the listener writes", `${kept}, ${own}, "${saidThen}"`);
+
+  const figure = () => p.inFrame(() => ({ picture: document.getElementById("test-canvas").offsetHeight > 0, band: document.querySelector(".stage").offsetHeight > 0, word: document.getElementById("viz-btn").textContent }));
+  await p.until(async () => (await figure()).band, 5000);
+  const before = await figure();
+  await p.frame().click("#viz-btn");
+  const after = await figure();
+  check(!before.picture && before.band && !after.band && /Show the/.test(after.word), "a piece that draws nothing has its band there, and a word puts it away", JSON.stringify([before, after]));
   await p.close();
 }
 
@@ -110,17 +199,15 @@ async function player(code, { routes = {} } = {}) {
 
 {
   // The first pattern of a session, so nothing has had time to settle.
-  const p = await player(`globalThis.__first = initHydra.__musicStudioWrapped === true
-globalThis.__hydra = await initHydra({ feedStrudel: true })
+  const p = await player(`globalThis.__hydra = await initHydra({ feedStrudel: true })
 globalThis.__rest = H("~")
 src(s0).out()
 note("c3 e3").s('sawtooth').pianoroll()`);
   await p.until(p.playing);
   const rollHidden = () => p.inFrame(() => getComputedStyle(document.getElementById("test-canvas")).display === "none");
-  check(await p.inFrame(() => globalThis.__first), "the first initHydra() of a session is the widget's own");
   check((await p.inFrame(() => { try { return globalThis.__rest(); } catch (e) { return String(e); } })) === 0, "a rest under the playhead reads as 0 in a shader");
   await p.until(rollHidden, 3000);
-  await p.run(await p.inFrame(() => document.querySelector("strudel-editor").editor.code));
+  await p.run(await p.inFrame(() => globalThis.__player.code));
   check(await rollHidden(), "running a piece again keeps its piano roll inside the shader");
   await p.run(`await initHydra()\nosc(10).out()\ns("bd*4")`);
   const held = await p.inFrame(() => { const { bufferCount, textureCount, shaderCount } = globalThis.__hydra.regl.stats; return bufferCount + textureCount + shaderCount; });
@@ -144,6 +231,40 @@ note("c3 e3").s('sawtooth').pianoroll()`);
   const after = await p.inFrame(() => globalThis.__draws);
   check(load && after === before, "a player closed while Hydra loads draws nothing afterwards", `${after - before} draws`);
   await p.close();
+}
+
+{
+  // The pictures hear the music. One that has lost it does not fail, it only no longer follows: so its bands are read.
+  const BASS = `note("c2*4").s('sawtooth').gain(0.8)`;
+  const bands = (p, ms) => p.inFrame(async (ms) => {
+    let most = 0;
+    for (const end = performance.now() + ms; performance.now() < end; await new Promise((done) => setTimeout(done, 20))) most = Math.max(most, ...(globalThis.a?.fft ?? []));
+    return most;
+  }, ms);
+  const follows = async (p) => { let most = 0; await p.until(async () => (most = await bands(p, 300)) > 0.1, 6000); return most; };
+  const p = await player(`await initHydra()\nosc(() => { globalThis.__inside = Math.max(globalThis.__inside ?? 0, a.fft[0]); return 10 }).out()\n${BASS}`);
+  await p.until(p.playing);
+  const first = await follows(p), inside = await p.inFrame(() => globalThis.__inside ?? -1);
+  check(first > 0.1 && inside > 0.1, "a shader that is there from the start hears the music", `${first.toFixed(2)}, and in the shader ${inside.toFixed(2)}`);
+  await p.frame().click("#play-btn");
+  let rest = 1;
+  await p.until(async () => (rest = await bands(p, 300)) === 0, 6000);
+  check(rest === 0 && !(await p.playing()), "and silence after Stop", rest.toFixed(2));
+  await p.frame().click("#play-btn");
+  await p.until(p.playing);
+  const again = await follows(p);
+  check(again > 0.1, "and the music again after Play", again.toFixed(2));
+  await p.run(`${BASS}.scope()`);
+  const next = await follows(p);
+  check(next > 0.1, "a new version with another picture hears it too", next.toFixed(2));
+  await p.close();
+  for (const visuals of ["hydra-kaleid", "hydra-pulse", "hydra-wash", "hydra-feed"]) {
+    const p = await player(BASS, { args: { visuals } });
+    await p.until(p.playing);
+    const heard = await follows(p), there = await p.inFrame(() => !!document.getElementById("hydra-canvas"));
+    check(heard > 0.1 && there, `the bands hear the music behind ${visuals}`, `${heard.toFixed(2)}, shader ${there}`);
+    await p.close();
+  }
 }
 
 await browser.close();

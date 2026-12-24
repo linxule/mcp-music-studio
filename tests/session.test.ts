@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { sequence, signal, stack } from "@strudel/core";
+import { NO_INLINE_PLAYER_TAIL } from "../src/shared/tool-defs";
 import {
   staleWidgetHint,
   appendEvents,
@@ -33,7 +34,6 @@ import {
   type RememberedEntry,
   type SessionData,
 } from "../src/shared/session";
-import { spliceAt, hapStart, settle, isSpliced, swapOutcome } from "../src/shared/splice";
 import { JamSession, MAX_LISTENERS, MAX_POLL_WAITERS, type SessionStorage } from "../worker/src/session-do";
 import {
   IDLE_PARK_MS,
@@ -79,7 +79,7 @@ describe("coerceEvents (the widget is untrusted)", () => {
     ]);
     expect(out).toEqual([
       { t: "tap", cycle: 3.5, x: 1, y: 0 },
-      { t: "report", text: "x".repeat(2000) },
+      { t: "report", text: `${"x".repeat(1999)}…` },
       { t: "edit", cycle: null, code: "s('bd')", chars: 7 },
       { t: "applied", rev: 2, ok: false, cycle: null, error: undefined, report: undefined },
       { t: "pass", cycle: null },
@@ -87,7 +87,7 @@ describe("coerceEvents (the widget is untrusted)", () => {
   });
   it("ignores a non-array and caps the batch", () => {
     expect(coerceEvents({ t: "tap" })).toEqual([]);
-    expect(coerceEvents(Array.from({ length: 500 }, () => ({ t: "pass" })))).toHaveLength(64);
+    expect(coerceEvents(Array.from({ length: 500 }, () => ({ t: "pass" })))).toHaveLength(SESSION_MAX_EVENTS);
   });
 });
 
@@ -137,9 +137,9 @@ describe("describeSession — what the model reads", () => {
 
   it("names the host, its state and the clock", () => {
     const text = describeSession(playing(), 12_000);
-    expect(text).toContain("player on claude.ai · mobile (host offers: message, updateModelContext)");
+    expect(text).toContain('player on "claude.ai" · "mobile" (host offers: "message", "updateModelContext")');
     expect(text).toContain("playing, around cycle 11.0 at cps 0.5");
-    expect(text).toContain("widget report: Strudel widget: playing (visuals: none)");
+    expect(text).toContain('widget report: "Strudel widget: playing (visuals: none)"');
   });
 
   it("folds taps, shows the human's code and the pass", () => {
@@ -170,68 +170,11 @@ describe("describeSession — what the model reads", () => {
     const p = queuePattern(data, 's("hh*8")', 4, 30_000);
     expect(describeSession(data, 30_500)).toContain(`latest update (rev ${p.rev}) is queued`);
     appendEvents(data, [{ t: "applied", rev: p.rev, ok: false, cycle: null, error: "osc is not defined" }], 31_000);
-    expect(describeSession(data, 31_500)).toContain("FAILED in the widget: osc is not defined");
+    expect(describeSession(data, 31_500)).toContain('FAILED in the widget: "osc is not defined"');
   });
 
   it("warns when the player has gone quiet", () => {
     expect(describeSession(playing(), 10_000 + 120_000)).toContain("may be closed, scrolled away");
-  });
-});
-
-describe("spliceAt — the boundary hook (remember() lands on the bar)", () => {
-  it("fires once, with the first query that reaches past the boundary, and changes no events", () => {
-    const calls: number[] = [];
-    let queried = 0;
-    const plain = spliceAt(sequence("a", "a", "a", "a"), sequence("b", "b", "b", "b"), 2, stack);
-    const hooked = spliceAt(sequence("a", "a", "a", "a"), sequence("b", "b", "b", "b"), 2, stack, -Infinity, () => calls.push(queried));
-    const span = (b: number, e: number) => {
-      queried++;
-      return hooked.queryArc(b, e).map((h: any) => `${Number(h.whole.begin)}:${h.value}`);
-    };
-    expect(span(0, 1)).toEqual(plain.queryArc(0, 1).map((h: any) => `${Number(h.whole.begin)}:${h.value}`));
-    expect(span(1, 2)).toHaveLength(4);
-    expect(calls).toEqual([]); // ends exactly on the boundary: not yet
-    expect(span(1.9, 2.1).length).toBeGreaterThan(0);
-    expect(calls).toEqual([3]); // during the third query, at the bar (between its two halves)
-    span(2, 3);
-    expect(calls).toEqual([3]); // once
-    expect(isSpliced(hooked)).toBe(true);
-    expect(settle(hooked, 2.5)).not.toBe(hooked); // the sweep still drops the old half
-  });
-
-  it("splits the crossing query at the bar: old notes before it hear the old state, new notes from it the new (Codex review)", () => {
-    let state = "old";
-    const reader = signal(() => state).segment(4);
-    const hooked = spliceAt(reader, reader.fmap((v: string) => v), 1, stack, -Infinity, () => { state = "new"; });
-    const values = hooked.queryArc(0.75, 1.25).map((h: any) => `${Number(h.whole.begin)}:${h.value}`);
-    expect(values).toEqual(["0.75:old", "1:new"]);
-    expect(hooked.queryArc(1.25, 1.5).map((h: any) => h.value)).toEqual(["new"]);
-  });
-
-  it("splitting changes no onset: an event ringing across the bar is triggered once, from the old half", () => {
-    const plain = spliceAt(sequence("a", "a"), sequence("b", "b"), 1, stack);
-    // "a@3 b" style: whole [0.5, 1.5) straddles the bar.
-    const slow = sequence("x", "y").slow(1.5);
-    const hooked = spliceAt(slow, sequence("b", "b"), 1, stack, -Infinity, () => {});
-    const unhooked = spliceAt(slow, sequence("b", "b"), 1, stack);
-    const on = (p: any) => p.queryArc(0.6, 1.4).filter((h: any) => h.hasOnset()).map((h: any) => `${Number(h.whole.begin)}:${h.value}`);
-    expect(on(hooked)).toEqual(on(unhooked));
-    expect(on(hooked)).toEqual(["0.75:y", "1:b"]); // y rings across the bar: one onset, before it
-    void plain;
-  });
-});
-
-describe("spliceAt — the bar-quantized swap", () => {
-  it("plays the old pattern before the boundary and the new one from it", () => {
-    const spliced = spliceAt(sequence("a", "a", "a", "a"), sequence("b", "b", "b", "b"), 2, stack);
-    const haps = spliced.queryArc(0, 4).sort((x: any, y: any) => hapStart(x) - hapStart(y));
-    expect(haps).toHaveLength(16);
-    expect(haps.filter((h: any) => hapStart(h) < 2).every((h: any) => h.value === "a")).toBe(true);
-    expect(haps.filter((h: any) => hapStart(h) >= 2).every((h: any) => h.value === "b")).toBe(true);
-  });
-  it("reads Strudel's Fraction times as numbers", () => {
-    const [hap] = sequence("x", "y").queryArc(0.5, 0.6);
-    expect(hapStart(hap)).toBe(0.5);
   });
 });
 
@@ -438,6 +381,14 @@ describe("session tools", () => {
     expect(out._meta).toEqual({ viewUUID: "v", session: { id: ID, origin: "https://lab.example" } });
   });
 
+  it("a long piece in a session is played by the session's link, and nothing has to be stored for it", async () => {
+    const base = () => ({ content: [{ type: "text" as const, text: `ready. ${NO_INLINE_PLAYER_TAIL}` }] });
+    const text = async (b: SessionBackend) => ((await attachSession(base(), b, "https://lab.example")).content[0] as any).text as string;
+    expect(await text(backend())).toMatch(/give them the session's link below.*\n.*https:\/\/lab\.example\/s\//s);
+    expect(await text(backend())).not.toContain("create-share-link");
+    expect(await text(backend({ create: async () => Promise.reject(new Error("down")) }))).toContain("create-share-link");
+  });
+
   it("a session that cannot open never fails the play", async () => {
     const base = { content: [{ type: "text" as const, text: "ready." }] };
     const out = await attachSession(base, backend({ create: async () => Promise.reject(new Error("down")) }), "o");
@@ -452,12 +403,25 @@ describe("session tools", () => {
     registerSessionTools(
       { registerTool: (name: string, _c: unknown, cb: any) => void (tools[name] = cb) },
       backend({ update }),
-      async () => ({ message: "Unexpected token", line: 3, column: 9 }),
+      async () => ({ ok: false, message: "Unexpected token", line: 3, column: 9 }),
     );
     const res = await tools["update-session"]({ session: ID, code: "s(" });
     expect(res.isError).toBe(true);
-    expect(res.content[0].text).toContain("Unexpected token (3:9)");
+    expect(res.content[0].text).toContain('"Unexpected token" (3:9)');
     expect(update).not.toHaveBeenCalled();
+  });
+
+  it("update-session says how the new code reads, at the tempo the player goes at", async () => {
+    const tools: Record<string, (args: any) => Promise<any>> = {};
+    const pattern = { rev: 3, code: "", quantize: 1, at: 0 };
+    const update = async () => ({ pattern, applied: null, widgetSeenMsAgo: 100, estCycle: 10, boundary: 12, cps: 0.6 });
+    registerSessionTools(
+      { registerTool: (name: string, _c: unknown, cb: any) => void (tools[name] = cb) },
+      backend({ update }),
+      async (code) => ({ ok: true, read: async (cps) => `Read: ${code} at ${cps}` }),
+    );
+    const res = await tools["update-session"]({ session: ID, code: "s('bd')" });
+    expect(res.content[0].text).toMatch(/^Rev 3 queued[^]*\nRead: s\('bd'\) at 0\.6$/);
   });
 
   it("words each outcome", () => {
@@ -468,7 +432,7 @@ describe("session tools", () => {
       ...base,
       applied: { seq: 1, at: 0, t: "applied", rev: 3, ok: true, cycle: 12, report: "Strudel widget: playing" },
     });
-    expect((ok.content[0] as any).text).toContain("Rev 3 applied — it takes over at cycle 12.0. Strudel widget: playing");
+    expect((ok.content[0] as any).text).toContain("Rev 3 applied — it takes over at cycle 12.0. The player says: \"Strudel widget: playing\"");
     const bad = buildUpdateSessionResult(ID, {
       ...base,
       applied: { seq: 1, at: 0, t: "applied", rev: 3, ok: false, cycle: null, error: "boom" },
@@ -516,7 +480,7 @@ describe("controls in the session log", () => {
       1000,
     );
     const text = describeSession(data, 2000);
-    expect(text).toContain("Controls on the player now: rain (fader 0–1) 0.9; drop (pad) on; space (xy) x 0.10, y 0.90.");
+    expect(text).toContain("Controls on the player now: 'rain' (fader 0–1) 0.9; 'drop' (pad) on; 'space' (xy) x 0.10, y 0.90.");
     expect(text).toContain("- the human moved fader 'rain' 2 times, ending at 0.9 (cycles 2.0–3.0).");
     expect(text).toContain("- the human pressed pad 'drop' 2 times (4.0, 5.0); now on.");
     expect(text).toContain("- the human moved xy 'space' to x 0.10, y 0.90 (cycle 6.0).");
@@ -874,20 +838,6 @@ describe("review fixes (live sessions, Codex)", () => {
     expect((await poll).status).toBe(204);
     expect((h.obj as any).pollWaiters.size).toBe(0);
   });
-
-  it("splices settle once their boundary is past, so swaps never chain", () => {
-    let p: any = sequence("a");
-    for (let i = 0; i < 12; i++) p = spliceAt(p, sequence(`b${i}`), i + 1, stack, i + 0.5);
-    // Each splice settled the previous one: one level of history, not twelve.
-    const settled = settle(p, 100);
-    expect(isSpliced(settled)).toBe(false);
-    expect(settled.queryArc(20, 21)[0].value).toBe("b11");
-    // Before its boundary, a splice still plays the old half.
-    const fresh = spliceAt(sequence("old"), sequence("new"), 4, stack, 1);
-    expect(settle(fresh, 3)).toBe(fresh);
-    expect(fresh.queryArc(3, 4)[0].value).toBe("old");
-    expect(fresh.queryArc(4, 5)[0].value).toBe("new");
-  });
 });
 
 describe("listening — get-session(wait)", () => {
@@ -977,8 +927,8 @@ describe("sensors in the session log", () => {
       1,
     );
     const text = describeSession(data, 2);
-    expect(text).toContain("tilt (tilt: x left→right, y) x 0.90, y 0.30, played by the device");
-    expect(text).toContain("mic (mic loudness 0–1) 0, played by hand — the sensor isn't available");
+    expect(text).toContain("'tilt' (tilt: x left→right, y) x 0.90, y 0.30, played by the device");
+    expect(text).toContain("'mic' (mic loudness 0–1) 0, played by hand — the sensor isn't available");
     expect(text).toContain("- the device moved xy 'tilt' 2 times, ending at x 0.90, y 0.30 (cycles 2.0–3.0).");
   });
 });
@@ -1031,23 +981,6 @@ describe("review fixes (0.9, Codex + Kimi)", () => {
     client.start({});
     await vi.waitFor(() => expect(urls[0]).toContain("after=3"));
     client.stop();
-  });
-});
-
-describe("swapOutcome: a swap only succeeds if it actually took over", () => {
-  const replaced = { ok: false, cycle: null, error: "replaced" };
-  const base = { refused: false, ran: true, started: true, error: null, cancelled: null, cycle: 4, replaced };
-  it("a clean run took over at its boundary", () => {
-    expect(swapOutcome(base)).toEqual({ ok: true, cycle: 4, report: undefined });
-  });
-  it("stopped during its evaluation (a cancel stops what it started) is NOT a success (Codex review)", () => {
-    expect(swapOutcome({ ...base, started: false })).toEqual({ ok: false, cycle: null, error: "the player was stopped before this swap took over" });
-    expect(swapOutcome({ ...base, started: false, cancelled: "replaced by stop" }).error).toBe("replaced by stop");
-  });
-  it("refusal, a run that never started, and an eval error win in that order", () => {
-    expect(swapOutcome({ ...base, refused: true, ran: false, error: "x" })).toBe(replaced);
-    expect(swapOutcome({ ...base, ran: false, error: "x" }).error).toContain("taken over by a newer run");
-    expect(swapOutcome({ ...base, error: "boom", started: false }).error).toBe("boom");
   });
 });
 
@@ -1314,6 +1247,28 @@ describe("field report fixes (0.10.1)", () => {
     expect(describeSession(data, 10_000 + SESSION_HEARTBEAT_LATE_MS + 5000, 0)).toContain("is loaded in the player, which is stopped");
     // Past the stale mark it is the old wording.
     expect(describeSession(data, 10_000 + SESSION_WIDGET_STALE_MS + 1, 0)).toContain("it may be closed, scrolled away or the app backgrounded");
+  });
+
+  it("still knows who joined when the log has long let go of it, and says nothing of a version that it does not know", () => {
+    const long = (join: Parameters<typeof appendEvents>[1], forget = false) => {
+      const data = newSession(ID, 0);
+      appendEvents(data, join, 1000);
+      for (let i = 0; i <= SESSION_MAX_EVENTS; i++) appendEvents(data, [{ t: "report", text: `report ${i}` }], 2000);
+      expect(data.events.some((e) => e.t === "joined")).toBe(false);
+      if (forget) delete data.joined;
+      recordHeartbeat(data, { cycle: 1, cps: 0.5, state: "playing" }, 3000);
+      return describeSession(data, 4000, data.seq, "0.16.0").split("\n").slice(0, 2).join("\n");
+    };
+    const known = long([{ t: "joined", host: "claude.ai", platform: "mobile", widget: "0.15.1" }, { t: "joined", host: "claude.ai", platform: "mobile", widget: "0.16.0" }]);
+    expect(known).toMatch(/player on .*claude\.ai.*mobile.*\(widget 0\.16\.0, service 0\.16\.0\), joined 3 s ago, last checked in 1 s ago/);
+    expect(known).not.toMatch(/older/i);
+    // Really old: it said so itself, or said nothing when it came.
+    expect(long([{ t: "joined", host: "claude.ai", widget: "0.15.1" }])).toContain("(widget 0.15.1, service 0.16.0)");
+    expect(long([{ t: "joined", host: "claude.ai" }])).toContain("widget older than 0.10.1");
+    // A session from before there was a place for it.
+    const unknown = long([{ t: "joined", host: "claude.ai", widget: "0.16.0" }], true);
+    expect(unknown).toMatch(/^Session \S+: player on a widget, last checked in 1 s ago/);
+    expect(unknown).not.toMatch(/older|joined|\?/i);
   });
 
   it("names the widget version, warns when it is older than the service, and explains a missing function", () => {

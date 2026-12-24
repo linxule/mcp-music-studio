@@ -32,9 +32,8 @@
  * crown, two fork cheeks, wheel, two axle nuts); the two stretchers, the X brace; two mallets (shaft,
  * end cap, yarn head).
  */
-import "./mallets.css";
-import { decal, part, prism, type Part, type Vec3 } from "../iso";
-import { flatDecal, isBlack, keyboardFigure, noteName, pBox, pCyl, pLathe, pRod, text, type Figure, type P2 } from "./common";
+import { decal, part, prism, type Part, type Vec3 } from "../solids";
+import { flatDecal, isBlack, keyboardFigure, noteName, pBox, pCyl, pLathe, pRod, named, type Figure, type P2 } from "./common";
 
 /** 0 at C2, 1 at C7 (a little beyond at either end). */
 const span = (p: number) => Math.max(-0.2, Math.min(1.2, (p - 36) / 60));
@@ -102,8 +101,8 @@ export function mallets(lo: number, hi: number): Figure {
     for (const side of [-1, 1]) {
       const yAt = (xq: number) => row.yc + side * off(xq);
       const quad = (hw: number): P2[] => [[FT, yAt(FT) - hw], [W - FT, yAt(W - FT) - hw], [W - FT, yAt(W - FT) + hw], [FT, yAt(FT) + hw]];
-      parts.push(part("body", prism(quad(1.1), "z", railBot, railTop), { shadow: "frame" }));
-      parts.push(part("felt", prism(quad(0.8), "z", railTop, feltTop), { shadow: false }));
+      parts.push(part("body", prism(quad(1.1), "z", railBot, railTop)));
+      parts.push(part("felt", prism(quad(0.8), "z", railTop, feltTop)));
       frameY[0] = [Math.min(frameY[0][0], yAt(0) - 1.1), Math.max(frameY[0][1], yAt(0) + 1.1)];
       frameY[1] = [Math.min(frameY[1][0], yAt(W) - 1.1), Math.max(frameY[1][1], yAt(W) + 1.1)];
       if (row.id === "a" && side > 0) [accFront[0], accFront[1]] = [yAt(0) + 3, yAt(W) + 3];
@@ -112,10 +111,10 @@ export function mallets(lo: number, hi: number): Figure {
       const pinXs = [edges[0][0] - 1.6, ...edges.slice(1).map((e, i) => (edges[i][1] + e[0]) / 2), edges[edges.length - 1][1] + 1.6];
       pinXs.forEach((px, i) => {
         const py = yAt(px);
-        parts.push(pCyl("metal", "z", [px, py], 0.18, 0.18, feltTop, hook + 0.15, 6, { pri: 0.5, shadow: false }));
+        parts.push(pCyl("metal", "z", [px, py], 0.18, 0.18, feltTop, hook + 0.15, 6));
         const from = i > 0 ? edges[i - 1][1] : px, to = i < edges.length ? edges[i][0] : px;
         const pts: Vec3[] = [...(i > 0 ? [[from, yAt(from), row.zc] as Vec3] : []), [px, py, hook], ...(i < edges.length ? [[to, yAt(to), row.zc] as Vec3] : [])];
-        parts.push(part("cord", [], { pri: 0.8, shadow: false, strokes: [{ pts, cls: "mb-cord" }] }));
+        parts.push(part("cord", [], { strokes: [{ pts, cls: "mb-cord" }] }));
       });
     }
 
@@ -124,8 +123,8 @@ export function mallets(lo: number, hi: number): Figure {
       const [x0, x1] = xs.get(p)!, L = barL(p), yc = row.yc;
       const decals = [yc - L / 2 + NODE * L, yc + L / 2 - NODE * L]
         .map((yy) => decal([x1, yy, row.zc], [0, -1, 0], [0, 0, -1], `<circle class="mb-hole" r="0.32"/>`, [-0.32, -0.32, 0.32, 0.32]));
-      if (row.id === "n") decals.push(flatDecal([(x0 + x1) / 2, yc + L / 2 - 3.2, row.zc + barT(p) / 2], text(0, 0, 2.4, p % 12 === 0 ? noteName(p) : noteName(p)[0])));
-      parts.push(part("rosewood", barFaces(x0, x1, yc, row.zc, p), { key: `k${p}`, cls: "key bar", pri: 1, shadow: false, sortFaces: true, decals }));
+      if (row.id === "n") decals.push(flatDecal([(x0 + x1) / 2, yc + L / 2 - 3.2, row.zc + barT(p) / 2], named(p % 12 === 0 ? noteName(p) : noteName(p)[0]!)));
+      parts.push(part("rosewood", barFaces(x0, x1, yc, row.zc, p), { key: `k${p}`, decals }));
     }
 
     // Resonators: one tube under every bar, a quarter wavelength long, its open mouth 3 cm under the bar.
@@ -134,7 +133,6 @@ export function mallets(lo: number, hi: number): Figure {
       const [x0, x1] = xs.get(p)!, r = barW(p) / 2 - 0.2, cx = (x0 + x1) / 2;
       const b = top - Math.max(6, Math.min(top - floor, 34300 / (4 * hz(p)) - 0.61 * r));
       parts.push(pLathe("metal", "z", [cx, row.yc], [[r - 0.35, b], [r, b + 0.5], [r, top - 1], [r, top]], 18, [1, 2], {
-        pri: -0.5, shadow: "tubes",
         decals: [flatDecal([cx, row.yc, top], `<circle class="mb-mouth" r="${(r - 0.2).toFixed(2)}"/>`, [-r, -r, r, r])],
       }));
       return { cx, r };
@@ -142,7 +140,7 @@ export function mallets(lo: number, hi: number): Figure {
     // A tie rod through the bank, seen between the tubes, ending on the end frames' beams.
     const zr = top - 4, stops = [FT, ...tubes.flatMap((t) => [t.cx - t.r, t.cx + t.r]), W - FT];
     for (let i = 0; i + 1 < stops.length; i += 2) {
-      if (stops[i + 1] - stops[i] >= 0.05) parts.push(pCyl("metal", "x", [row.yc, zr], 0.35, 0.35, stops[i], stops[i + 1], 8, { pri: -0.4, shadow: false }));
+      if (stops[i + 1] - stops[i] >= 0.05) parts.push(pCyl("metal", "x", [row.yc, zr], 0.35, 0.35, stops[i], stops[i + 1], 8));
     }
   }
 
@@ -154,41 +152,40 @@ export function mallets(lo: number, hi: number): Figure {
   for (const end of [0, 1] as const) {
     const fx0 = end ? W - FT : 0, fx1 = fx0 + FT, cxF = fx0 + FT / 2, out = end ? 1 : -1;
     const yb = frameY[end][0] - 2, yf = frameY[end][1] + 2, lx0 = cxF - 2, lx1 = cxF + 2;
-    parts.push(pBox("body", fx0, yb, beamBot, fx1, yf, beamTop, { shadow: "frame" }));
-    if (accs.length) parts.push(pBox("body", fx0, yb, beamTop, fx1, accFront[end], riserTop, { shadow: "frame" }));
+    parts.push(pBox("body", fx0, yb, beamBot, fx1, yf, beamTop));
+    if (accs.length) parts.push(pBox("body", fx0, yb, beamTop, fx1, accFront[end], riserTop));
     for (const [ly0, ly1] of [[yb, yb + 4], [yf - 4, yf]] as const) {
-      parts.push(pBox("body", lx0, ly0, 46, lx1, ly1, beamBot, { shadow: "frame" }));
-      parts.push(pBox("metal", lx0 + 0.6, ly0 + 0.6, footT, lx1 - 0.6, ly1 - 0.6, 46, { shadow: "frame" }));
+      parts.push(pBox("body", lx0, ly0, 46, lx1, ly1, beamBot));
+      parts.push(pBox("metal", lx0 + 0.6, ly0 + 0.6, footT, lx1 - 0.6, ly1 - 0.6, 46));
       const kx = end ? lx1 : lx0;
-      parts.push(pLathe("ebony", "x", [(ly0 + ly1) / 2, 48], [[0.6, kx], [1.3, kx + out * 0.4], [1.3, kx + out * 1.4], [0.9, kx + out * 1.8]], 12, [1, 2], { pri: 1, shadow: false }));
+      parts.push(pLathe("ebony", "x", [(ly0 + ly1) / 2, 48], [[0.6, kx], [1.3, kx + out * 0.4], [1.3, kx + out * 1.4], [0.9, kx + out * 1.8]], 12, [1, 2]));
     }
-    parts.push(pBox("body", lx0, yb + 4, crossZ - 2, lx1, yf - 4, crossZ + 2, { shadow: "frame" }));
-    parts.push(pBox("body", lx0, yMid - 2, crossZ + 2, lx1, yMid + 2, beamBot, { shadow: "frame" }));
+    parts.push(pBox("body", lx0, yb + 4, crossZ - 2, lx1, yf - 4, crossZ + 2));
+    parts.push(pBox("body", lx0, yMid - 2, crossZ + 2, lx1, yMid + 2, beamBot));
     parts.push(pBox("body", fx0 + 0.5, yb - 2, footB, fx1 - 0.5, yf + 2, footT, {
-      shadow: "frame",
       decals: [decal([end ? fx1 - 0.5 : fx0 + 0.5, (yb + yf) / 2, (footB + footT) / 2], [0, -out, 0], [0, 0, -1], `<path class="mb-seam" d="M${-(yf - yb) / 2 - 1.5} 0H${(yf - yb) / 2 + 1.5}"/>`, [-(yf - yb) / 2 - 2, -0.2, (yf - yb) / 2 + 2, 0.2])],
     }));
     const bolts = [yb + 2, yMid, yf - 2].map((yy) => `<circle class="mb-bolt" cx="${(-out * (yy - (yb + yf) / 2)).toFixed(2)}" cy="0" r="0.6"/>`).join("");
-    parts.push(part("body", [], { pri: 2, shadow: false, decals: [decal([end ? fx1 : fx0, (yb + yf) / 2, beamBot + 2.5], [0, -out, 0], [0, 0, -1], bolts, [-(yf - yb) / 2, -0.6, (yf - yb) / 2, 0.6])] }));
+    parts.push(part("body", [], { decals: [decal([end ? fx1 : fx0, (yb + yf) / 2, beamBot + 2.5], [0, -out, 0], [0, 0, -1], bolts, [-(yf - yb) / 2, -0.6, (yf - yb) / 2, 0.6])] }));
     // Casters under the foot's ends: plate, king pin, crown, fork cheeks, wheel, axle nuts.
     for (const yc of [yb - 0.5, yf + 0.5]) {
-      parts.push(pCyl("metal", "z", [cxF, yc], 1.8, 1.8, footB - 0.5, footB, 12, { shadow: false }));
-      parts.push(pCyl("metal", "z", [cxF, yc], 0.6, 0.6, 8.1, footB - 0.5, 8, { shadow: false }));
-      parts.push(pBox("metal", cxF - 1.3, yc - 1.4, 7.6, cxF + 1.3, yc + 1.4, 8.1, { shadow: false }));
+      parts.push(pCyl("metal", "z", [cxF, yc], 1.8, 1.8, footB - 0.5, footB, 12));
+      parts.push(pCyl("metal", "z", [cxF, yc], 0.6, 0.6, 8.1, footB - 0.5, 8));
+      parts.push(pBox("metal", cxF - 1.3, yc - 1.4, 7.6, cxF + 1.3, yc + 1.4, 8.1));
       for (const s of [-1, 1]) {
         const ya = yc + s * 1.05, yo = yc + s * 1.4;
-        parts.push(pBox("metal", cxF - 1.3, Math.min(ya, yo), 3, cxF + 1.3, Math.max(ya, yo), 7.6, { shadow: false }));
-        parts.push(pCyl("metal", "y", [cxF, 3.6], 0.5, 0.5, yo, yo + s * 0.35, 6, { pri: 1, shadow: false }));
+        parts.push(pBox("metal", cxF - 1.3, Math.min(ya, yo), 3, cxF + 1.3, Math.max(ya, yo), 7.6));
+        parts.push(pCyl("metal", "y", [cxF, 3.6], 0.5, 0.5, yo, yo + s * 0.35, 6));
       }
-      parts.push(pCyl("felt", "y", [cxF, 3.6], 3.6, 3.6, yc - 1, yc + 1, 16, { shadow: false }));
+      parts.push(pCyl("felt", "y", [cxF, 3.6], 3.6, 3.6, yc - 1, yc + 1, 16));
     }
   }
 
   // Stretchers between the end frames, on the centre line between the banks, and an X brace.
-  parts.push(pCyl("metal", "x", [yMid, crossZ], 1.3, 1.3, FT, W - FT, 12, { shadow: "frame" }));
-  parts.push(pCyl("metal", "x", [yMid, upperZ], 1.2, 1.2, FT, W - FT, 12, { shadow: "frame" }));
-  parts.push(pRod("metal", [FT, yMid - 0.7, crossZ + 3], [W - FT, yMid - 0.7, upperZ - 3], 0.5, 0.5, 10, { pri: -0.2, shadow: false }));
-  parts.push(pRod("metal", [FT, yMid + 0.7, upperZ - 3], [W - FT, yMid + 0.7, crossZ + 3], 0.5, 0.5, 10, { pri: 0.2, shadow: false }));
+  parts.push(pCyl("metal", "x", [yMid, crossZ], 1.3, 1.3, FT, W - FT, 12));
+  parts.push(pCyl("metal", "x", [yMid, upperZ], 1.2, 1.2, FT, W - FT, 12));
+  parts.push(pRod("metal", [FT, yMid - 0.7, crossZ + 3], [W - FT, yMid - 0.7, upperZ - 3], 0.5, 0.5, 10));
+  parts.push(pRod("metal", [FT, yMid + 0.7, upperZ - 3], [W - FT, yMid + 0.7, crossZ + 3], 0.5, 0.5, 10));
 
   // Two yarn mallets resting on the treble end frame, heads on the beam, handles over its front edge.
   const yfT = frameY[1][1] + 2;
@@ -196,9 +193,9 @@ export function mallets(lo: number, hi: number): Figure {
     const rh = 1.7, rs = 0.4, head: Vec3 = [mx, yfT - 30 + stagger, beamTop + rh];
     const dy = yfT - head[1], dz = beamTop + rs - head[2], n = Math.hypot(dy, dz), len = 36 - stagger * 0.4;
     const at = (d: number): Vec3 => [mx, head[1] + (dy / n) * d, head[2] + (dz / n) * d];
-    parts.push(pRod("body", at(rh * 0.8), at(len - 1.2), rs, rs, 10, { pri: 3, shadow: false }));
-    parts.push(pRod("ebony", at(len - 1.2), at(len), rs + 0.12, rs + 0.12, 10, { pri: 3, shadow: false }));
-    parts.push(pLathe("felt", "y", [mx, head[2]], Array.from({ length: 9 }, (_, i) => [rh * Math.sin((Math.PI * i) / 8), head[1] - rh * Math.cos((Math.PI * i) / 8)] as P2), 14, [], { pri: 3, shadow: false }));
+    parts.push(pRod("body", at(rh * 0.8), at(len - 1.2), rs, rs, 10));
+    parts.push(pRod("ebony", at(len - 1.2), at(len), rs + 0.12, rs + 0.12, 10));
+    parts.push(pLathe("yarn", "y", [mx, head[2]], Array.from({ length: 9 }, (_, i) => [rh * Math.sin((Math.PI * i) / 8), head[1] - rh * Math.cos((Math.PI * i) / 8)] as P2), 14, []));
   }
 
   const top = zcA + 2;

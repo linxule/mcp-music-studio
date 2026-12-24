@@ -29,8 +29,6 @@ export let sentCode = "";
 // Live session (src/session-client.ts) — set when the tool result names one.
 export let session: SessionClient | null = null;
 
-// Set when prebake() soundfont registration fails — audio may be silent/absent.
-export let soundfontWarning = false;
 export let stageMode = false;
 
 // Visualization panel. The pattern's code decides whether a visual shows: the
@@ -80,9 +78,6 @@ export function setSession(value: typeof session): void {
   session = value;
 }
 
-export function setSoundfontWarning(value: typeof soundfontWarning): void {
-  soundfontWarning = value;
-}
 
 export function setStageMode(value: typeof stageMode): void {
   stageMode = value;

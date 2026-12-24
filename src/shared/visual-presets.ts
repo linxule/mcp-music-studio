@@ -10,14 +10,12 @@
 // and so the same transform can run server-side if we ever want it to.
 // =============================================================================
 
+import { clampShareNumber, type PlayShareArgs } from "./share-url.js";
 import { detectViz } from "./viz-detect.js";
 
 /**
- * CodeMirror colour schemes the Strudel REPL ships.
- *
- * Verified against the LIVE @strudel/repl@1.3.0 bundle (`Object.keys(themes)`
- * inside the widget iframe), not against upstream docs — the published list and
- * the bundle disagree (`duotoneLight` is documented but absent). Applying an
+ * CodeMirror colour schemes that come with Strudel's editor: the keys of `themes`
+ * in @strudel/codemirror, which tests/visual-presets.test.ts compares. Applying an
  * unknown name is non-fatal upstream (activateTheme() warns and falls back to
  * strudelTheme), but the enum keeps the model from guessing.
  *
@@ -248,4 +246,38 @@ export function applyVisualPreset(
   // Prepended, and the pattern stays the last expression. Nothing to terminate:
   // the call ends in `)` and the model's code follows on its own line.
   return `${call};\n\n${code.trimStart()}`;
+}
+
+/**
+ * The raw play-live-pattern arguments, before they are reduced to a share.
+ *
+ * `visuals` and `theme` exist on the tool but not on the page: the share URL
+ * carries only `code`, so a call with `visuals: "hydra-kaleid"` used to produce
+ * a widget with a shader and a LINK TO A PAGE WITH NOTHING — the preset never
+ * reached the hosted player. `theme` is deliberately dropped: it colours the
+ * editor, and a link stays shorter without it.
+ */
+export interface PlayToolArgs {
+  code: string;
+  bpm?: number;
+  title?: string;
+  autoplay?: boolean;
+  visuals?: unknown;
+  theme?: unknown;
+}
+
+/**
+ * Reduce play-live-pattern's arguments to the share payload, folding the
+ * `visuals` preset into the code the way the widget does client-side.
+ *
+ * `applyVisualPreset` is a no-op for "none", an unknown value, and for code
+ * that already visualises itself, so this is safe to run unconditionally.
+ */
+export function toPlayShareArgs(args: PlayToolArgs): PlayShareArgs {
+  return {
+    code: applyVisualPreset(args.code, args.visuals),
+    bpm: clampShareNumber("bpm", args.bpm),
+    title: args.title,
+    autoplay: args.autoplay,
+  };
 }

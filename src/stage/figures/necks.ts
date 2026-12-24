@@ -1,5 +1,5 @@
 /** @file Stage figures: necks (split from src/stage/figures.ts; see its header for conventions). */
-import { decal, part, type Box3, type Part, type Vec3 } from "../iso";
+import { decal, part, thinned, type Box3, type Part, type Vec3 } from "../solids";
 import { FLOAT, cell, crVal, fold, mirrorX, type Figure, type FigureKind } from "./common";
 
 // -----------------------------------------------------------------------------
@@ -62,6 +62,8 @@ export interface NeckSpec {
   bridgeHalf: number;
   /** The front plane the strings lie on. */
   y: number;
+  /** The radius of the arch they lie on, over a bridge that a bow can take one by one. Flat without. */
+  camber?: number;
   fretted: boolean;
   /** Fretless: the finger a beginner uses for stop k ("0" = open string). */
   finger?: (k: number) => string;
@@ -78,6 +80,8 @@ export interface NeckSpec {
    * pulls it down onto the headstock). Optional; none by default.
    */
   via?: (i: number) => Vec3[];
+  /** How much of `nutZ` and `bridgeZ` is the lift its place has too. */
+  lifted?: number;
   /** An extra class on every string (a bass's heavier gauge). */
   wire?: string;
 }
@@ -98,16 +102,14 @@ export const stringX = (n: NeckSpec, i: number, z: number) => {
 export function neckParts(n: NeckSpec): Part[] {
   const parts: Part[] = [];
   const strings = n.tuning.length;
-  const front = n.y + 0.4;
   for (let i = 0; i < strings; i++) {
+    const over = (z: number): Vec3 => { const x = stringX(n, i, z); return [x, frontAt(n, x), z]; };
     parts.push(
       part("metal", [], {
         key: `s${i}`,
-        cls: "str",
-        pri: 5,
-        shadow: false,
+        
         strokes: [{
-          pts: [n.tail(i), [stringX(n, i, n.bridgeZ), front, n.bridgeZ], [stringX(n, i, n.nutZ), front, n.nutZ], ...(n.via?.(i) ?? []), n.head(i)],
+          pts: [n.tail(i), over(n.bridgeZ), over(n.nutZ), ...(n.via?.(i) ?? []), n.head(i)],
           cls: `wire w${i}${n.wire ? " " + n.wire : ""}`,
         }],
       }),
@@ -126,11 +128,10 @@ export function neckParts(n: NeckSpec): Part[] {
       const w = spacing;
       const r = Math.min(1.6, spacing * 0.42, (top - bottom) * 0.38);
       parts.push(
-        cell(`s${i}f${k}`, "cell", 6, [
-          decal([xc, front + 0.2, zc], [1, 0, 0], [0, 0, -1],
-            `<rect class="hit" x="${-w / 2}" y="${-(top - zc)}" width="${w}" height="${top - bottom}"/>` +
+        cell(`s${i}f${k}`, "cell", [
+          decal([xc, frontAt(n, xc) + 0.1, zc], [1, 0, 0], [0, 0, -1],
             `<circle class="dot${k === 0 ? " open" : ""}" r="${r}"/>` +
-            (n.finger ? `<text class="fing" y="${r * 0.42}" font-size="${r * 1.25}" text-anchor="middle">${n.finger(k)}</text>` : ""),
+            (n.finger ? `<text class="fing" y="${r * 0.42}" font-size="${r * 1.25}">${n.finger(k)}</text>` : ""),
             [-w / 2, -(top - zc), w / 2, zc - bottom]),
         ]),
       );
@@ -140,7 +141,7 @@ export function neckParts(n: NeckSpec): Part[] {
 }
 
 /** The same neck raised by FLOAT (the spec's heights are before the lift). */
-export const liftNeck = (n: NeckSpec): NeckSpec => ({ ...n, nutZ: n.nutZ + FLOAT, bridgeZ: n.bridgeZ + FLOAT });
+export const liftNeck = (n: NeckSpec): NeckSpec => ({ ...n, nutZ: n.nutZ + FLOAT, bridgeZ: n.bridgeZ + FLOAT, lifted: FLOAT });
 
 /** A neck's close-up: the nut down to the ninth stop — first position and a little past it. */
 export const neckFocus = (n: NeckSpec, at: Vec3): Box3 => ({
@@ -154,6 +155,7 @@ export function neckFigure(kind: FigureKind, parts: Part[], size: Vec3, n: NeckS
     parts,
     size,
     focus: neckFocus(n, at),
+    neck: { nut: n.nutZ + at[2] - (n.lifted ?? 0), bridge: n.bridgeZ + at[2] - (n.lifted ?? 0) },
     light(pitches) {
       const keys: string[] = [];
       for (const s of assignStops(pitches, n.tuning, n.frets)) keys.push(`s${s.string}`, `s${s.string}f${s.fret}`);
@@ -168,6 +170,9 @@ export function neckFigure(kind: FigureKind, parts: Part[], size: Vec3, n: NeckS
   };
 }
 
+/** How far out of the front plane a string at `x` is. */
+export const frontAt = (n: NeckSpec, x: number) => n.y + 0.4 - (n.camber ? n.camber - Math.sqrt(n.camber * n.camber - x * x) : 0);
+
 /** A body outline in the (x, z) plane from half-widths at heights, smoothed. */
 export function bodyOutline(ctrl: readonly (readonly [number, number])[], z0: number): [number, number][] {
   const right: [number, number][] = [];
@@ -179,5 +184,5 @@ export function bodyOutline(ctrl: readonly (readonly [number, number])[], z0: nu
     for (let s = 0; s < 8; s++) right.push([Math.max(0, crVal(wp, wa, wb, wn, s / 8)), z0 + crVal(zp, za, zb, zn, s / 8)]);
   }
   right.push([ctrl[ctrl.length - 1][1], z0 + ctrl[ctrl.length - 1][0]]);
-  return mirrorX(right) as [number, number][];
+  return mirrorX(thinned(right)) as [number, number][];
 }

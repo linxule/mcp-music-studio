@@ -9,6 +9,10 @@ function accepts(field: keyof typeof shape, value: unknown): boolean {
   return shape[field].safeParse(value).success;
 }
 
+it("wants a score: a misspelt name does not play another tune", () => {
+  for (const args of [{}, { abc: "X:1\nK:C\nCDEF|" }, { notation: "CDEF|" }]) expect(playSheetInputSchema.safeParse(args).success).toBe(false);
+});
+
 describe("playSheetInputSchema.swing", () => {
   it("stops at the maximum", () => {
     expect(accepts("swing", SWING_MAX)).toBe(true);

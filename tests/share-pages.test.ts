@@ -6,7 +6,8 @@ import { generateStrudelPlayerHtml } from "../src/strudel-browser-fallback";
 import { AUDIO_ANALYSER, AUDIO_DEFAULTS, bandLevels, stepBands } from "../src/shared/audio-bands";
 import { hapNumber } from "../src/shared/hap-number";
 import { drawLayerIds, HYDRA_INIT_RE, VIZ_ALL_RE, VIZ_LAYER_RE, VIZ_METHOD_RE } from "../src/shared/viz-detect";
-import { HYDRA_SYNTH_CDN } from "../src/shared/visual-presets";
+import { HYDRA_SYNTH_CDN, toPlayShareArgs } from "../src/shared/visual-presets";
+import { STRUDEL_GUIDES } from "../src/strudel-guide";
 import {
   SHARE_NUMBER_BOUNDS,
   ShareParamError,
@@ -18,7 +19,6 @@ import {
   parseScoreSearchParams,
   playSearchParams,
   scoreSearchParams,
-  toPlayShareArgs,
   type ShareNumberKey,
 } from "../src/shared/share-url";
 import { playLiveInputSchema, playSheetInputSchema } from "../src/shared/tool-defs";
@@ -38,14 +38,6 @@ const ROLL = 'note("c3 e3").pianoroll()';
 const HYDRA = "await initHydra()\nosc(8).out(o0)\n\n" + PLAIN;
 const ABC = "X:1\nK:C\nCDEF|";
 const ID = "abcdefghijklmnop";
-
-function extractBlock(html: string, name: string): string {
-  const start = html.indexOf(`// ${name}:begin`);
-  const end = html.indexOf(`// ${name}:end`);
-  expect(start, `${name} block`).toBeGreaterThan(0);
-  expect(end).toBeGreaterThan(start);
-  return html.slice(start, end);
-}
 
 describe("SHARE_NUMBER_BOUNDS, clamping & visuals fold (F6, F7)", () => {
   it.each([
@@ -114,156 +106,16 @@ describe("SHARE_NUMBER_BOUNDS, clamping & visuals fold (F6, F7)", () => {
   });
 });
 
-describe("share page audio-reactive `a`, H(), and extra draw layers", () => {
-  const html = generateStrudelPlayerHtml({ code: 's("bd sd").pianoroll()' });
-
-  function runAudioBlock() {
-    const sandbox: Record<string, unknown> = {
-      INIT: strudelInit(html),
-      document: { body: { classList: { contains: () => false } } },
-    };
-    sandbox.globalThis = sandbox;
-    vm.runInNewContext(extractBlock(html, "a"), sandbox);
-    return sandbox;
-  }
-
-  it("ships widget analyser settings and computes identical bandLevels/stepBands + hydra `a` API", () => {
-    expect(strudelInit(html).audio).toEqual({ analyser: AUDIO_ANALYSER, defaults: AUDIO_DEFAULTS });
-    const sandbox = runAudioBlock();
-    const pageLevels = sandbox.bandLevels as typeof bandLevels;
-    const pageStep = sandbox.stepBands as typeof stepBands;
-    const bytes = Array.from({ length: 1024 }, (_, i) => (i * 97 + 13) % 256);
-
-    for (const count of [4, 6]) {
-      const want = bandLevels(bytes, 48000, 2048, count);
-      expect(Array.from(pageLevels(bytes, 48000, 2048, count, 20, 12000))).toEqual(want);
-      const settings = Array.from({ length: count }, () => ({ cutoff: 2, scale: 10, smooth: 0.4 }));
-      const prev = Array.from({ length: count }, (_, i) => i * 0.5);
-      const [wb, wf, gb, gf] = [[], [], [], []] as number[][];
-      expect(pageStep(want, prev, settings, 15, gb, gf)).toBe(stepBands(want, prev, settings, 15, wb, wf));
-      expect(gb).toEqual(wb);
-      expect(gf).toEqual(wf);
+describe("the audio-reactive `a`", () => {
+  it("each band of `a.fft` hears the frequencies the guide gives it, and no other band does", () => {
+    const bands = [...STRUDEL_GUIDES.hydra.matchAll(/fft\[(\d)\] ([\d.]+)–([\d.]+) (k?)Hz/g)].map(([, band, low, high, kilo]) => ({ band: Number(band), low: Number(low) * (kilo ? 1000 : 1), high: Number(high) * (kilo ? 1000 : 1) }));
+    expect(bands.map((b) => b.band)).toEqual([0, 1, 2, 3]);
+    const [rate, size] = [48_000, AUDIO_ANALYSER.fftSize];
+    for (const { band, low, high } of bands) {
+      const spectrum = new Uint8Array(size / 2);
+      spectrum[Math.round((Math.sqrt(low * high) * size) / rate)] = 255; // one tone, in the middle of the band
+      expect(bandLevels(spectrum, rate, size, bands.length).map((level) => level > 0)).toEqual(bands.map((b) => b.band === band));
     }
-
-    const a = sandbox.a as { fft: number[]; setBins(n: number): void; setCutoff(v: number): void; settings: { cutoff: number }[] };
-    expect(a.fft).toHaveLength(4);
-    a.setBins(6);
-    expect(a.fft).toHaveLength(6);
-    a.fft[5] = 0.5;
-    expect((sandbox.a5 as (s?: number, o?: number) => () => number)(2, 1)()).toBe(2);
-    a.setCutoff(3);
-    expect(a.settings.every((s) => s.cutoff === 3)).toBe(true);
-    a.setBins(2);
-    expect(sandbox.a5).toBeUndefined();
-  });
-
-  it("H() hapNumber matches widget across notes, objects, Strudel Fractions, and BigInts", () => {
-    const sandbox: Record<string, unknown> = {};
-    vm.runInNewContext(extractBlock(html, "hap"), sandbox);
-    const pageHap = sandbox.hapNumber as typeof hapNumber;
-    const at = (t: number) => signal((x: unknown) => x).queryArc(t, t)[0].value;
-    for (const value of [
-      0.5, "3", "-1.5", "c3", "e3", "a4", "eb4", "f#2", "cs3", "bf3", "C-1",
-      { note: "g3" }, { note: 60 }, { n: 4 }, { freq: 440 }, { freq: 220 },
-      "bd", { s: "bd" }, undefined, null, Number.NaN, { note: "c3", freq: 440 }, "c-", { freq: Infinity },
-      at(2.5), at(0.75), { n: at(1.5) }, 5n,
-    ]) {
-      expect(pageHap(value)).toBe(hapNumber(value));
-    }
-    expect(pageHap(at(2.5))).toBe(2.5);
-    expect(html).toContain("return hapNumber(sample());");
-  });
-
-  it("never hides a layer the widget would keep, prunes after Play, and clears on Stop", () => {
-    const stripStart = html.indexOf("function stripComments(code) {");
-    const stripEnd = html.indexOf("\n  }\n", stripStart) + "\n  }".length;
-    const sandbox: Record<string, unknown> = { document: { body: {} } };
-    vm.runInNewContext(html.slice(stripStart, stripEnd) + "\n" + extractBlock(html, "layers"), sandbox);
-    const ids = sandbox.drawLayerIds as typeof drawLayerIds;
-
-    for (const code of [
-      `s("bd")`, `getDrawContext()`,
-      `x.pianoroll({ ctx: getDrawContext('roll') }); y.spiral({ ctx: getDrawContext("spin", { pixelated: true }) })`,
-      `getDrawContext('roll'); getDrawContext('roll')`, `getDrawContext(name)`,
-      `// getDrawContext(name)\ns("bd")`,
-      `samples('https://example.com/x'); note("c3").pianoroll({ ctx: getDrawContext('roll') })`,
-    ]) {
-      const page = ids(code);
-      const widget = drawLayerIds(code);
-      if (page === null) continue;
-      expect(widget, code).not.toBeNull();
-      for (const id of widget!) expect(page, code).toContain(id);
-    }
-    expect(ids(`samples('https://example.com/x'); note("c3").pianoroll({ ctx: getDrawContext('roll') })`)).toEqual(["roll"]);
-    expect(html).toMatch(/const evaluated = getLiveCode\(ed\);/);
-    expect(html).toMatch(/applyRuntimeTempo\(ed\);\s*pruneLayers\(evaluated\);/);
-    expect(html).toMatch(/ed\.stop\(\);\s*clearLayers\(\);/);
-  });
-});
-
-describe("share page visuals layer & hydra pin (F3, F4)", () => {
-  const bodyClass = (html: string) => html.match(/<body class="([^"]*)"/)![1]!;
-
-  it("pins hydra-synth, installs accessor wrappers for initHydra/H, and single-quotes script literals", () => {
-    const hydraHtml = generateStrudelPlayerHtml({ code: HYDRA });
-    expect(strudelInit(hydraHtml).hydraCdn).toBe(HYDRA_SYNTH_CDN);
-    expect(HYDRA_SYNTH_CDN).toMatch(/hydra-synth@\d+\.\d+\.\d+$/);
-    expect(hydraHtml).toContain("defineWrappedGlobal('initHydra'");
-    expect(hydraHtml).toContain("Object.assign({ src: INIT.hydraCdn }, options || {})");
-
-    const plainHtml = generateStrudelPlayerHtml({ code: PLAIN });
-    expect(plainHtml).toContain("Object.defineProperty(globalThis, key,");
-    expect(plainHtml).toMatch(/set: function \(value\) \{ exposed = apply\(value\); \}/);
-    expect(plainHtml).not.toMatch(/globalThis\.(initHydra|H)\s*=\s*function/);
-    expect(plainHtml).toContain("defineWrappedGlobal('H'");
-    expect(plainHtml).toContain("return hapNumber(sample());");
-    expect(plainHtml).toMatch(/catch \(e\) \{\s*return 0;\s*\}/);
-
-    const script = plainHtml.slice(plainHtml.lastIndexOf("<script>"));
-    expect(script).toContain("defineWrappedGlobal('initHydra'");
-    expect(script).toContain("defineWrappedGlobal('H'");
-    expect(script).not.toContain('defineWrappedGlobal("');
-  });
-
-  it("layers canvases behind chrome with transparent wrapper + single scrim and resizes on DPR", () => {
-    const rollHtml = generateStrudelPlayerHtml({ code: ROLL });
-    expect(rollHtml).toContain('<canvas id="test-canvas"');
-    expect(rollHtml).toMatch(/#test-canvas,\s*\n\s*#hydra-canvas \{[^}]*z-index: 0;/);
-    expect(rollHtml).toContain("pointer-events: none;");
-    expect(rollHtml).toMatch(/header, main \{ position: relative; z-index: 1; \}/);
-    expect(rollHtml).toMatch(/body\.viz-on main > div,[\s\S]*?background-color: transparent !important;/);
-    expect(rollHtml).toMatch(/body\.viz-on \.cm-editor \{[^}]*background-color: transparent !important;/);
-    expect(rollHtml).toMatch(/body\.viz-on \.cm-scroller \{[^}]*background-color: rgba\(20, 17, 29, 0\.5\)/);
-    expect(rollHtml).toContain("body.viz-on .cm-content { text-shadow:");
-    expect(rollHtml).toContain("body.viz-on #test-canvas { display: block; }");
-    expect(rollHtml).not.toContain("#test-canvas { display: block !important");
-    expect(rollHtml).toContain("function sizeVizCanvas()");
-    expect(rollHtml).toContain("window.devicePixelRatio || 1");
-    expect(rollHtml).toContain("window.addEventListener('resize', sizeVizCanvas)");
-
-    const hydraHtml = generateStrudelPlayerHtml({ code: HYDRA });
-    expect(hydraHtml).toContain("#hydra-canvas { image-rendering: pixelated; }");
-    expect(hydraHtml).toContain("body.hydra-on #test-canvas { background: transparent; }");
-  });
-
-  it.each([
-    ["a plain pattern", PLAIN, ""],
-    ["a comment-only viz call", `${PLAIN} // .pianoroll()`, ""],
-    ["a draw method", ROLL, "viz-on"],
-    ["all(pianoroll)", `all(pianoroll)\n${PLAIN}`, "viz-on"],
-    ["initHydra", HYDRA, "viz-on hydra-on"],
-  ])("body class for %s is %o", (_label, code, expected) => {
-    const html = generateStrudelPlayerHtml({ code });
-    expect(bodyClass(html)).toBe(expected);
-  });
-
-  it("re-derives viz state client-side using the same patterns as the server", () => {
-    const html = generateStrudelPlayerHtml({ code: ROLL });
-    const init = strudelInit(html);
-    expect(init.vizPatterns).toEqual([VIZ_METHOD_RE.source, VIZ_ALL_RE.source, VIZ_LAYER_RE.source]);
-    expect(init.hydraPattern).toBe(HYDRA_INIT_RE.source);
-    expect(html).toContain("function applyVizState(code)");
-    expect(html).toMatch(/const evaluated = getLiveCode\(ed\);\s*applyVizState\(evaluated\);/);
   });
 });
 
@@ -304,7 +156,6 @@ describe("share host, /s/<id> second screen, and fullscreen", () => {
     const init = strudelInit(await res.text());
     expect(init.code).toBe('s("bd*4")');
     expect(init.session).toEqual({ id: ID, origin: WORKER_ORIGIN, rev: 1 });
-    expect(init.classic).toBeUndefined();
 
     const storage = fakeDoStorage();
     let puts = 0;

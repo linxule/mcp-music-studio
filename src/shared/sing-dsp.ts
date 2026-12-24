@@ -627,7 +627,8 @@ const OFFSET_GROW_SECONDS = 0.2;
  *   1. the first sound after the last silence (≥ 60 ms under 2% of the
  *      word's peak) before the word's loudest frame — the window opening in
  *      silence counts as one;
- *   2. else, words run together: the deepest dip within ±150 ms of `at`;
+ *   2. else, words run together: the deepest dip within ±150 ms of `at`, but
+ *      not one nearer the word's end, where a short word gives way to the next;
  *   3. else `at`.
  */
 export function snapOnset(
@@ -672,7 +673,7 @@ export function snapOnset(
   let best = -1;
   let bestRatio = DIP_FRACTION;
   for (let k = 1; k < frames.length - 1; k++) {
-    if (Math.abs(time(k) - at) > ONSET_SEARCH_SECONDS + 1e-9) continue;
+    if (Math.abs(time(k) - at) > ONSET_SEARCH_SECONDS + 1e-9 || time(k) - at > wordEnd - time(k)) continue;
     if (frames[k] > frames[k - 1] || frames[k] > frames[k + 1]) continue;
     const left = Math.max(...frames.slice(Math.max(0, k - side), k));
     const right = Math.max(...frames.slice(k + 1, k + 1 + side));

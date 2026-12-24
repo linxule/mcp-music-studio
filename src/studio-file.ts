@@ -11,6 +11,7 @@ const scoreArgs = z.object({
 const scoreSettings = z.object({
   soundFont: z.enum(['default', 'musyngkite', 'dry']).optional(), room: z.boolean().optional(),
   instrumentOverride: z.boolean().optional(), warp: z.number().min(1).max(1000).optional(), loop: z.boolean().optional(),
+  instruments: z.record(z.string(), z.string()).optional(),
 }).strict();
 const schema = z.object({
   format: z.literal('music-studio'), version: z.literal(1), active: z.enum(['live', 'score']),

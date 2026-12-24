@@ -18,9 +18,11 @@ import {
   isLoopbackHost,
   isOriginAllowed,
   parseCliOptions,
+  printed,
   sdkOriginHostnames,
   type CliOptions,
 } from "./src/cli-args.js";
+import { VERSION } from "./src/version.js";
 
 /**
  * Starts an MCP server with Streamable HTTP transport in stateless mode.
@@ -93,7 +95,12 @@ export async function startStreamableHTTPServer(
     }
   });
 
-  const httpServer = app.listen(port, host, () => {
+  // Express calls this with the error, too, when it could not listen.
+  const httpServer = app.listen(port, host, (error?: NodeJS.ErrnoException) => {
+    if (error) {
+      console.error(error.code === "EADDRINUSE" ? `Port ${port} is taken by another program. Choose one with PORT=${port + 1}.` : `Could not listen on ${host}:${port}: ${error.message}`);
+      process.exit(1);
+    }
     // Print the address actually bound, not a hopeful "localhost".
     console.log(
       `MCP server listening on ${displayUrl(host, port)} (bound to ${host}:${port})`,
@@ -105,11 +112,6 @@ export async function startStreamableHTTPServer(
       );
     }
   });
-  httpServer.on("error", (err) => {
-    console.error("Failed to start server:", err);
-    process.exit(1);
-  });
-
   const shutdown = () => {
     console.log("\nShutting down...");
     httpServer.close(() => process.exit(0));
@@ -131,6 +133,8 @@ export async function startStdioServer(
 }
 
 async function main() {
+  const only = printed(process.argv, VERSION);
+  if (only) return console.log(only);
   const options = parseCliOptions(process.argv, process.env);
   // stderr, so a stdio transport's stdout stays pure JSON-RPC.
   for (const warning of options.warnings) console.error(warning);

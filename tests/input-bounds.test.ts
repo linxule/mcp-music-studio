@@ -2,16 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_HARMONY_ITEMS,
   MAX_SOURCE_CHARS,
-  SEARCH_DOCS_MAX_BODY_BYTES,
   SEARCH_DOCS_MAX_QUERY,
-  SEARCH_DOCS_TIMEOUT_MS,
   analyzeHarmonyInputSchema,
   convertAbcInputSchema,
   playLiveInputSchema,
   playSheetInputSchema,
   searchDocsInputSchema,
-  searchMusicDocs,
-  truncateCodePoints,
 } from "../src/shared/tool-defs";
 
 afterEach(() => vi.restoreAllMocks());
@@ -95,130 +91,4 @@ describe("input bounds", () => {
       ).toBe(true);
     },
   );
-});
-
-// =============================================================================
-// Code-point truncation
-// =============================================================================
-describe("truncateCodePoints", () => {
-  it("leaves a short string alone (same reference semantics, no copy needed)", () => {
-    expect(truncateCodePoints("hello", 10)).toBe("hello");
-    expect(truncateCodePoints("hello", 5)).toBe("hello");
-  });
-
-  it("cuts at the code-point boundary", () => {
-    expect(truncateCodePoints("abcdef", 3)).toBe("abc");
-    expect(truncateCodePoints("", 3)).toBe("");
-    expect(truncateCodePoints("abc", 0)).toBe("");
-  });
-
-  // The reason this counts code points instead of UTF-16 units: a naive
-  // slice(0, n) can cut a surrogate pair in half and produce a lone surrogate.
-  it("never splits a surrogate pair", () => {
-    const emoji = "🎹".repeat(10); // 10 code points, 20 UTF-16 units
-    const cut = truncateCodePoints(emoji, 4);
-    expect(cut).toBe("🎹🎹🎹🎹");
-    expect(cut.length).toBe(8);
-    expect([...cut]).toHaveLength(4);
-    expect(cut.endsWith("🎹")).toBe(true);
-
-    // Contrast: the naive UTF-16 slice leaves a lone high surrogate at the end.
-    const naive = emoji.slice(0, 9);
-    const strayUnit = naive.charCodeAt(naive.length - 1);
-    expect(strayUnit).toBeGreaterThanOrEqual(0xd800);
-    expect(strayUnit).toBeLessThanOrEqual(0xdbff);
-  });
-
-  it("handles a mixed BMP/astral string", () => {
-    expect(truncateCodePoints("a🎹b🎹c", 3)).toBe("a🎹b");
-  });
-});
-
-// =============================================================================
-// Upstream fetch hardening
-// =============================================================================
-describe("searchMusicDocs upstream limits", () => {
-  it("gives the upstream fetch a deadline", async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response("docs", { status: 200 }));
-    await searchMusicDocs("anything", {});
-    const init = fetchSpy.mock.calls[0]?.[1] as RequestInit | undefined;
-    expect(init?.signal).toBeInstanceOf(AbortSignal);
-    expect(SEARCH_DOCS_TIMEOUT_MS).toBeGreaterThan(0);
-  });
-
-  it("keeps the deadline on the authenticated 429 retry", async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(new Response("nope", { status: 429 }))
-      .mockResolvedValueOnce(new Response("docs", { status: 200 }));
-    await searchMusicDocs("x", { apiKey: "ctx7sk-secret" });
-    const retry = fetchSpy.mock.calls[1]?.[1] as RequestInit | undefined;
-    expect(retry?.signal).toBeInstanceOf(AbortSignal);
-  });
-
-  it("surfaces a timeout as a tool error rather than hanging", async () => {
-    vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(
-      Object.assign(new Error("The operation was aborted due to timeout"), {
-        name: "TimeoutError",
-      }),
-    );
-    const result = await searchMusicDocs("x", {});
-    expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toContain("Documentation search error");
-  });
-
-  // `res.text()` buffered the whole upstream body before truncating it for the
-  // model; a hostile or broken upstream could hand over far more than the
-  // isolate should hold.
-  it("stops reading the body at SEARCH_DOCS_MAX_BODY_BYTES", async () => {
-    const chunk = new TextEncoder().encode("z".repeat(64 * 1024));
-    let chunksServed = 0;
-    const body = new ReadableStream<Uint8Array>({
-      pull(controller) {
-        // Effectively endless: if the cap didn't work this never terminates.
-        chunksServed++;
-        if (chunksServed > 1000) controller.close();
-        else controller.enqueue(chunk);
-      },
-    });
-    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-      new Response(body, { status: 200 }),
-    );
-
-    const result = await searchMusicDocs("flood", {});
-    // Read at most the cap, and never the thousand chunks on offer.
-    expect(chunksServed).toBeLessThanOrEqual(
-      SEARCH_DOCS_MAX_BODY_BYTES / chunk.byteLength + 2,
-    );
-    // The model still only ever sees the SEARCH_DOCS_MAX_CHARS slice.
-    expect(result.content[0]?.text).toContain("results truncated");
-  });
-
-  it("still reads a normal-sized body in full", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-      new Response("setcps(0.5) — sets cycles per second", { status: 200 }),
-    );
-    const result = await searchMusicDocs("setcps", {});
-    expect(result.content[0]?.text).toContain("sets cycles per second");
-  });
-
-  it("decodes multi-byte characters across chunk boundaries", async () => {
-    // "🎹" is 4 UTF-8 bytes; split it so the decoder must carry state between
-    // reads. A per-chunk decode would emit replacement characters here.
-    const bytes = new TextEncoder().encode("a🎹b");
-    const body = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(bytes.subarray(0, 3));
-        controller.enqueue(bytes.subarray(3));
-        controller.close();
-      },
-    });
-    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-      new Response(body, { status: 200 }),
-    );
-    const result = await searchMusicDocs("emoji", {});
-    expect(result.content[0]?.text).toBe("a🎹b");
-  });
 });

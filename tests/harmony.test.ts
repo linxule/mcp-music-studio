@@ -1,3 +1,5 @@
+import { STRUDEL_GUIDES } from "../src/strudel-guide";
+import { Note } from "tonal";
 import { readFileSync } from "node:fs";
 import { Scale } from "tonal";
 import { describe, expect, it } from "vitest";
@@ -89,6 +91,13 @@ describe("scoreKeys", () => {
   it("returns something for empty input rather than throwing", () => {
     expect(scoreKeys([]).length).toBe(24);
   });
+});
+
+describe("the key of a progression is where it is at home", () => {
+  it.each([
+    ["A minor", ["Am", "F", "C", "G"]], ["C major", ["C", "G", "Am", "F"]], ["D minor", ["Dm", "Bb", "F", "C"]], ["C major", ["Dm9", "G13", "Cmaj9", "A7b9"]],
+    ["Bb major", ["Bbmaj7", "G7", "Cm7", "F7"]], ["F major", ["Gm7", "C7", "Fmaj7", "D7"]], ["E minor", ["Am7", "D7", "Gmaj7", "Cmaj7", "F#m7b5", "B7", "Em"]],
+  ])("%s: %j", (key, chords) => expect(analyzeHarmony({ task: "detect-key", chords })).toContain(`Best key: ${key} `));
 });
 
 describe("normalizeRomanNumeral", () => {
@@ -215,9 +224,14 @@ describe("analyzeHarmony — detect-key", () => {
 describe("analyzeHarmony — suggest-progression", () => {
   it("offers stock progressions when no numerals are given", () => {
     const text = analyzeHarmony({ task: "suggest-progression", key: "C" });
-    expect(text).toContain("ii-V-I (jazz cadence): Dm7 G7 Cmaj7");
+    expect(text).toContain("ii7-V7-Imaj7 (jazz cadence): Dm7 G7 Cmaj7");
     expect(text).toContain("I-V-vi-IV (pop): C G Am F");
     expect(text).toContain('chord("<Dm7 G7 C^7>").voicing()');
+  });
+
+  it("gives the roots as a bass, and one scale after the other for a tune", () => {
+    expect(analyzeHarmony({ task: "suggest-progression", key: "D minor", romanNumerals: ["i", "VI", "III", "VII"] })).toContain('"<Dm Bb F C>".rootNotes(2).note()');
+    expect(analyzeHarmony({ task: "scale-for-chord", chords: ["Dm7", "G7", "Cmaj7"] })).toContain('.scale("<D4:dorian G4:mixolydian C4:major>")');
   });
 
   // It answered Dm B F# C#: tonal counts every numeral along the major scale.
@@ -248,10 +262,47 @@ describe("analyzeHarmony — suggest-progression", () => {
     }
   });
 
+  it("answers as the guide says it does", () => {
+    expect(Object.values(STRUDEL_GUIDES).join("\n")).toContain("in C minor VI7 is Ab7, and V7/ii, the dominant of ii, is A7.");
+    expect(analyzeHarmony({ task: "suggest-progression", key: "C minor", romanNumerals: ["VI7", "V7/ii"] })).toContain("→  Ab7 A7");
+  });
+
+  it("a blues is in the key of its first chord, in any key and however long", () => {
+    for (const tonic of ["C", "F#", "Bb", "E", "Ab"]) {
+      const [i, iv, v] = ["1P", "4P", "5P"].map((by) => `${Note.transpose(tonic, by)}7`) as [string, string, string];
+      for (const chords of [[i, iv, v], [i, i, iv, i, v, iv, i], [i, iv, i, i, iv, iv, i, i, v, iv, i, v]]) expect(analyzeHarmony({ task: "detect-key", chords }), chords.join(" ")).toMatch(new RegExp(`^Best key: ${tonic} major[^]*as in a blues`));
+    }
+    // A chain of dominants that comes to rest is none.
+    expect(analyzeHarmony({ task: "detect-key", chords: ["E7", "A7", "D7", "G7", "C"] })).toMatch(/^Best key: C major/);
+    expect(analyzeHarmony({ task: "detect-key", chords: ["Dm7", "G7", "Cmaj7"] })).not.toContain("blues");
+  });
+
+  it("tells of the sixth that is added and the one of a figured bass", () => {
+    expect(analyzeHarmony({ task: "suggest-progression", key: "A minor", romanNumerals: ["i", "iv6", "V7"] })).toContain("6 is an added sixth here, Dm6. The first inversion of a figured bass is the chord over its third: write Dm/F.");
+    expect(analyzeHarmony({ task: "suggest-progression", key: "A minor", romanNumerals: ["i", "iv", "V7"] })).not.toContain("sixth");
+  });
+
+  it("every numeral without an accidental stands on a note of its key", () => {
+    let minor = 0;
+    for (const tonic of ["C", "G", "D", "A", "E", "B", "F#", "Db", "Ab", "Eb", "Bb", "F"]) for (const mode of ["major", "minor", "dorian", "phrygian", "lydian", "mixolydian", "locrian"]) {
+      const { scale } = keyMaterial(parseKeyName(`${tonic} ${mode}`)!)!, chromas = scale.map((n) => Note.chroma(n));
+      for (const suffix of ["", "7", "maj7", "sus4"]) for (const lower of [false, true]) {
+        const numerals = ["I", "II", "III", "IV", "V", "VI", "VII"].map((r) => (lower ? r.toLowerCase() : r) + suffix);
+        const [, chords] = /→  (.*)\n/.exec(analyzeHarmony({ task: "suggest-progression", key: `${tonic} ${mode}`, romanNumerals: numerals }))!;
+        const roots = chords!.split(" ").map((c) => Note.chroma(/^[A-G][#b]*/.exec(c)![0]));
+        // Lydian has no plain fourth: whoever writes IV there borrows it, and the key's own is #iv° (see above).
+        const wanted = chromas.map((c, i) => (mode === "lydian" && i === 3 ? (c! + 11) % 12 : c));
+        expect(roots, `${tonic} ${mode} ${numerals.join(" ")}: ${chords}`).toEqual(wanted);
+        if (mode !== "major") minor++;
+      }
+    }
+    expect(minor).toBeGreaterThan(500);
+  });
+
   it("says how it counted where that decides the chord", () => {
     const ask = (key: string) => analyzeHarmony({ task: "suggest-progression", key, romanNumerals: ["I", "VI"] });
-    expect(ask("D minor")).toContain("Numerals count along the D minor scale: VI is Bb.");
-    expect(ask("D")).not.toContain("count along");
+    expect(ask("D minor")).toContain("VI is Bb, counted along the D minor scale.");
+    expect(ask("D")).not.toContain("counted along");
   });
 
   it("renders supplied roman numerals with minor quality intact", () => {
@@ -278,6 +329,52 @@ describe("analyzeHarmony — suggest-progression", () => {
   });
 });
 
+describe("what is printed can be asked for", () => {
+  const KEYS = ["C", "G", "D", "A", "E", "B", "F#", "Db", "Ab", "Eb", "Bb", "F"].flatMap((tonic) => ["major", "minor", "dorian", "phrygian", "lydian", "mixolydian", "locrian"].map((mode) => `${tonic} ${mode}`));
+  it("a progression is called by the numerals that make it, in every key", () => {
+    let progressions = 0;
+    for (const key of KEYS) for (const [, label, chords] of analyzeHarmony({ task: "suggest-progression", key }).matchAll(/^(\S+) \([^)]*\): (.*)$/gm)) {
+      progressions++;
+      expect(analyzeHarmony({ task: "suggest-progression", key, romanNumerals: label!.split("-") }), `${label} in ${key}`).toContain(`→  ${chords}\n`);
+    }
+    expect(progressions).toBe(4 * KEYS.length);
+  });
+  it("in minor as in major", () => {
+    expect(analyzeHarmony({ task: "suggest-progression", key: "A minor" })).toContain("i-VI-III-VII (pop): Am F C G");
+    expect(analyzeHarmony({ task: "suggest-progression", key: "A minor" })).toContain("iiø7-V7-i7 (jazz cadence): Bm7b5 E7 Am7");
+    expect(analyzeHarmony({ task: "suggest-progression", key: "C" })).toContain("ii7-V7-Imaj7 (jazz cadence): Dm7 G7 Cmaj7");
+    expect(analyzeHarmony({ task: "suggest-progression", key: "D dorian" })).toContain("i-bVI-III-VII (pop): Dm Bb F C");
+  });
+});
+
+describe("a scale over a chord whose key is known", () => {
+  const over = (chords: string[], key?: string) => Object.fromEntries([...analyzeHarmony({ task: "scale-for-chord", chords, ...(key ? { key } : {}) }).matchAll(/^(\S+) \([^)]*\) → (.*?): (.*?)(?: \(.*)?$/gm)].map(([, chord, scale, notes]) => [chord, `${scale}: ${notes}`]));
+  it("over the V7 of a minor key is the fifth mode of its harmonic minor", () => {
+    expect(over(["Am7", "E7"])).toEqual({ Am7: "A minor: A B C D E F G", E7: "E phrygian dominant: E F G# A B C D" });
+    expect(over(["E7"], "A minor").E7).toBe("E phrygian dominant: E F G# A B C D");
+    expect(over(["G7b9"], "C minor").G7b9).toBe("G phrygian dominant: G Ab B C D Eb F");
+    expect(analyzeHarmony({ task: "scale-for-chord", chords: ["Bm7b5", "E7", "Am7"] })).toContain('.scale("<B4:locrian E4:phrygian:dominant A4:minor>")');
+  });
+  it("and only there", () => {
+    expect(over(["E7"]).E7).toBe("E mixolydian: E F# G# A B C# D");
+    expect(over(["E7"], "A major").E7).toMatch(/^E mixolydian/);
+    expect(over(["D7"], "A minor").D7).toMatch(/^D mixolydian/);
+    // Dorian has a B, and the harmonic minor on D a B flat.
+    expect(over(["A7"], "D dorian").A7).toMatch(/^A mixolydian/);
+    expect(over(["E7#9"], "A minor")["E7#9"]).toMatch(/^E altered/);
+  });
+  it("has the notes of the key, wherever the chord belongs to it", () => {
+    let inside = 0;
+    for (const tonic of ["C", "F#", "Bb", "A"]) for (const mode of ["major", "minor", "dorian", "mixolydian"]) {
+      const key = `${tonic} ${mode}`, rows = analyzeHarmony({ task: "key-chords", key }), scale = /Scale: (.*)/.exec(rows)![1]!.split(" ").sort().join(" ");
+      const sevenths = /ABC chord symbols: (.*)/.exec(rows)![1]!.replaceAll('"', "").split(" ");
+      for (const said of Object.values(over(sevenths, key))) { inside++; expect(said.split(": ")[1]!.split(" ").sort().join(" "), `${said} in ${key}`).toBe(scale); }
+    }
+    expect(inside).toBe(4 * 4 * 7);
+  });
+  it("says when it cannot read the key", () => expect(analyzeHarmonyResult({ task: "scale-for-chord", chords: ["E7"], key: "a moll" })).toMatchObject({ ok: false, text: expect.stringContaining('Could not read the key "a moll"') }));
+});
+
 describe("analyzeHarmony — scale-for-chord", () => {
   it("maps each chord quality to its chord scale", () => {
     const text = analyzeHarmony({
@@ -297,7 +394,7 @@ describe("analyzeHarmony — scale-for-chord", () => {
       chords: ["G7", "nonsense"],
     });
     expect(text).toContain("G mixolydian");
-    expect(text).toContain("Ignored unreadable chords: nonsense.");
+    expect(text).toContain('Ignored unreadable chords: "nonsense".');
   });
 
   it("needs chords", () => {
@@ -325,9 +422,8 @@ describe("analyzeHarmony — scale-for-chord", () => {
 
 describe("scale names are real in BOTH tonals", () => {
   // Strudel's `.scale("C:whole:tone")` does `name.replaceAll(":", " ")` and hands
-  // the result to the tonal copy bundled in @strudel/repl — an OLDER tonal than
-  // ours (it spells a few scales differently, e.g. `neopolitan`). A name we emit
-  // has to resolve in our tonal AND appear in the pinned bundle's list.
+  // the result to the tonal Strudel is made with — an OLDER one than ours. A name
+  // we emit has to resolve in our tonal AND appear in that one's list.
   const strudelNames: Set<string> = new Set(
     (
       JSON.parse(
@@ -635,7 +731,7 @@ describe("H3 — the Strudel snippets are ones Strudel can play", () => {
     it("keeps the root's spelling and the slash bass", () => {
       expect(irealChordSymbol("Bbmaj7")).toBe("Bb^7");
       expect(irealChordSymbol("F#m7")).toBe("F#m7");
-      expect(irealChordSymbol("Cmaj7/E")).toBe("C^7/E");
+      expect(irealChordSymbol("Cmaj7/E")).toBe("C^7");
     });
 
     it("says no rather than guessing", () => {

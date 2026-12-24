@@ -1,0 +1,258 @@
+/**
+ * @file Somebody's own sounds: a file, a few seconds of the microphone, a score of ours. Each has a
+ * name for `s()`, stays on this device, and is there again tomorrow, where the browser lets us keep it.
+ *
+ * Its name is `mine`, or begins with `my_`. So whoever gets such a piece without the sound can be told
+ * what is missing, and hears something in its place.
+ */
+import type { Cue, Instrument } from "../engine.js";
+import type { Shaping } from "../instruments.js";
+import { firstLine, folded, prepare, type Prepared } from "./prepare.js";
+import { recording, type Take } from "./recording.js";
+
+export type From = "file" | "microphone" | "score";
+
+export interface OwnSound {
+  name: string;
+  /** What the file was called, or what somebody wrote. */
+  title: string;
+  from: From;
+  seconds: number;
+  pitch: number | null;
+  /** Shares of the whole at which something begins. */
+  cuts: number[];
+  /** A line of code to begin with. */
+  line: string;
+  /** It was longer than a sound can be here, and ends early. */
+  shortened: boolean;
+}
+
+/** What is kept: the sound as it was prepared, in 16 bits. */
+export interface Kept extends OwnSound { rate: number; channels: Int16Array[]; at: number }
+
+export interface Keep {
+  all(): Promise<Kept[]>;
+  put(sound: Kept): Promise<void>;
+  delete(name: string): Promise<void>;
+}
+
+/** 200 MB is what a phone gives without asking; ours are to leave room for others. */
+export const MOST_BYTES = 80_000_000;
+
+const OWN = /^(mine|my_\w+)$/i;
+export const isOwnName = (sound: string): boolean => OWN.test(sound);
+
+/** `mine` for the first, then after what it is called: "Kitchen door.wav" is `my_kitchen_door`. */
+export function nameFor(title: string, taken: (name: string) => boolean): string {
+  if (!taken("mine")) return "mine";
+  const stem = title.replace(/\.[a-z0-9]{1,5}$/i, "").normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 24).replace(/_+$/, "") || "sound";
+  const name = `my_${stem.replace(/^my_/, "")}`;
+  for (let i = 1; ; i++) { const it = i === 1 ? name : `${name}_${i}`; if (!taken(it)) return it; }
+}
+
+export interface AddOptions {
+  /** By default after its title: `nameFor`. */
+  name?: string;
+  /** A score: it is so many bars and lasts so long, and what rings after that goes over its beginning. */
+  score?: { bars: number; seconds: number };
+}
+
+export interface OwnSoundsOptions {
+  register(name: string, instrument: Instrument): void;
+  shaping: Shaping;
+  /** To decode and to make buffers with. */
+  context(): BaseAudioContext;
+  /** Where they stay. Nothing is kept without it. */
+  keep?: Keep | null;
+}
+
+export class OwnSounds {
+  private readonly here = new Map<string, { sound: OwnSound; take: Take; bytes: number }>();
+  private readonly known = new Set<string>();
+
+  constructor(private readonly options: OwnSoundsOptions) {}
+
+  list(): OwnSound[] { return [...this.here.values()].map(({ sound }) => sound); }
+  has(name: string): boolean { return this.here.has(name.toLowerCase()); }
+
+  /** All that was kept. What cannot be read is left where it is. */
+  async restore(): Promise<OwnSound[]> {
+    const kept = await (this.options.keep?.all() ?? Promise.resolve([])).catch(() => []);
+    for (const { rate, channels, at: _, ...sound } of kept.sort((a, b) => a.at - b.at)) {
+      if (!this.here.has(sound.name)) this.put(sound, { rate, channels: channels.map((c) => Float32Array.from(c, (v) => v / 32767)) });
+    }
+    return this.list();
+  }
+
+  /**
+   * Bytes of a sound file, or sound. Rejects with words for the person: when it is no sound, when
+   * there is nothing in it. `kept` is false when it will be gone with this page.
+   */
+  async add(title: string, audio: ArrayBuffer | AudioBuffer, from: From, { score, name }: AddOptions = {}): Promise<OwnSound & { kept: boolean }> {
+    let buffer: AudioBuffer;
+    try {
+      buffer = audio instanceof ArrayBuffer ? await this.options.context().decodeAudioData(audio) : audio;
+    } catch {
+      throw new Error(`"${title}" cannot be read as sound here. WAV, MP3 and M4A work everywhere.`);
+    }
+    const raw = { rate: buffer.sampleRate, channels: Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c)) };
+    const made = score ? prepare(folded(raw, score.seconds), { whole: true }) : prepare(raw);
+    if (!made) throw new Error(from === "microphone" ? "The microphone heard nothing." : `There is nothing to hear in "${title}".`);
+    const key = (name ?? nameFor(title, (it) => this.has(it))).toLowerCase();
+    if (!isOwnName(key)) throw new Error(`An own sound is called "mine", or begins with "my_": "${key}" does not.`);
+    const { seconds, pitch, cuts, shortened } = made;
+    const sound: OwnSound = { name: key, title, from, seconds, pitch, cuts, shortened, line: firstLine(key, made, score?.bars) };
+    this.put(sound, made);
+    return { ...sound, kept: await this.store(sound, made) };
+  }
+
+  async remove(name: string): Promise<void> {
+    this.here.delete(name.toLowerCase());
+    await this.options.keep?.delete(name.toLowerCase()).catch(() => {});
+  }
+
+  /** For a rendering, a picture of its wave, or to send it along with a piece. */
+  take(name: string): Take | null { return this.here.get(name.toLowerCase())?.take ?? null; }
+
+  /**
+   * For the names in a piece that are somebody else's own. Each gets a stand-in, so that its rhythm and
+   * its tune are still there, and the sentence says so. Null when nothing is missing.
+   */
+  standIn(names: Iterable<string>): string | null {
+    const gone = [...new Set([...names].map((name) => name.toLowerCase()))].filter((name) => isOwnName(name) && !this.has(name));
+    if (!gone.length) return null;
+    for (const name of gone) this.know(name);
+    const [first] = gone, all = gone.map((name) => `"${name}"`).join(", ");
+    return gone.length === 1 ? `${all} is a sound from the device where this piece was made. A plain knock or tone plays in its place; load a sound of your own as "${first}" to replace it.`
+      : `${all} are sounds from the device where this piece was made. Plain knocks and tones play in their place.`;
+  }
+
+  private put(sound: OwnSound, { channels, rate }: Pick<Prepared, "channels" | "rate">): void {
+    const buffer = this.options.context().createBuffer(channels.length, channels[0]!.length, rate);
+    channels.forEach((channel, c) => buffer.copyToChannel(channel as Float32Array<ArrayBuffer>, c));
+    this.here.set(sound.name, { sound, take: { buffer, pitch: sound.pitch }, bytes: channels.length * channels[0]!.length * 2 });
+    this.know(sound.name);
+  }
+
+  /** Once for each name: what it plays is looked up when it plays. */
+  private know(name: string): void {
+    if (this.known.has(name)) return;
+    this.known.add(name);
+    const own = recording(() => this.take(name), this.options.shaping), other = recording(() => this.knock(), this.options.shaping);
+    const instead = (cue: Cue): Cue => {
+      // A slice from the middle of something else would be nothing at all of a knock.
+      const { begin: _b, end: _e, speed: _s, unit: _u, loop: _l, clip: _c, ...controls } = cue.controls;
+      return { ...cue, controls };
+    };
+    this.options.register(name, {
+      load: (cue, others) => (this.has(name) ? own.load!(cue, others) : Promise.resolve()),
+      play: (cue, context, others) => (this.has(name) ? own.play(cue, context, others) : other.play(instead(cue), context, others)),
+    });
+  }
+
+  private knocking: Take | undefined;
+  private knock(): Take {
+    if (!this.knocking) {
+      const rate = 44_100, buffer = this.options.context().createBuffer(1, rate / 4, rate), data = buffer.getChannelData(0), hz = 440 * 2 ** (-9 / 12);
+      for (let i = 0; i < data.length; i++) { const t = i / rate; data[i] = 0.3 * Math.min(1, t / 0.001) * Math.exp(-t / 0.045) * (Math.sin(2 * Math.PI * hz * t) + 0.35 * Math.sin(2 * Math.PI * 2.76 * hz * t) * Math.exp(-t / 0.01)); }
+      this.knocking = { buffer, pitch: 60 };
+    }
+    return this.knocking;
+  }
+
+  /** False when it is not kept: no room, or a frame that may keep nothing. */
+  private async store(sound: OwnSound, { channels, rate }: Prepared): Promise<boolean> {
+    const { keep } = this.options;
+    if (!keep) return false;
+    if ([...this.here.values()].reduce((sum, { bytes }) => sum + bytes, 0) > MOST_BYTES) return false;
+    try {
+      await keep.put({ ...sound, rate, channels: channels.map((c) => Int16Array.from(c, (v) => Math.round(Math.max(-1, Math.min(1, v)) * 32767))), at: Date.now() });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+/** The browser's own database. Null where a frame may not have one. */
+export function browserKeep(factory: IDBFactory | undefined = globalOr(() => globalThis.indexedDB)): Keep | null {
+  if (!factory) return null;
+  const SOUNDS = "sounds";
+  let opening: Promise<IDBDatabase> | undefined;
+  const open = () => (opening ??= new Promise<IDBDatabase>((resolve, reject) => {
+    const asked = factory.open("music-studio-sounds", 1);
+    asked.onupgradeneeded = () => asked.result.createObjectStore(SOUNDS, { keyPath: "name" });
+    asked.onsuccess = () => resolve(asked.result);
+    asked.onerror = () => reject(asked.error);
+    // Another tab holds an older one open: rather without than waiting for ever.
+    asked.onblocked = () => reject(new Error("blocked"));
+  }).catch((error: unknown) => { opening = undefined; throw error; }));
+  const within = async <T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> => {
+    const db = await open();
+    return new Promise<T>((resolve, reject) => {
+      const transaction = db.transaction(SOUNDS, mode), request = work(transaction.objectStore(SOUNDS));
+      transaction.oncomplete = () => resolve(request.result);
+      transaction.onabort = transaction.onerror = () => reject(transaction.error ?? request.error);
+    });
+  };
+  return {
+    all: () => within("readonly", (store) => store.getAll() as IDBRequest<Kept[]>),
+    put: async (sound) => void (await within("readwrite", (store) => store.put(sound))),
+    delete: async (name) => void (await within("readwrite", (store) => store.delete(name))),
+  };
+}
+function globalOr<T>(get: () => T): T | undefined {
+  try { return get(); } catch { return undefined; }
+}
+
+// ------------------------------------------------------------ microphone
+
+export interface Listening {
+  /** Until it stops by itself: 8. */
+  seconds?: number;
+  /** 0 to 1, some twenty times a second, for a needle that moves. */
+  onLevel?(level: number): void;
+  /** Stops it early, and what was heard until then is the sound. */
+  until?: AbortSignal;
+}
+
+export const canListen = (): boolean => typeof MediaRecorder !== "undefined" && !!globalThis.navigator?.mediaDevices?.getUserMedia;
+
+/** A few seconds of the microphone, as a file. Rejects with words for the person. The microphone is let go in every case. */
+export async function listen({ seconds = 8, onLevel, until }: Listening = {}, context?: AudioContext): Promise<ArrayBuffer> {
+  if (!canListen()) throw new Error("There is no microphone to be had here.");
+  let stream: MediaStream;
+  try {
+    // As it is in the room: what makes speech clear on the telephone spoils everything else.
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  } catch (error) {
+    const refused = (error as DOMException | undefined)?.name === "NotAllowedError";
+    throw new Error(refused ? "The microphone is not allowed here. Open the piece on its own page, or load a file." : "The microphone could not be opened.");
+  }
+  let needle: ReturnType<typeof setInterval> | undefined, tap: MediaStreamAudioSourceNode | undefined;
+  try {
+    const recorder = new MediaRecorder(stream), parts: Blob[] = [];
+    const done = new Promise<void>((resolve, reject) => { recorder.onstop = () => resolve(); recorder.onerror = () => reject(new Error("The microphone stopped.")); });
+    recorder.ondataavailable = ({ data }) => { if (data.size) parts.push(data); };
+    const stop = () => { if (recorder.state !== "inactive") recorder.stop(); };
+    // Taken away from outside: a call comes in, or the person takes the permission back.
+    stream.getAudioTracks()[0]?.addEventListener("ended", stop);
+    recorder.start();
+    if (onLevel && context) {
+      // Longer than from one look to the next, or a clap falls between two of them.
+      const meter = context.createAnalyser(), wave = new Float32Array((meter.fftSize = 4096));
+      tap = context.createMediaStreamSource(stream);
+      tap.connect(meter);
+      needle = setInterval(() => { meter.getFloatTimeDomainData(wave); onLevel(Math.min(1, wave.reduce((most, v) => Math.max(most, Math.abs(v)), 0))); }, 50);
+    }
+    const timer = setTimeout(stop, seconds * 1000);
+    if (until?.aborted) stop();
+    until?.addEventListener("abort", stop, { once: true });
+    await done.finally(() => { clearTimeout(timer); until?.removeEventListener("abort", stop); });
+    return await new Blob(parts, { type: recorder.mimeType }).arrayBuffer();
+  } finally {
+    clearInterval(needle);
+    tap?.disconnect();
+    for (const track of stream.getTracks()) track.stop();
+  }
+}

@@ -5,7 +5,7 @@
 //
 // A play tool's result normally says "…nothing has played yet" on those hosts.
 // With a share URL it can hand over a link that actually plays: the Worker
-// serves the very same standalone page `--render-mode browser` writes to disk.
+// serves the player on a page of its own.
 //
 // Two shapes, same page:
 //
@@ -16,10 +16,6 @@
 // Everything here is pure: no KV, no fetch, no node: imports, no DOM. It is
 // imported by the Worker, by the local stdio server, and by the tests.
 // =============================================================================
-
-// Pure and DOM-free, like everything else here — it is the same transform the
-// widget runs client-side, so the hosted page shows the preset the tool asked for.
-import { applyVisualPreset } from "./visual-presets.js";
 
 /** Largest payload a share param may decode to. Anything bigger is a 413. */
 export const SHARE_PARAM_MAX_BYTES = 64 * 1024;
@@ -233,40 +229,6 @@ export interface ScoreShareArgs {
 
 export type ShareKind = "play" | "score";
 
-/**
- * The raw play-live-pattern arguments, before they are reduced to a share.
- *
- * `visuals` and `theme` exist on the tool but not on the page: the share URL
- * carries only `code`, so a call with `visuals: "hydra-kaleid"` used to produce
- * a widget with a shader and a LINK TO A PAGE WITH NOTHING — the preset never
- * reached the hosted player. `theme` is deliberately dropped instead (it colours
- * the CodeMirror chrome, which the standalone page renders its own way).
- */
-export interface PlayToolArgs {
-  code: string;
-  bpm?: number;
-  title?: string;
-  autoplay?: boolean;
-  visuals?: unknown;
-  theme?: unknown;
-}
-
-/**
- * Reduce play-live-pattern's arguments to the share payload, folding the
- * `visuals` preset into the code the way the widget does client-side.
- *
- * `applyVisualPreset` is a no-op for "none", an unknown value, and for code
- * that already visualises itself, so this is safe to run unconditionally.
- */
-export function toPlayShareArgs(args: PlayToolArgs): PlayShareArgs {
-  return {
-    code: applyVisualPreset(args.code, args.visuals),
-    bpm: clampShareNumber("bpm", args.bpm),
-    title: args.title,
-    autoplay: args.autoplay,
-  };
-}
-
 export type SharePayload =
   | { kind: "play"; args: PlayShareArgs }
   | { kind: "score"; args: ScoreShareArgs };
@@ -467,7 +429,7 @@ export function isValidShareId(id: string): boolean {
  * to, and `frame-ancestors 'none'` stops the page being framed elsewhere.
  *
  * `dataScripts` adds `data:` to `script-src`, which `AudioWorklet.addModule()`
- * is checked against. `@strudel/repl@1.3.0` loads superdough's worklets from a
+ * is checked against. superdough loads its worklets from a
  * hard-coded `data:text/javascript;base64,…` URL (there is no hook to point it
  * elsewhere), so without it supersaw, pulse, bytebeat, crush, coarse, shape and
  * the ladder filter/LFO/envelope were silent on the Strudel page while the

@@ -1,62 +1,7 @@
-:root {
-  --color-bg: #ffffff;
-  --color-text: #1f2937;
-  --color-text-muted: #6b7280;
-  --color-primary: #2563eb;
-  --color-selection: #c2410c;
-  --color-success: #10b981;
-  --color-danger: #ef4444;
-  --color-card-bg: #f9fafb;
-  --color-border: #e5e7eb;
-}
+/* The sheet player: the marks of src/marks, set out as one page that scrolls under its band. */
 
-/* Dark palette — shared by OS preference and host-driven theme. */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-bg: #111827;
-    --color-text: #f9fafb;
-    --color-text-muted: #9ca3af;
-    --color-primary: #3b82f6;
-    --color-selection: #fb923c;
-    --color-success: #34d399;
-    --color-danger: #f87171;
-    --color-card-bg: #1f2937;
-    --color-border: #374151;
-  }
-}
-
-/* Host-driven theme (applyDocumentTheme sets data-theme on <html>).
-   Explicit attribute wins over the OS media query so an in-app theme
-   different from the OS renders correctly. */
-:root[data-theme="dark"] {
-  --color-bg: #111827;
-  --color-text: #f9fafb;
-  --color-text-muted: #9ca3af;
-  --color-primary: #3b82f6;
-  --color-selection: #fb923c;
-  --color-success: #34d399;
-  --color-danger: #f87171;
-  --color-card-bg: #1f2937;
-  --color-border: #374151;
-}
-
-:root[data-theme="light"] {
-  --color-bg: #ffffff;
-  --color-text: #1f2937;
-  --color-text-muted: #6b7280;
-  --color-primary: #2563eb;
-  --color-selection: #c2410c;
-  --color-success: #10b981;
-  --color-danger: #ef4444;
-  --color-card-bg: #f9fafb;
-  --color-border: #e5e7eb;
-}
-
-/* Never let the document itself pan sideways. If anything ever ends up wider
-   than the frame (a WebKit layout quirk, a long label), iOS otherwise pans the
-   WHOLE widget, cutting off the left of everything; clipping the overflow keeps
-   the rest in place. `clip` (not `hidden`) where supported, so no scroll
-   container is created. text-size-adjust stops iOS inflating small text. */
+/* Never let the document itself pan sideways: iOS otherwise pans the whole widget,
+   cutting off the left of everything. `clip` where supported, so no scroll container is made. */
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
@@ -64,165 +9,108 @@ html {
   overflow-x: clip;
 }
 
-html,
-body {
-  margin: 0;
-  padding: 0;
-  background: var(--color-bg);
-  color: var(--color-text);
-}
-
 .main {
-  width: 100%;
-  margin: 0 auto;
-  /* The gutter plus the host's safe-area insets (applySafeAreaInsets). */
-  padding: calc(8px + var(--safe-top, 0px)) calc(8px + var(--safe-right, 0px))
-    calc(8px + var(--safe-bottom, 0px)) calc(8px + var(--safe-left, 0px));
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  /* Inline: grow with the score up to this cap, then the sheet scrolls inside
-     it. Set from the host's containerDimensions / the screen by
-     applyFrameSize() (src/frame-size.ts) — never from vh, which in a frame the
-     host sizes to our own report is a feedback loop, not the screen. */
+  width: 100%;
+  /* A line of music longer than this is hard to follow back to the next. */
+  --side: max(4px, (100vw - 1040px) / 2);
+  /* A little air, plus the host's safe-area insets (applySafeAreaInsets). */
+  padding: calc(14px + var(--safe-top, 0px)) calc(var(--side) + var(--safe-right, 0px))
+    0 calc(var(--side) + var(--safe-left, 0px));
+  /* Inline: grow with the page up to this cap, then scroll inside it. Set from the
+     host's containerDimensions / the screen by applyFrameSize() (src/frame-size.ts),
+     never from vh, which in a frame the host sizes to our own report is a feedback
+     loop, not the screen. */
   max-height: var(--frame-max-height, none);
-  /* Safety net: if the chrome, an open editor and the score's floor together
-     exceed the cap (a phone, a 420px host cap), scroll the column rather than
-     push the score out of the frame, where it used to vanish entirely. */
-  overflow-x: hidden;
-  overflow-y: auto;
+  overflow: hidden auto;
+  --frame: var(--frame-max-height, var(--frame-height, 100vh));
+  --stage-h: clamp(130px, calc(var(--frame) * 0.34), 250px);
 }
+.main > * { flex: none; }
+/* Fullscreen or a fixed-height container: fill it. */
+:root[data-frame="fill"] .main { height: var(--frame-height, 100vh); max-height: none; --stage-h: clamp(130px, calc(var(--frame) * 0.36), 380px); }
 
-/* Fullscreen or a fixed-height container: fill it; the sheet takes the rest. */
-:root[data-frame="fill"] .main {
-  height: var(--frame-height, 100vh);
-  max-height: none;
+/* ---- The foot ---- */
+
+.main > .foot { position: sticky; z-index: 3; bottom: 0; order: 1; margin-top: auto; padding-bottom: calc(6px + var(--safe-bottom, 0px)); }
+/* The line is where the music ends, under the words that stand over the strip too. */
+@media (max-width: 960px) {
+  .foot .answer:not(:empty) { border-top: 1px solid var(--rule); }
+  .main > .foot:has(.answer:not(:empty)) { border-top-color: transparent; }
 }
+.beat { fill: currentColor; margin-right: 0.12em; vertical-align: -3px; }
+@media (max-width: 600px) { .foot .beat, .foot .equals { display: none; } }
 
-/* The controls: what it is, where it is, how it sounds. */
-.header { display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
-.piece-title { margin: 0; font-size: 1rem; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
-.status { min-height: 1.25em; font-size: 0.8125rem; color: var(--color-text-muted); }
-.status.error { color: var(--color-danger); }
+/* ---- The band ---- */
 
-.transport { display: flex; align-items: center; gap: 10px; }
-.play {
-  flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%;
-  background: var(--color-primary); color: var(--color-bg); cursor: pointer; transition: transform 0.12s ease;
+/* It stays at the top and gives way as the score comes up (SheetView.settle). */
+.main > .stage { position: sticky; z-index: 2; top: 0; padding-top: 12px; pointer-events: none; }
+.main > .stage :is(canvas, .press, .choice) { pointer-events: auto; }
+.main > .stage.close { --stage-h: clamp(150px, calc(var(--frame) * 0.44), 330px); }
+:root[data-frame="fill"] .main > .stage.close { --stage-h: clamp(150px, calc(var(--frame) * 0.5), 560px); }
+.main > .stage .stage-picture { max-height: var(--most, none); }
+.stage-room { transform: scale(var(--small, 1)); transform-origin: 50% 0; }
+.main > .stage > .stage-caption { transform: translateY(var(--up, 0)); }
+.stage.over > .stage-caption { box-shadow: 0 1px var(--rule); }
+/* Too short for both: the music is what it was opened for. */
+:root[data-short] :is(.stage-room, .stage-zoom) { display: none; }
+
+/* ---- The heading ---- */
+
+.main .heading { margin-top: 8px; }
+.heading .choice, .heading .part { font-style: italic; }
+.players { display: inline-flex; flex-wrap: wrap; column-gap: 1.1em; }
+
+.mistake { margin: 6px 0 6px var(--margin); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+
+/* ---- The score ---- */
+
+.sheet-section { margin-left: var(--margin); padding-top: 6px; }
+.sheet-section:focus-visible { outline-offset: 0; }
+#sheet-music { position: relative; }
+#sheet-music:empty { min-height: 90px; }
+.system, .words { position: relative; }
+.system + .system { margin-top: 6px; }
+.bar { position: absolute; left: 4px; line-height: 38px; }
+.name.tacet { opacity: 1; }
+/* The speaker beside every name says the same thing: once is enough, and again where it is off, or under a hand. */
+.name:not(.part, :hover, [data-state="silent"], [data-state="yours"]) .sign { visibility: hidden; }
+
+/* ---- The last lines ---- */
+
+.more { display: flex; flex-wrap: wrap; column-gap: 1.6em; }
+
+/* ---- The notation ---- */
+
+/* The text lies twice on the same place: once to be written in, and under it, in colour, to be lit with the staff. */
+.notation { position: relative; margin: 14px 0 0 var(--margin); }
+.notation > * { display: block; width: 100%; margin: 0; padding: 0; border: 0; font: 400 12.5px/1.75 var(--mono); letter-spacing: 0; tab-size: 2; white-space: pre-wrap; overflow-wrap: anywhere; }
+.notation pre { color: var(--ink); pointer-events: none; }
+.notation textarea { position: absolute; inset: 0; height: 100%; resize: none; overflow: hidden; background: none; color: transparent; caret-color: var(--ink); outline: 0; border-radius: 0; }
+.notation textarea::selection { background: var(--glow); }
+/* iOS zooms into anything smaller than this. */
+@media (pointer: coarse) { .notation > * { font-size: 16px; } }
+::highlight(sounding) { color: var(--sound-word); }
+.notation:not(.bars) .whole-text { display: none; }
+
+/* Or each bar has its own text under it (src/sheet/under.ts), and the box that is written in lies unseen where the caret is. */
+.notation.bars { position: static; }
+.notation.bars pre { display: none; }
+.notation.bars textarea { inset: auto; width: 2px; padding: 0; opacity: 0; white-space: pre; font-size: 16px; pointer-events: none; scroll-margin: 90px 0 130px; }
+.notation.bars .whole-text { font: inherit; }
+.written .system { padding-bottom: 30px; }
+.written .mistake { margin-left: 0; }
+.cell { position: absolute; bottom: 0; min-width: 8px; min-height: 30px; margin: 0; padding: 6px 0; overflow: hidden; text-overflow: ellipsis; color: var(--quiet); font: 400 12px/18px var(--mono); white-space: pre; cursor: text; }
+.cell.here { z-index: 1; overflow: visible; background: var(--ground); color: var(--ink); }
+.cell.line { position: relative; color: var(--ink); }
+.caret { position: absolute; top: 7px; width: 1px; height: 16px; background: var(--ink); pointer-events: none; animation: caret 1.1s steps(1) infinite; }
+@keyframes caret { 50% { opacity: 0; } }
+::highlight(picked) { background-color: var(--glow); }
+
+@media (max-width: 600px) {
+  .main { --stage-h: clamp(110px, calc(var(--frame) * 0.3), 200px); }
 }
-.play svg { width: 22px; height: 22px; fill: currentColor; }
-.play:active { transform: scale(0.94); }
-.clock { flex: none; min-width: 2.4em; font-size: 0.8125rem; font-variant-numeric: tabular-nums; color: var(--color-text-muted); }
-#length { text-align: right; }
-.fullscreen { flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--color-text-muted); font-size: 1.125rem; line-height: 1; cursor: pointer; }
-.fullscreen[hidden] { display: none; }
-.fullscreen:hover { color: var(--color-text); }
-.seek { flex: 1; min-width: 0; height: 28px; margin: 0; appearance: none; background: none; cursor: pointer; }
-.seek::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--color-primary) var(--done, 0%), var(--color-border) 0); }
-.seek::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--color-primary) var(--done, 0%), var(--color-border) 0); }
-.seek::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: var(--color-primary); }
-.seek::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--color-primary); }
-
-.toolbar { display: flex; flex-wrap: wrap; gap: 6px; }
-.toolbar[hidden], .transport[hidden], .chip[hidden] { display: none; }
-.chip {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 11px; border: 1px solid var(--color-border); border-radius: 16px;
-  background: var(--color-card-bg); color: var(--color-text); font: 500 0.8125rem/1 var(--font-sans, system-ui, sans-serif); white-space: nowrap; cursor: pointer;
-}
-.chip:hover { border-color: color-mix(in srgb, var(--color-text) 35%, transparent); }
-.chip:disabled { opacity: 0.5; cursor: default; }
-.chip[aria-pressed="true"] { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-bg); }
-.chip select { max-width: 9.5em; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-overflow: ellipsis; cursor: pointer; }
-.chip select option { color: CanvasText; background: Canvas; }
-.control-label { font-size: 0.75rem; font-weight: 400; color: var(--color-text-muted); }
-.tempo { gap: 0; padding: 0; cursor: default; }
-.tempo button { min-height: 30px; padding: 0 10px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-.tempo .pace { min-width: 4.6em; padding: 0; font-variant-numeric: tabular-nums; }
-/* A muted part reads as switched off, not merely unpressed. */
-.part { min-height: 26px; padding: 0 10px; font-size: 0.75rem; }
-.part[aria-pressed="true"] { background: color-mix(in srgb, var(--color-text) 9%, transparent); border-color: transparent; color: var(--color-text); }
-.part[aria-pressed="false"] { background: none; text-decoration: line-through; color: var(--color-text-muted); }
-:is(.play, .fullscreen, .chip, .chip select, .tempo button, .seek):focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
-.chip:has(select:focus-visible) { outline: 2px solid var(--color-primary); outline-offset: 2px; }
-.chip select:focus-visible { outline: 0; }
-@media (pointer: coarse) { .chip { min-height: 38px; border-radius: 19px; } .part { min-height: 34px; } .tempo button { min-height: 36px; padding: 0 13px; } .play { width: 46px; height: 46px; } }
-
-/* ABC source editor (collapsible pane between the toolbar and the score) */
-.editor-pane {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-/* `display: flex` above would otherwise defeat the `hidden` attribute. */
-.editor-pane[hidden] {
-  display: none;
-}
-
-.abc-editor {
-  width: 100%;
-  box-sizing: border-box;
-  /* ~6 rows; `rows="6"` is the no-CSS floor, this is the visual one. */
-  min-height: 9.5rem;
-  /* A hand-resized editor may take at most 40% of the frame budget, so the
-     score keeps the rest. */
-  max-height: calc(var(--frame-max-height, var(--frame-height, 100vh)) * 0.4);
-  resize: vertical;
-  padding: 8px 10px;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  background: var(--color-card-bg);
-  color: var(--color-text);
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas,
-    "Liberation Mono", monospace);
-  font-size: 0.8125rem;
-  line-height: 1.5;
-  tab-size: 2;
-  /* Soft-wrap rather than scroll horizontally. ABC is line-oriented and
-     `white-space: pre` would read better, but the widget iframe is often only
-     ~400px wide: a long tune line then runs off to the right with no visible
-     affordance, and the box looks empty. Wrapping keeps every character
-     reachable; newlines and leading spaces still survive verbatim. */
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  overflow-x: hidden;
-}
-
-.abc-editor:focus {
-  outline: 2px solid var(--color-primary);
-  outline-offset: -1px;
-}
-
-/* Inline parse feedback, directly under the textarea. */
-.editor-message {
-  margin: 0;
-  font-size: 0.8125rem;
-  line-height: 1.4;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  color: var(--color-danger);
-}
-
-/* The page is up all the same, so don't shout. */
-.editor-message.warn {
-  color: var(--color-text-muted);
-}
-
-.editor-hint {
-  margin: 0;
-  font-size: 0.75rem;
-  color: var(--color-text-muted);
-}
-
-/* The page, and the one thing here that scrolls. It takes whatever height is left.
-   Nothing on the page is cut at its edge: long words over a last bar run into the margin. */
-.sheet-section {
-  flex: 1 1 auto; min-height: 140px; padding: 16px; border: 1px solid var(--color-border); border-radius: 10px;
-  background: var(--color-card-bg); overflow: hidden auto;
-}
-.sheet-section:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
-#sheet-music { width: 100%; }
-#sheet-music:empty { min-height: 120px; }
-.footer { padding: 2px 4px; font-size: 0.6875rem; }
-.footer a { color: var(--color-text-muted); }
+/* The studio's preview of a change is for listening only. */
+:root[data-audition] .last { display: none; }

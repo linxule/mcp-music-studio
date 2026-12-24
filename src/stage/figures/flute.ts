@@ -1,6 +1,5 @@
 /** @file Stage figures: flute (split from src/stage/figures.ts; see its header for conventions). */
-import "./flute.css";
-import { box, decal, lathe, part, prism, rotate, translate, type Face, type Part, type Vec3 } from "../iso";
+import { box, decal, lathe, part, prism, rotate, translate, type Face, type Part, type Vec3 } from "../solids";
 import { FLUTE } from "../fingerings";
 import { RAD, cell, flatDecal, pCyl, pLathe, pRod, woodwindLight, woodwindPitch, type Figure, type P2 } from "./common";
 
@@ -92,35 +91,34 @@ function arcBand(x0: number, x1: number, a0: number, a1: number, r0: number, r1:
 }
 
 const ring = (x0: number, x1: number, r: number, inner: number) =>
-  pLathe("silver", "x", [0, Z], [[inner, x0], [r, x0 + 0.1], [r, x1 - 0.1], [inner, x1]], 22, [1, 2], { pri: 1, shadow: false });
+  pLathe("silver", "x", [0, Z], [[inner, x0], [r, x0 + 0.1], [r, x1 - 0.1], [inner, x1]], 22, [1, 2]);
 
 export function flute(): Figure {
   const parts: Part[] = [];
   const [hy, hz] = yz(ROD_A, ROD_R), [ty, tz] = yz(THUMB_A, THUMB_R);
 
   // ---- The tube: crown, head joint, joints, body, foot ----
-  parts.push(pLathe("silver", "x", [0, Z], [[0.55, 0], [0.95, 0.12], [1.28, 0.42], [1.4, 0.72], [1.4, 1.2], [1.3, 1.24], [1.3, 1.6]], 22, [4, 5], { pri: 1, shadow: "flute" }));
+  parts.push(pLathe("silver", "x", [0, Z], [[0.55, 0], [0.95, 0.12], [1.28, 0.42], [1.4, 0.72], [1.4, 1.2], [1.3, 1.24], [1.3, 1.6]], 22, [4, 5]));
   const head: P2[] = Array.from({ length: 7 }, (_, i) => [1.22 + 0.16 * Math.sqrt(i / 6), 1.6 + (17.8 * i) / 6]);
-  parts.push(pLathe("silver", "x", [0, Z], head, 22, [], { pri: 1, shadow: "flute" }));
+  parts.push(pLathe("silver", "x", [0, Z], head, 22, []));
   parts.push(ring(19.4, 21.0, 1.52, 1.38));
-  parts.push(pCyl("silver", "x", [0, Z], R, R, 21.0, 53.0, 22, { pri: 1, shadow: "flute" }));
+  parts.push(pCyl("silver", "x", [0, Z], R, R, 21.0, 53.0, 22));
   parts.push(ring(53.0, 54.4, 1.5, R));
-  parts.push(pCyl("silver", "x", [0, Z], R, R, 54.4, 65.9, 22, { pri: 1, shadow: "flute" }));
+  parts.push(pCyl("silver", "x", [0, Z], R, R, 54.4, 65.9, 22));
   parts.push(pLathe("silver", "x", [0, Z], [[R, 65.9], [1.48, 66.0], [1.48, 66.8], [1.42, 66.9]], 22, [1, 2], {
-    pri: 1, shadow: false,
     decals: [decal([66.9, 0, Z], [0, -1, 0], [0, 0, -1], `<circle class="fl-bore" r="1.3"/>`, [-1.42, -1.42, 1.42, 1.42])],
   }));
 
   // ---- Lip plate (flatter than the tube, oval in plan), riser, embouchure ----
   const EX = 6, RH = 1.25, PR = 2.4, PT = 0.13, pcz = Z + RH + 0.03 - PR;
-  parts.push(part("silver", arcBand(EX - 2.5, EX + 2.5, 90 - 40, 90 + 40, PR, PR + PT, 0, pcz, 12), { pri: 2, sortFaces: true, shadow: false }));
+  parts.push(part("silver", arcBand(EX - 2.5, EX + 2.5, 90 - 40, 90 + 40, PR, PR + PT, 0, pcz, 12)));
   const rise: P2[] = Array.from({ length: 20 }, (_, i) => {
     const t = (i / 20) * Math.PI * 2, c = Math.cos(t), s = Math.sin(t);
     return [EX + Math.sign(c) * Math.abs(c) ** 0.6 * 1.0, Math.sign(s) * Math.abs(s) ** 0.6 * 0.88];
   });
   const riseTop = Z + RH + 0.16 + 0.42;
-  parts.push(part("silver", prism(rise, "z", Z + RH + 0.1, riseTop, true), { pri: 2.5, shadow: false }));
-  parts.push(cell("blow", "blow", 3.5, [flatDecal([EX, 0, riseTop],
+  parts.push(part("silver", prism(rise, "z", Z + RH + 0.1, riseTop, true)));
+  parts.push(cell("blow", "blow", [flatDecal([EX, 0, riseTop],
     `<ellipse class="hit" rx="2.6" ry="1.7"/><rect class="mouth" x="-0.63" y="-0.53" width="1.26" height="1.06" rx="0.42"/><path class="fl-edge" d="M-0.63 -0.1V0.1M0.63 -0.1V0.1"/>`,
     [-2.6, -1.7, 2.6, 1.7])]));
 
@@ -128,24 +126,24 @@ export function flute(): Figure {
   const cupTop = R + 0.8;
   const cup = (key: string | undefined, x: number, r: number, a = 90, style: "ring" | "pearl" | "plain" = "pearl") => {
     const opts = key ? { key, cls: "wkey" } : {};
-    parts.push(part("silver", radial(x, a, [[r * 0.78, R - 0.35], [r * 0.78, R + 0.2]], [], 20), { pri: a === 90 ? 2.1 : 2.3, shadow: false }));
+    parts.push(part("silver", radial(x, a, [[r * 0.78, R - 0.35], [r * 0.78, R + 0.2]], [], 20)));
     const decals = a === 90 && style === "ring"
       ? [flatDecal([x, 0, Z + cupTop], `<path class="fl-point" d="M-0.42 -${r * 0.97}L0 -${r * 0.42}L0.42 -${r * 0.97}Z"/><circle class="ring" r="${r * 0.52}"/><circle class="cuphole" r="${r * 0.36}"/>`, [-r, -r, r, r])]
       : a === 90 && style === "plain"
         ? [flatDecal([x, 0, Z + cupTop], `<circle class="fdot" r="0.12"/>`, [-r, -r, r, r])] : [];
     parts.push(part("silver", radial(x, a, [[r - 0.1, R + 0.2], [r, R + 0.3], [r, R + 0.62], [r - 0.14, R + 0.77], [r * 0.82, cupTop]], [1], 24), {
-      ...opts, pri: a === 90 ? 3 : 2.4, shadow: false, decals,
+      ...opts, decals,
     }));
     if (style === "pearl") {
-      parts.push(part("silver", radial(x, a, [[0.36, cupTop], [0.36, cupTop + 0.07], [0.28, cupTop + 0.18], [0.1, cupTop + 0.25]], [1], 12), { ...opts, pri: a === 90 ? 3.3 : 2.6, shadow: false }));
+      parts.push(part("silver", radial(x, a, [[0.36, cupTop], [0.36, cupTop + 0.07], [0.28, cupTop + 0.18], [0.1, cupTop + 0.25]], [1], 12), opts));
     }
-    if (a === 90) parts.push(pRod("silver", [x, -r * 0.8, Z + R + 0.4], [x, hy + 0.15, hz + 0.05], 0.15, 0.15, 10, { ...opts, pri: 2.2, shadow: false }));
+    if (a === 90) parts.push(pRod("silver", [x, -r * 0.8, Z + R + 0.4], [x, hy + 0.15, hz + 0.05], 0.15, 0.15, 10, opts));
   };
   const hinge = (key: string | undefined, x0: number, x1: number, y = hy, z = hz) =>
-    parts.push(pCyl("silver", "x", [y, z], 0.28, 0.28, x0, x1, 12, { ...(key ? { key, cls: "wkey" } : {}), pri: 2, shadow: false }));
-  const steel = (x0: number, x1: number, y = hy, z = hz) => parts.push(pRod("flsteel", [x0, y, z], [x1, y, z], 0.12, 0.12, 8, { pri: 1.6, shadow: false }));
+    parts.push(pCyl("silver", "x", [y, z], 0.28, 0.28, x0, x1, 12, { ...(key ? { key, cls: "wkey" } : {}) }));
+  const steel = (x0: number, x1: number, y = hy, z = hz) => parts.push(pRod("flsteel", [x0, y, z], [x1, y, z], 0.12, 0.12, 8));
   const post = (x: number, a = ROD_A, r = ROD_R) =>
-    parts.push(part("silver", radial(x, a, [[0.42, R - 0.05], [0.42, R + 0.06], [0.24, R + 0.15], [0.22, r - 0.26], [0.31, r - 0.2], [0.31, r + 0.22], [0.18, r + 0.3]], [1, 2, 3, 4, 5], 12), { pri: 1.7, shadow: false }));
+    parts.push(part("silver", radial(x, a, [[0.42, R - 0.05], [0.42, R + 0.06], [0.24, R + 0.15], [0.22, r - 0.26], [0.31, r - 0.2], [0.31, r + 0.22], [0.18, r + 0.3]], [1, 2, 3, 4, 5], 12)));
 
   // Upper stack, lower stack, and C foot keys (preserving original part order for tie-break stability).
   type StackKey = [string | undefined, number, number, number, "ring" | "pearl" | "plain", number, number];
@@ -153,8 +151,8 @@ export function flute(): Figure {
     for (const [k, x, r, a, st, h0, h1] of items) { cup(k, x, r, a, st); hinge(k, h0, h1); }
   };
   const touchArm = (key: string, x0: number, x1: number, tx: number, a: number) => {
-    parts.push(part("silver", plateAt(x0, x1, 135, 2.42, 1.1, 105), { key, cls: "wkey", pri: 2.5, shadow: false }));
-    parts.push(pRod("silver", pt(tx, a, ROD_R + 0.2), pt(tx, 135, 2.34), 0.13, 0.13, 10, { key, cls: "wkey", pri: 2.2, shadow: false }));
+    parts.push(part("silver", plateAt(x0, x1, 135, 2.42, 1.1, 105), { key, cls: "wkey" }));
+    parts.push(pRod("silver", pt(tx, a, ROD_R + 0.2), pt(tx, 135, 2.34), 0.13, 0.13, 10, { key, cls: "wkey" }));
   };
 
   steel(22.2, 39.5); post(22.2); post(39.5);
@@ -176,10 +174,10 @@ export function flute(): Figure {
   cup("Eb", 55.4, 0.8, 108); hinge("Eb", 54.9, 56.2);
   touchArm("Eb", 53.4, 56.2, 55.7, 139);
   pushStack([["Cs", 59.6, 1.45, 90, "plain", 56.9, 60.65], ["C", 63.4, 1.45, 90, "plain", 60.8, 64.6]]);
-  for (const [key, a, r, toX, pri] of [["Cs", 124, 2.32, 57.5, 2.6], ["C", 150, 2.5, 61.3, 2.4]] as const) {
+  for (const [key, a, r, toX] of [["Cs", 124, 2.32, 57.5], ["C", 150, 2.5, 61.3]] as const) {
     const [ry, rz] = yz(a, r);
-    parts.push(pCyl("silver", "x", [ry, rz], 0.42, 0.42, 56.7, 58.1, 14, { key, cls: "wkey", pri, shadow: false }));
-    parts.push(pRod("silver", [58.1, ry, rz], [toX, hy, hz + 0.2], 0.12, 0.12, 10, { key, cls: "wkey", pri: pri - 0.3, shadow: false }));
+    parts.push(pCyl("silver", "x", [ry, rz], 0.42, 0.42, 56.7, 58.1, 14, { key, cls: "wkey" }));
+    parts.push(pRod("silver", [58.1, ry, rz], [toX, hy, hz + 0.2], 0.12, 0.12, 10, { key, cls: "wkey" }));
   }
 
   // Left thumb: the B lever (keyed) and the B♭ (Briccialdi) lever above it, on their own rod underneath.
@@ -187,10 +185,10 @@ export function flute(): Figure {
   post(23.9, THUMB_A, THUMB_R); post(31.1, THUMB_A, THUMB_R);
   hinge("thumbB", 24.3, 27.8, ty, tz);
   hinge(undefined, 28.0, 30.7, ty, tz);
-  parts.push(part("silver", arcBand(24.5, 27.7, -40, -10, 1.45, 1.62), { key: "thumbB", cls: "wkey", pri: 3, shadow: false }));
-  parts.push(pRod("silver", pt(26.1, -38, 1.5), [26.1, ty, tz + 0.15], 0.14, 0.14, 10, { key: "thumbB", cls: "wkey", pri: 2.2, shadow: false }));
-  parts.push(part("silver", arcBand(27.9, 30.5, -36, -14, 1.68, 1.84), { pri: 3, shadow: false }));
-  parts.push(pRod("silver", pt(29.2, -34, 1.7), [29.2, ty, tz + 0.15], 0.13, 0.13, 10, { pri: 2.2, shadow: false }));
+  parts.push(part("silver", arcBand(24.5, 27.7, -40, -10, 1.45, 1.62), { key: "thumbB", cls: "wkey" }));
+  parts.push(pRod("silver", pt(26.1, -38, 1.5), [26.1, ty, tz + 0.15], 0.14, 0.14, 10, { key: "thumbB", cls: "wkey" }));
+  parts.push(part("silver", arcBand(27.9, 30.5, -36, -14, 1.68, 1.84)));
+  parts.push(pRod("silver", pt(29.2, -34, 1.7), [29.2, ty, tz + 0.15], 0.13, 0.13, 10));
 
   const placed = translate(parts, [2, 6, 0]);
   return {

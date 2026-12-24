@@ -4,13 +4,13 @@
 
 [![npm](https://img.shields.io/npm/v/mcp-music-studio)](https://www.npmjs.com/package/mcp-music-studio) [![CI](https://github.com/linxule/mcp-music-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/linxule/mcp-music-studio/actions/workflows/ci.yml) [![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg)](https://github.com/linxule/mcp-music-studio/blob/main/LICENSE)
 
-チャットの中で、AIアシスタントと一緒に音楽を作れます。曲をお願いすれば、再生も編集もできる楽譜が出てきます。ビートをお願いすれば、ビジュアルつきのライブコーディングプレイヤーが出てきます。そのあと、作品を一緒に編集したり、再生しながらコントロールを動かしたり、AIと交代で演奏したりできます。
+チャットで音楽をお願いすると、バンドが来て演奏してくれます。誰が演奏しているかが見え、鳴っているあいだに音楽を変えられ、あなたの席もあります。
 
-Music Studio は MCP サーバーです。MCP は、AIアシスタントにツールを足すための標準です。Claude など、対応したチャットアプリが必要です。Claude、claude.ai、そのほか MCP Apps に対応したアプリでは、プレイヤーがチャット内に表示されます。Claude Code やそのほかのターミナルアプリでは、ブラウザでプレイヤーを開くリンクが届きます。
+<a href="https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4"><img src="https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/everybody-loud.jpg" alt="鮮やかな赤い床に並ぶ33の楽器を上から見たところ。弦楽器と管楽器が大きな輪をつくり、その中にグランドピアノ、ドラム、コントラバス、ギター、ビブラフォンがある。画面いっぱいに白い大きな文字で Everybody. Loud." width="800"></a>
 
-<a href="https://github.com/linxule/mcp-music-studio/releases/download/v0.5.3/mcp-music-studio-v0.5-live-set-1080p60.mp4"><img src="https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/live-set-stage.gif" alt="Strudelのパターン。ピアノロールをHydraのシェーダーに渡し、続いてStageモードが画面いっぱいに広がる" width="720"></a>
+[映像を見る（音声あり）](https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4)。楽器とその音は、プレイヤーのものです。映像のために、席の配置とカメラの動きは私たちが決めました。
 
-*プレイヤー上のライブセットです。どのセクションも、音楽を流したまま加えた変更です。[フル動画を見る](https://github.com/linxule/mcp-music-studio/releases/download/v0.5.3/mcp-music-studio-v0.5-live-set-1080p60.mp4)。*
+Music Studio は MCP サーバーです。MCP は、AIアシスタントにツールを足すための標準です。Claude など、対応したチャットアプリが必要です。Claude、claude.ai、そのほか MCP Apps に対応したアプリでは、プレイヤーがチャット内に表示されます。Claude Code やそのほかのターミナルアプリでは、ブラウザでプレイヤーを開くリンクが届きます。長い作品のリンクは作品をオンラインに保存するので、AI が先に確認します。
 
 ## 使いはじめる
 
@@ -23,15 +23,32 @@ https://music-studio.linxule.com/mcp
 - **Claude と claude.ai:** Settings（設定）を開き、Connectors（コネクタ）からカスタムコネクタを追加して、URL を貼り付けます。
 - **Claude Code:** `claude mcp add --transport http music-studio https://music-studio.linxule.com/mcp` を実行します。
 
-あとは曲、ビート、ミュージックビデオをお願いするだけです。アカウントは不要です。ブラウザによっては、プレイヤーで一度 Play（再生）をタップするまで音が出ません。
+あとは、自分の言葉で音楽をお願いするだけです。たとえば：
+
+- 「弦楽でゆっくりしたものを。一日が終わったから。」
+- 「皿洗いしながら聴けるものを。」
+- 「ブルースを。私の席も空けておいて。」
+
+アカウントは不要です。ブラウザによっては、プレイヤーで一度 Play（再生）をタップするまで音が出ません。
 
 ## 作れるもの
 
-- **楽譜。** ABC記譜法のスコアを楽譜として描き、128種の General MIDI 楽器のどれでも再生できます。スタイル（ロック、ジャズ、ボサノヴァなど）を足すと、ドラム、ベース、コードがつきます。その場でスコアを編集し、移調し、WAV や MIDI をダウンロードできます。[楽譜について](https://github.com/linxule/mcp-music-studio/blob/main/docs/sheet-music.md)（英語）
-- **ライブコーディング。** [Strudel](https://strudel.cc)（TidalCycles の JavaScript 版）のパターンを、再生しながら書き換えられるエディタで扱えます。ドラムマシン、シンセ、エフェクト、ピアノロール、音楽に追従する Hydra のシェーダー映像。[ライブコーディングについて](https://github.com/linxule/mcp-music-studio/blob/main/docs/live-coding.md)（英語）
+- **楽譜。** ABC記譜法のスコアを楽譜として描き、本物の楽器を録音した音で演奏します。弦楽器、木管楽器、金管楽器、ピアノ、ギター、ハープ、打楽器があり、強弱は楽譜のとおりです。128種の楽器の残りは General MIDI の音で鳴ります。ロック、ジャズ、ボサノヴァなどのスタイルを足すと、バンドが加わります。[楽譜について](https://github.com/linxule/mcp-music-studio/blob/main/docs/sheet-music.md)（英語）
+- **バンド。** Stage（ステージ）にはパートごとの楽器が並び、鳴っているところが、鍵盤の一つ、弦の一本まで光ります。楽譜の横にある名前を押すと、その奏者は休みます。部屋を回したり、好きな奏者に近づいたりできます。
+- **あなたの席。** Play along（一緒に演奏）を押してパートを一つ引き受け、パソコンのキーボード、指、マウス、MIDIキーボードで弾けます。練習のあいだは、テンポを落としたり、数小節を繰り返したりできます。
+- **ライブコーディング。** [Strudel](https://strudel.cc)（TidalCycles の JavaScript 版）のパターンを、再生しながら書き換えられるエディタで扱えます。コードの各行の下に、その行が鳴らす音が見えます。エフェクト、ピアノロール、Hydra のシェーダー映像が音楽に追従します。[ライブコーディングについて](https://github.com/linxule/mcp-music-studio/blob/main/docs/live-coding.md)（英語）
+- **曲づくりのための音。** ドラムキットが10種類、楽器、声、場所、部屋の響きが25種類。タッカーの音から太陽風まであります。どれも自分の音楽に無料で使えます。作者名の表示が必要なものもあります。[短い例を12曲聴く](https://music-studio.linxule.com/listen)（英語）
 - **ミュージックビデオとステージ作品。** パターンのコードは絵を描き、すべての音に反応し、タップに応え、音楽に合わせてセリフを話せます。ガイドのギャラリーには、短編映画、セリフのデュエット、作曲するライフゲームがあります。
 - **一緒に演奏する。** ライブセッションでは、プレイヤーをひとつ開いたままにします。AI はあなたの操作を読み、同じプレイヤーに次の小節から返事を載せます。フェーダー、パッド、スマホの動きがコントロールになります。[一緒に演奏することについて](https://github.com/linxule/mcp-music-studio/blob/main/docs/playing-together.md)（英語）
-- **共有。** スコアやパターンがリンクに収まる大きさなら、返信にフルプレイヤーを開くリンクがつきます。大きな作品は、保存付きのリンクを頼んでください。30日間有効です。
+- **保存と共有。** スコアは音声か MIDI に、パターンは音声、動画、MIDI、楽譜に保存できます。作品がリンクに収まる大きさなら、返信にフルプレイヤーを開くリンクがつきます。長い作品では、AI が保存先のリンクを提案したら承諾するか、自分から頼んでください。リンクは30日間有効で、リンクを知っている人なら誰でも作品を開けます。
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/under-the-bars-dark.gif"><img src="https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/under-the-bars.gif" alt="1行の楽譜と、各小節の下に並ぶABCの文字。音楽が流れ、鳴っている音符は赤い。空の4小節目の下に E2 C2 D4 と書き込むと、五線譜に音符が現れ、続いて演奏される。" width="800"></picture>
+
+プレイヤーで開いた楽譜です。Edit the notation（楽譜を編集）を押すと、小節の下に直接書けます。再生中でも五線譜がついてきます。
+
+<img src="https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/washing-up.png" alt="Washing Up という作品を開いたライブコーディングプレイヤー。上にキーボード、ビブラフォン、コントラバス、ドラム。下に4行のコードがあり、各行の下にその行が鳴らす音が並ぶ。鳴っているものは赤い。いちばん下に一時停止、slower、faster、Play along、Save。" width="800">
+
+プレイヤーで開いたパターンです。再生しながらコードを変えられます。
 
 ## ツール
 
@@ -43,9 +60,9 @@ https://music-studio.linxule.com/mcp
 | `update-session` | ライブセッションのプレイヤーのコードを、次の小節またはフレーズで新しいコードに差し替える |
 | `get-music-guide` | ABC記譜法のリファレンス。構文、楽器、スタイル、ジャンル |
 | `get-strudel-guide` | Strudel のリファレンス。サウンド、エフェクト、ビジュアル、ステージ、ギャラリー作品 |
-| `search-music-docs` | Strudel のドキュメントを検索する |
+| `search-music-docs` | Strudel の関数、レシピ、サウンドを、何をさせたいかから探す |
 | `analyze-harmony` | コードに名前をつけ、キーを見つけ、進行を組み立てる |
-| `convert-abc-to-strudel` | 楽譜のメロディを Strudel のパターンにする |
+| `convert-abc-to-strudel` | 楽譜を、すべての声部を含めて Strudel のパターンに変換する |
 | `create-share-link` | 作品を30日間保存し、誰でも開けるリンクを返す |
 
 パラメータ、プロンプト、プレイヤー自身のツール：[ツールとプロンプト](https://github.com/linxule/mcp-music-studio/blob/main/docs/tools.md)（英語）。
@@ -58,7 +75,7 @@ https://music-studio.linxule.com/mcp
 claude mcp add music-studio -- npx -y mcp-music-studio --stdio
 ```
 
-Claude Desktop、Codex、Gemini CLI、VS Code、Cursor、Windsurf などの設定、レンダーモード、HTTP モード：[インストールとクライアント設定](https://github.com/linxule/mcp-music-studio/blob/main/docs/install.md)（英語）。
+プレイヤーは、楽器と Strudel のエディタをウェブから取得します。Claude Desktop、Codex、Gemini CLI、VS Code、Cursor、Windsurf などの設定、レンダーモード、HTTP モード：[インストールとクライアント設定](https://github.com/linxule/mcp-music-studio/blob/main/docs/install.md)（英語）。
 
 ## その他
 
@@ -69,6 +86,6 @@ Claude Desktop、Codex、Gemini CLI、VS Code、Cursor、Windsurf などの設�
 
 ## クレジットとライセンス
 
-Anthropic の [MCP ext-apps](https://github.com/modelcontextprotocol/ext-apps) にある [Sheet Music Server](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/sheet-music-server) の例（MIT）からフォークしています。ライブコーディングは [Strudel](https://codeberg.org/uzu/strudel)、記譜は [abc2svg](https://chiselapp.com/user/moinejf/repository/abc2svg)、シェーダー映像は [hydra-synth](https://hydra.ojack.xyz) を使っています。
+Anthropic の [MCP ext-apps](https://github.com/modelcontextprotocol/ext-apps) にある [Sheet Music Server](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/sheet-music-server) の例（MIT）からフォークしています。ライブコーディングは [Strudel](https://codeberg.org/uzu/strudel)、記譜は [abc2svg](https://chiselapp.com/user/moinejf/repository/abc2svg)、シェーダー映像は [hydra-synth](https://hydra.ojack.xyz) を使っています。録音された楽器は[アイオワ大学の楽器サンプル](https://theremin.music.uiowa.edu/MIS.html)と [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE) のものです。
 
-ライセンスは AGPL-3.0-or-later です。元の MIT 告知は [LICENSES/MIT.txt](https://github.com/linxule/mcp-music-studio/blob/main/LICENSES/MIT.txt) にあります。対応するソースは [SOURCE.md](https://github.com/linxule/mcp-music-studio/blob/main/SOURCE.md)、依存関係と音声のライセンスは [THIRD_PARTY_NOTICES.md](https://github.com/linxule/mcp-music-studio/blob/main/THIRD_PARTY_NOTICES.md) を見てください。あなたが作った音楽に、ソフトウェアのライセンスが自動でかかることはありません。
+ライセンスは AGPL-3.0-or-later です。元の MIT ライセンスの表記は [LICENSES/MIT.txt](https://github.com/linxule/mcp-music-studio/blob/main/LICENSES/MIT.txt) にあります。対応するソースは [SOURCE.md](https://github.com/linxule/mcp-music-studio/blob/main/SOURCE.md)、依存関係と音声のライセンスは [THIRD_PARTY_NOTICES.md](https://github.com/linxule/mcp-music-studio/blob/main/THIRD_PARTY_NOTICES.md) を見てください。あなたが作った音楽に、ソフトウェアのライセンスが自動でかかることはありません。

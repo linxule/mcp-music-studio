@@ -10,7 +10,9 @@
  */
 import type { Sound } from "../score/sounds.js";
 import { DRUMS } from "./gm.js";
-import type { Samples } from "./samples.js";
+import { levelOf } from "./level.js";
+import { loadAll, type Samples } from "./samples.js";
+import { chair, seats } from "./seats.js";
 import { strike, type Struck } from "./strike.js";
 
 export interface Piece {
@@ -43,10 +45,16 @@ export interface PlayerHost {
   samples: Samples;
   on(event: PlayerEvent, error?: unknown): void;
   hidden?(): boolean;
+  /** How loud everything that sounds is to be: the level of the piece. Said when a piece comes or begins, never while it plays. */
+  level?(gain: number): void;
 }
 
 export class Player {
   private piece: Piece = { sounds: [], begins: 0, seconds: 0 };
+  private gain = 1;
+  private found: Piece | null = null;
+  /** The sound that the music waits for, or did last. */
+  private late: Sound | null = null;
   private rest = 0;
   private going = false;
   private loading = false;
@@ -58,7 +66,8 @@ export class Player {
   private pace = 1;
   private turn: Loop | null = null;
   private readonly muted = new Set<number>();
-  private readonly buses = new Map<number, GainNode>();
+  private readonly buses = new Map<number, { level: GainNode; seat: StereoPannerNode }>();
+  private seats = new Map<number, number>();
   /** Bumped by whatever makes an earlier "play once it is loaded" out of date. */
   private wish = 0;
   /** Notes asked for one at a time; only the latest is worth hearing late. */
@@ -86,15 +95,27 @@ export class Player {
     const was = this.going || this.loading;
     this.silence();
     this.piece = piece;
+    this.seats = seats(piece.sounds);
+    for (const [voice, { seat }] of this.buses) seat.pan.value = this.seats.get(voice) ?? 0;
     this.turn = null;
     this.rest = Math.min(Math.max(position, piece.begins), piece.seconds);
-    if (was) void this.play();
+    // Whoever changes a bar while it plays does not want the rest of it louder or softer.
+    if (was) void this.go();
+    else this.find();
+  }
+
+  /** The gain of the piece as a whole, as it is heard now. */
+  get level(): number { return this.gain; }
+  private find(): void {
+    if (this.found === this.piece) return;
+    this.found = this.piece;
+    this.host.level?.((this.gain = levelOf(this.piece)));
   }
 
   /** Fetch what the piece needs, in the order it is needed, so that a later press plays at once. */
   async preload(until = Infinity): Promise<void> {
     const { sounds } = this.piece;
-    await Promise.all(this.recordings(sounds.filter((s) => s.at < until)));
+    await loadAll(this.host.samples, sounds.filter((s) => s.at < until));
   }
 
   /** Play was asked for, and its first sounds are not here yet. */
@@ -102,35 +123,45 @@ export class Player {
 
   /** Resolves when `sounds` could take over from where the music is by then, without a gap. */
   async ready(sounds: Sound[], samples: Pick<Samples, "get" | "load"> = this.host.samples): Promise<void> {
-    for (;;) {
+    for (let asked = false; ; asked = true) {
       const at = this.position;
-      const coming = sounds.filter((s) => s.at + s.hold > at && s.at < at + 2 * READY && !samples.get(s.program, s.pitch));
+      const coming = sounds.filter((s) => s.at + s.hold > at && s.at < at + 2 * READY && !samples.get(s.program, s.pitch, s));
       if (!coming.length) return;
-      await Promise.all(this.recordings(coming, samples));
+      if (!asked) this.host.samples.anew();
+      await loadAll(samples, coming);
     }
   }
 
-  private recordings(sounds: Sound[], samples: Pick<Samples, "load"> = this.host.samples): Promise<void>[] {
-    const needed = new Map(sounds.map((s) => [`${s.program} ${Math.floor(s.pitch)}`, s]));
-    return [...needed.values()].map((s) => samples.load(s.program, s.pitch));
+  /** What plays already goes on where it is. */
+  async play(): Promise<void> {
+    if (this.going) return;
+    if (!this.loading) this.find();
+    await this.go();
   }
 
-  async play(): Promise<void> {
+  /** Ask for what is wanted from here on, before all that was asked for elsewhere. Resolves when the music could begin. */
+  private fetch(from: number): Promise<void> {
+    const { samples } = this.host, { sounds } = this.piece;
+    samples.anew();
+    const soon = loadAll(samples, sounds.filter((s) => s.at + s.hold > from && s.at < from + READY));
+    // The rest is on its way too; whoever needs one of them will wait for it.
+    loadAll(samples, sounds.filter((s) => s.at >= from + READY)).catch(() => {});
+    return soon;
+  }
+
+  private async go(): Promise<void> {
     const wish = ++this.wish;
     const { sounds, begins, seconds } = this.piece;
     if (!sounds.length) return;
     if (this.rest >= seconds - 1e-3) this.rest = this.turn?.from ?? begins;
     const first = this.rest;
     const opening = sounds.filter((s) => s.at + s.hold > first && s.at < first + READY);
-    if (opening.some((s) => !this.host.samples.get(s.program, s.pitch))) {
+    if (opening.some((s) => !this.host.samples.get(s.program, s.pitch, s))) {
       this.loading = true;
       this.host.on("loading");
     }
     try {
-      const soon = this.recordings(opening);
-      // The rest is on its way too; whoever needs one of them will wait for it.
-      for (const later of this.recordings(sounds.filter((s) => s.at >= first + READY))) later.catch(() => {});
-      await Promise.all(soon);
+      await this.fetch(first);
     } catch (error) {
       if (wish === this.wish) this.fail(error);
       return;
@@ -179,7 +210,7 @@ export class Player {
     if (off) this.muted.add(voice);
     else this.muted.delete(voice);
     const bus = this.buses.get(voice);
-    bus?.gain.setTargetAtTime(off ? 0 : 1, this.host.context().currentTime, 0.015);
+    bus?.level.gain.setTargetAtTime(off ? 0 : 1, this.host.context().currentTime, 0.015);
   }
 
   /** Sound one written note, once, without moving the music. */
@@ -191,7 +222,8 @@ export class Player {
     const mine = this.piece.sounds.filter((s) => s.id === id && s.voice === first.voice && (!again || s.at < again.at));
     const wish = this.wish;
     const asked = ++this.asked;
-    await Promise.all(this.recordings(mine));
+    this.host.samples.anew();
+    await loadAll(this.host.samples, mine);
     // Another note, Play or Stop meanwhile: nobody is waiting for this one.
     if (wish !== this.wish || asked !== this.asked) return;
     const ctx = this.host.context();
@@ -204,7 +236,7 @@ export class Player {
   dispose(): void {
     this.wish++;
     this.silence();
-    for (const bus of this.buses.values()) bus.disconnect();
+    for (const { seat } of this.buses.values()) seat.disconnect();
     this.buses.clear();
   }
 
@@ -213,16 +245,16 @@ export class Player {
   private bus(ctx: AudioContext, voice: number): GainNode {
     let bus = this.buses.get(voice);
     if (!bus) {
-      bus = ctx.createGain();
-      bus.gain.value = this.muted.has(voice) ? 0 : 1;
-      bus.connect(this.host.output(ctx));
+      bus = { level: ctx.createGain(), seat: chair(ctx, this.seats.get(voice) ?? 0, this.host.output(ctx)) };
+      bus.level.gain.value = this.muted.has(voice) ? 0 : 1;
+      bus.level.connect(bus.seat);
       this.buses.set(voice, bus);
     }
-    return bus;
+    return bus.level;
   }
 
   private sound(ctx: AudioContext, out: AudioNode, sound: Sound, when: number, options?: Parameters<typeof strike>[5]): void {
-    const sample = this.host.samples.get(sound.program, sound.pitch);
+    const sample = this.host.samples.get(sound.program, sound.pitch, sound);
     if (!sample) return;
     const struck = strike(ctx, out, sample, sound, when, options);
     struck.source.onended = () => {
@@ -285,9 +317,10 @@ export class Player {
       }
       const when = timeOf(sound.at);
       if (when > horizon) return;
-      if (!this.host.samples.get(sound.program, sound.pitch)) {
-        // Late. Ask again (it may have failed), and hold the music here until it comes.
-        this.host.samples.load(sound.program, sound.pitch).catch((error) => {
+      if (!this.host.samples.get(sound.program, sound.pitch, sound)) {
+        // Late. Ask again (it may have failed), and hold the music here until it comes. Whoever went elsewhere wants what is there.
+        if (this.late !== sound) this.fetch((this.late = sound).at).catch(() => {});
+        this.host.samples.load(sound.program, sound.pitch, sound).catch((error) => {
           if (this.going && this.piece.sounds[this.next] === sound) this.fail(error);
         });
         return;

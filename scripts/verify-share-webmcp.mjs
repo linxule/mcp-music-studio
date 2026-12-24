@@ -22,6 +22,7 @@
 // (measured on 153: registerTool/getTools/executeTool; executeTool takes the input as a
 // JSON STRING there, the spec says object - both are tried).
 import {
+  localWorkerNoise,
   LEVEL_TAP,
   createReporter,
   engine,
@@ -204,6 +205,6 @@ await run("stop-music", { instanceId: stagedScore.instanceId });
 
 // "Hash of blocked script: eval-sha256-..." is what Chromium 153 logs for the Strudel REPL's eval
 // under --enable-experimental-web-platform-features; the production page logs it too, the flag is the cause.
-const real = errors.filter((e) => !/favicon|AudioContext was not allowed|Hash of blocked script: "eval-sha256/i.test(e));
+const real = errors.filter((e) => !/favicon|AudioContext was not allowed|Hash of blocked script: "eval-sha256/i.test(e) && !localWorkerNoise(e, ORIGIN));
 real.length ? fail(`console errors: ${real.slice(0, 3).map((e) => e.slice(0, 400)).join(" | ")}`) : ok("no console errors");
 await browser.close();

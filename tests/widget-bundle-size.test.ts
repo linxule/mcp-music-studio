@@ -28,19 +28,45 @@ const built = existsSync(file("dist/strudel-app.html")) && existsSync(file("dist
 // of it instrument geometry (violin family 19k, guitars 17k, piano 13k, drums
 // 13k minified) — 977k after it. Decided with the user rather than trimming
 // the instruments.
-const BUDGET = { "dist/strudel-app.html": 420_000, "dist/mcp-app.html": 1_000_000 } as const;
+// Unreleased: 420k → 440k for the live pattern's lanes (src/lanes/) — 425k with them.
+// 0.16: 1,000k → 1,100k for the sheet widget's own faces (src/marks/faces, 75 KB of
+// fonts with every accent from Portuguese to Polish, 100k as text): a host may
+// forbid fetching any, and the look is mostly type.
+// 0.16: 1,100k → 1,150k for the listener (src/hearing, 33k of it the thread it hears in, and
+// src/ears/heard.ts): the model is told what a score really sounds like.
+// 0.16: 440k → 750k for the live player in the same look: 684k with the faces (100k, as
+// above), the band (src/stage/, ~129k) and the lanes. The fonts and the band are the
+// price of the look the owner chose, and both players now share them.
+// 0.16: 750k → 880k for the live player: acorn, the parser that Strudel itself is made
+// with, reads the code for the bpm and the visuals (src/shared/js.ts), 118k.
+// 0.16: 880k → 910k for it: the Stage on a canvas is about 45k more than the drawn one, and
+// what one can keep of a pattern (src/strudel/files.ts: MIDI, sheet music, sound) is 24k.
+// 0.16: 910k → 1,000k for it: what makes files of a pattern, the credits, and the page's side of our own
+// engine. Strudel itself (1.8 MB) is a file of its own that the player fetches, src/strudel/fetched.ts: a host
+// asks for this page again for every player in a chat.
+// 0.16: 1,180k → 1,200k for the sheet: saxophones, oboe, English horn, bassoon and harp, with the fingering of every
+// note, are 13k, and the seats of mixed bands are still to come.
+const BUDGET = { "dist/strudel-app.html": 1_000_000, "dist/mcp-app.html": 1_200_000 } as const;
 
 /** Each marker must really be in its source, or its absence from a widget proves nothing. */
 const MARKERS: Array<{ marker: string; source: string; what: string; widgets: Array<keyof typeof BUDGET> }> = [
   { marker: "Weather Machine", source: "src/strudel-gallery.ts", what: "the gallery", widgets: ["dist/strudel-app.html", "dist/mcp-app.html"] },
-  { marker: "# Strudel Mini-Notation", source: "src/strudel-guide.ts", what: "the Strudel guide", widgets: ["dist/strudel-app.html", "dist/mcp-app.html"] },
+  { marker: "# Mini-notation: rhythm as a string", source: "src/strudel-guide-music.ts", what: "the Strudel guide", widgets: ["dist/strudel-app.html", "dist/mcp-app.html"] },
+  { marker: "Modulate the amplitude of an orbit", source: "src/shared/data/strudel-reference.json", what: "Strudel's reference", widgets: ["dist/strudel-app.html", "dist/mcp-app.html"] },
+  { marker: "Deep house, 122 BPM", source: "src/strudel-styles.ts", what: "the styles", widgets: ["dist/strudel-app.html", "dist/mcp-app.html"] },
   { marker: "# General MIDI Instruments", source: "src/abc-guide.ts", what: "the ABC guide", widgets: ["dist/strudel-app.html", "dist/mcp-app.html"] },
-  { marker: "Twinkle, Twinkle Little Star", source: "src/abc-guide.ts", what: "the ABC default score", widgets: ["dist/strudel-app.html"] },
-  { marker: "ecmaVersion", source: "node_modules/acorn/dist/acorn.mjs", what: "acorn (via @strudel/transpiler)", widgets: ["dist/strudel-app.html", "dist/mcp-app.html"] },
+  { marker: "Bad character in grace note sequence", source: "src/generated/abc2svg.js", what: "the reader of notation, unpacked", widgets: ["dist/strudel-app.html"] },
+  { marker: "duck target orbit", source: "node_modules/superdough/superdoughoutput.mjs", what: "Strudel", widgets: ["dist/strudel-app.html", "dist/mcp-app.html"] },
+  { marker: "ecmaVersion", source: "node_modules/acorn/dist/acorn.mjs", what: "acorn", widgets: ["dist/mcp-app.html"] },
   { marker: "analyze-harmony", source: "src/shared/tool-defs.ts", what: "the server's tool definitions", widgets: ["dist/strudel-app.html", "dist/mcp-app.html"] },
 ];
 
 describe.skipIf(!built)("widget bundles (after bun run build)", () => {
+  it.each(["home", "listen", "privacy", "share-host"])("dist/%s.html draws lanes and scores without the parser of code", (page) => {
+    expect(read("node_modules/acorn/dist/acorn.mjs")).toContain("ecmaVersion");
+    expect(read(`dist/${page}.html`).includes("ecmaVersion")).toBe(false);
+  });
+
   it.each(MARKERS)("$what stays out of the widgets ($marker)", ({ marker, source, widgets }) => {
     expect(read(source), `${marker} is no longer in ${source}: pick a new marker`).toContain(marker);
     for (const widget of widgets) expect(read(widget).includes(marker), `${widget} carries ${marker}`).toBe(false);
@@ -50,9 +76,4 @@ describe.skipIf(!built)("widget bundles (after bun run build)", () => {
     expect(read(widget).length).toBeLessThanOrEqual(budget);
   });
 
-  it("the studio companion fetches the transpiler at runtime instead of bundling it", () => {
-    const companion = read("src/studio-strudel-companion.ts");
-    expect(companion).not.toMatch(/from\s+["']@strudel\/transpiler["']/);
-    expect(companion).toContain("STUDIO_TRANSPILER_URL");
-  });
 });

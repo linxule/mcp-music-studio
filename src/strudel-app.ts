@@ -1,22 +1,24 @@
-import { ceiling } from "./sound/strike";
+import { alone, beItsOwnHost } from "./alone";
+import { ceiling } from "./sound/ceiling";
+import { loadEngine, prepareEngine, type Editor, type Engine, type Piece, type Problem } from "./strudel/engine";
+import { run, type Ran, type RunOptions } from "./strudel-app/run";
 import {
-  initLayers, fixLayout, syncVizCanvasSize, getHydraCanvas, adoptHydraCanvas,
-  syncHydraCanvasSize, pruneDrawLayers, clearDrawLayers, applyVizVisibility,
-  syncVizTheme, applyStageMode, syncStageAffordance, stageVisuals,
+  initLayers, placeCanvas, syncVizCanvasSize, getHydraCanvas, pruneDrawLayers, clearDrawLayers, applyVizVisibility,
+  groundPicture, themeIsDark, applyStageMode, stageVisuals,
   observeVisualSize, disconnectVisualObservers, removeDrawLayers, getVisualLayers, stageFrame,
 } from "./strudel-app/layers";
 import {
   initAudioReactive, installAudioReactiveGlobals, startAnalyserLoop, teardownAudioAnalyser, hasAudioApi,
 } from "./strudel-app/audio-reactive";
 import {
-  initReports, readEvalError, reportToModel, cancelStateReport, scheduleStateReport, reportEvaluation,
+  initReports, reportToModel, cancelStateReport, scheduleStateReport, reportEvaluation,
 } from "./strudel-app/reports";
 import {
-  initMissingSounds, installConsoleWatch, removeConsoleWatch, resetMissingSounds, cancelMissingSoundReport,
+  initMissingSounds, noteFetchedSound, noteMissingSound, noteProblem, noteUnfetchedSound, resetMissingSounds, stopMissingSounds, cancelMissingSoundReport,
 } from "./strudel-app/missing-sounds";
 import {
   initRecording, startRecording, stopRecording, handleDownload, teardownRecording, disconnectRecordingTap,
-  canRecordVideo, noteSetlistChange, paintVideoFrameAfterHydraTick,
+  canRecordVideo, noteSetlistChange, paintVideoFrameAfterHydraTick, noteSounds,
 } from "./strudel-app/recording";
 import * as widgetState from "./strudel-app/state";
 import type { StatusType } from "./strudel-app/state";
@@ -28,53 +30,61 @@ import { installStudioReviewPanel } from "./studio-review-panel";
 import { createPieceStagePolicy } from "./stage-request-policy";
 import { installStrudelCompanion } from "./studio-strudel-companion";
 // =============================================================================
-// Strudel ext-apps client — uses @strudel/repl with layout fixes
-//
-// @strudel/repl's <strudel-editor> (StrudelMirror) renders:
-//   1. A visualization canvas via getDrawContext("test-canvas"). We pre-create
-//      that canvas in static HTML so it's REUSED as an in-flow backdrop instead
-//      of a position:fixed body canvas (see strudel-app.html / .css).
-//   2. The CodeMirror editor inside a wrapper <div> whose background is set
-//      INLINE to var(--background) — an OPAQUE dark fill. That wrapper sits over
-//      the backdrop canvas and hides it; .viz-on makes it transparent in CSS so
-//      the animation shows behind the code (the v0.4.1→v0.4.2 occlusion fix).
+// The pattern player. src/strudel brings the engine and its editor; the page around them is ours: src/pattern (the words, the band over
+// the code), src/lanes (the staves under its lines), src/marks (how it looks).
+// What the pattern draws goes into the canvas that waits for it in
+// strudel-app.html.
 // =============================================================================
 
+import "./marks/marks";
 import "./strudel-app.css";
+import "./lanes/lanes.css";
+import "./stage/stage.css";
 import {
   App,
-  applyHostFonts,
   type McpUiHostContext,
 } from "@modelcontextprotocol/ext-apps";
 import {
   applyHostThemeAndVars,
-  el,
   enablePlaybackAudioSession,
+  downloadWidgetResource,
   errorMessage,
   runBusyButton,
   sendWidgetMessage,
   type WidgetDisplayMode,
 } from "./widget-host";
 import { detectViz } from "./shared/viz-detect";
-import { hapNumber } from "./shared/hap-number";
-import { injectTempo } from "./shared/tempo";
+import { injectTempo, tempoAfter, type LeftTempo } from "./shared/tempo";
 import { createBrowserStageEnv, createStage } from "./shared/stage-runtime";
 import { describeSung } from "./shared/sing";
-import { installSampleUrlFix } from "./shared/sample-url-fix";
 import { sourceLineNote } from "./shared/line-map";
 import { DEFAULT_SHARE_ORIGIN } from "./shared/share-url";
 import { SessionClient, type ApplyOutcome, type SessionStatus } from "./session-client";
 import { nextBoundary, SESSION_ID_RE, SESSION_SWAP_LEAD_S, type QueuedPattern } from "./shared/session";
-import { isSpliced, settle, spliceAt, swapOutcome } from "./shared/splice";
 import { applyVisualPreset } from "./shared/visual-presets";
+import { COMBINERS, Listener, Reading, type Trace } from "./lanes";
+import { rewrite } from "./lanes/editor";
+import { LanesView } from "./lanes/view";
+import { playMark, press as word, sentence } from "./marks/marks";
+import { BandFigure } from "./pattern/band-figure";
+import { buildControls } from "./pattern/controls";
+import { Back, type By } from "./pattern/back";
+import { hold } from "./pattern/held";
+import { keep } from "./pattern/keep";
+import { carried } from "./pattern/other-sound";
+import { savingWith, told } from "./pattern/saving";
+import { soundsInFull, soundsLine } from "./strudel/sounds/used";
+import { listensTo } from "./strudel/files";
+import { Take } from "./pattern/take";
+import { beatsOf, drawsByHand, placeOfMistake, readsQuietly, stepped, themeFor, writtenBeats } from "./pattern/look";
 import {
-  STRUDEL_INLINE_CAP,
+  INLINE_CAP,
   applyFrameSize,
   applySafeAreaInsets,
   resolveFrameSize,
   screenAvailHeight,
 } from "./frame-size";
-import { sanitizeFileStem } from "./bytes-to-base64";
+import { bytesToBase64Async, sanitizeFileStem } from "./bytes-to-base64";
 import {
   GestureAudioLatch,
   listenForAudioGestures,
@@ -93,8 +103,6 @@ import {
 } from "./view-memory";
 import { VERSION } from "./version";
 
-const STRUDEL_CDN = "https://unpkg.com/@strudel/repl@1.3.0";
-
 // The spec has views declare the display modes they support; a host may
 // refuse to switch a view into one it didn't list.
 const app = new App(
@@ -106,22 +114,24 @@ const app = new App(
   { autoResize: true, webMcpBridge: false },
 );
 
-const playBtn = document.getElementById("play-btn") as HTMLButtonElement;
-const recordBtn = document.getElementById("record-btn") as HTMLButtonElement;
-const videoBtn = document.getElementById("video-btn") as HTMLButtonElement;
-const downloadBtn = document.getElementById("download-btn") as HTMLButtonElement;
-const sendBtn = document.getElementById("send-btn") as HTMLButtonElement;
-const passBtn = document.getElementById("pass-btn") as HTMLButtonElement;
-const endBtn = document.getElementById("end-btn") as HTMLButtonElement;
-const sessionBadge = document.getElementById("session-badge") as HTMLElement;
-const fullscreenBtn = document.getElementById("fullscreen-btn") as HTMLButtonElement;
-const vizBtn = document.getElementById("viz-btn") as HTMLButtonElement;
-const stageBtn = document.getElementById("stage-btn") as HTMLButtonElement;
-const titleEl = document.getElementById("pattern-title") as HTMLElement;
-const replSection = document.querySelector(".repl-section") as HTMLElement;
-const vizCanvas = document.getElementById("test-canvas") as HTMLCanvasElement;
-const statusEl = document.getElementById("status")!;
-const container = document.getElementById("strudel-container")!;
+const byId = (id: string) => document.getElementById(id)!;
+const main = document.querySelector<HTMLElement>(".main")!;
+const titleEl = byId("pattern-title");
+/** What stands over the code: the picture the pattern draws, or the band. */
+const overEl = document.querySelector<HTMLElement>(".over")!;
+const pictureEl = document.querySelector<HTMLElement>(".picture")!;
+const vizCanvas = byId("test-canvas") as HTMLCanvasElement;
+const lastEl = document.querySelector<HTMLElement>(".last")!;
+const statusEl = byId("status");
+const mistakeEl = byId("mistake");
+const container = byId("strudel-container");
+const controls = buildControls({ status: statusEl, last: lastEl }, setPace);
+titleEl.after(controls.foot);
+controls.foot.classList.add("empty");
+const playBtn = controls.play.el;
+/** The composer's place says who plays along, when somebody does. */
+const sessionBadge = byId("session-badge");
+sessionBadge.hidden = true;
 
 let companion: ReturnType<typeof installStrudelCompanion> | undefined;
 /**
@@ -134,7 +144,6 @@ let companion: ReturnType<typeof installStrudelCompanion> | undefined;
  */
 let playPressIntent = false;
 let playPressed = false;
-let editorEl: HTMLElement | null = null;
 let currentCode = "";
 
 /**
@@ -157,7 +166,8 @@ const reducedMotionQuery =
     : null;
 
 function prefersReducedMotion(): boolean {
-  return reducedMotionQuery?.matches === true;
+  // Whoever opens a page for watching has asked for motion.
+  return reducedMotionQuery?.matches === true && !watchMode;
 }
 
 // Host capabilities (populated after connect)
@@ -167,136 +177,154 @@ let canSendMessage = false;
 /** Code WE put in the editor (tool input, a session update); anything else the human ran is an edit. */
 let lastProgrammaticCode = "";
 let lastLoggedEdit = "";
-/** Set by a session update just before it evaluates: the cycle its audio takes over. */
-/**
- * The evaluation a quantized swap (swap-pattern or a session update) asked
- * for: the hook takes it SYNCHRONOUSLY on entry, so it belongs to exactly that
- * evaluate() call, and refuses to run it unless the buffer still holds the
- * swap's own code and no newer swap/edit/press superseded it — checked right
- * before the editor reads its buffer (Codex review: a queued swap evaluation
- * ran the NEXT swap's code under its own name).
- */
-interface SwapEvaluation {
-  code: string;
-  /** sessionApplySeq when the swap took over. */
-  seq: number;
-  boundary: number | null;
-  refused: boolean;
-}
-let swapEvaluation: SwapEvaluation | null = null;
+/** Whatever somebody does to the piece or its text counts up, and what waits for its bar stands down. */
 let sessionApplySeq = 0;
-// Last args from renderPattern, so a CDN retry can re-run the same pattern
-let lastRenderArgs: Record<string, unknown> | null = null;
+let waiting: AbortController | null = null;
+function standDown(): number {
+  waiting?.abort();
+  waiting = null;
+  return ++sessionApplySeq;
+}
 
 initRecording({
-  app, recordBtn, videoBtn, downloadBtn, setStatus, showPlayingStatus,
-  replAudioContext, ensureLimiter, currentLimiter, recordingFileStem,
+  app, changed: controls.show, setStatus, showPlayingStatus,
+  replAudioContext, output: () => engine?.output ?? null, recordingFileStem,
   visualLayers: getVisualLayers, stageFrame,
-  hydraTicking: () => hydraTickRaf !== null,
+  hydraTicking: isHydraLive,
   currentCode: getLiveCode,
   audibleCycle: () => stageEnv.audibleCycle(),
   inSession: () => widgetState.session !== null,
 });
 
 initReports({
-  app, getEditor, currentPlaybackState, isSchedulerStarted, audioIsBlockedNow,
+  app, piece: () => piece, currentPlaybackState, isSchedulerStarted, audioIsBlockedNow,
   renderPlayButton, updatePlayState, setStatus, showPlayingStatus, sensorNotes,
   // Read at report time (after the stage below exists).
   singNote: () => describeSung(stage.sung({ noted: true })),
 });
-initMissingSounds({ setStatus, reportToModel });
+initMissingSounds({
+  setStatus, reportToModel, playing: () => widgetState.isPlaying,
+  // What the recording says stays.
+  calm: () => { widgetState.isRecording ? (mistakeEl.hidden = true) : setStatus("Playing...", "playing"); },
+});
 
 // Hint to the OS that this app produces audio playback
 enablePlaybackAudioSession();
 
-function getEditor(): any {
-  return (editorEl as any)?.editor ?? null;
+/** Strudel: what plays, and the text it plays from. One of each for the life of the page. */
+let engine: Engine | null = null;
+let text: Editor | null = null;
+/** What the text came to when it last ran without a mistake. */
+let piece: Piece | null = null;
+
+/** The text, and what can be done with it. */
+const sheet = {
+  get code() { return text!.code; },
+  /** CodeMirror's view. */
+  get editor() { return text!.view; },
+  evaluate: (play = true) => evaluate(play),
+  /** What plays, and what is still on its way: nothing begins by itself afterwards. */
+  stop() { withdraw(); engine!.stop(); },
+};
+/** For whoever looks in from outside: the checks in scripts/, and the console. */
+(globalThis as any).__player = {
+  get code() { return getLiveCode(); },
+  set code(code: string) { text!.code = code; },
+  get view() { return text?.view; },
+  get playing() { return isSchedulerStarted(); },
+  get cps() { return tempoNow(); },
+  get piece() { return piece; },
+  cycle: () => stageEnv.audibleCycle() ?? 0,
+  get ready() { return text !== null; },
+  get engine() { return engine; },
+  evaluate: sheet.evaluate,
+  stop: sheet.stop,
+};
+/** Null until it is there. */
+function getEditor(): typeof sheet | null { return text && sheet; }
+/** The text as it is now, whoever wrote it. */
+function getLiveCode(): string { return text?.code ?? currentCode; }
+
+prepareEngine();
+let loading: Promise<typeof sheet> | null = null;
+/** Once, whoever asks first. */
+function loadStrudel(): Promise<typeof sheet> {
+  return (loading ??= (async () => {
+    engine = await loadEngine({
+      canvas: vizCanvas,
+      onCanvas: placeCanvas,
+      onShaderFrame: paintVideoFrameAfterHydraTick,
+      master: ceiling,
+      even: true,
+      onPlaying: followMusic,
+      onNote: (note) => noteSounds(engine!.sounds.taken(note)),
+      onMissing: noteMissingSound,
+      onLate(sound) { if (!statusEl.classList.contains("error")) setStatus(`${sound} is still on its way`); },
+      onUnfetched: noteUnfetchedSound,
+      onFetched: noteFetchedSound,
+      onProblem: noteProblem,
+    });
+    text = await engine.editor(container, {
+      lights: false,
+      onChange(_code, byHand) {
+        syncChanged();
+        // A mistake that is mended by hand: the text is what one hears again.
+        if (widgetState.isPlaying && !back.waits && statusEl.classList.contains("error")) setStatus("Playing...", "playing");
+        // Whoever types while a swap waits for its bar wants what they type.
+        if (byHand && !putting) standDown();
+      },
+      onEvaluate: () => void evaluate(true),
+      onStop: sheet.stop,
+    });
+    applyEditorTheme();
+    syncEditorToWidth();
+    // The names `a`, `bass`… are there for the first piece too.
+    installAudioReactiveGlobals();
+    return sheet;
+  })().catch((error: unknown) => {
+    loading = null;
+    throw error;
+  }));
 }
 
-/**
- * Read the LIVE editor buffer (the user may have edited the code in the REPL).
- * The Strudel REPL editor exposes the buffer in different ways across versions;
- * fall back to the tracked currentCode if no live getter is available.
- */
-function getLiveCode(): string {
-  const ed = getEditor();
-  try {
-    if (typeof ed?.getCode === "function") return ed.getCode();
-    if (typeof ed?.code === "string") return ed.code;
-    // CodeMirror 6 instance held by the StrudelMirror editor
-    const cm = ed?.editor ?? ed?.view;
-    const doc = cm?.state?.doc;
-    if (doc && typeof doc.toString === "function") return doc.toString();
-  } catch { /* fall through to tracked code */ }
-  return currentCode;
+/** The music has begun, or stopped, whoever did it: Play, the editor's key, a `hush()` in the code. */
+function followMusic(playing: boolean): void {
+  if (playing === widgetState.isPlaying) return;
+  widgetState.setIsPlaying(playing);
+  const nobodyMisses = !playing && stopMissingSounds();
+  if (playing) watchAudioContext(replAudioContext()), lanes.run(), band.wake();
+  widgetState.setAudioBlocked(playing && audioIsBlockedNow());
+  if (!playing) {
+    audibleStatus = null;
+    clearDrawLayers();
+  }
+  renderPlayButton();
+  // An error stays up, and so does what the recording says.
+  if (!playing && !widgetState.isRecording && (nobodyMisses || !statusEl.classList.contains("error"))) setStatus("Ready", "normal");
+  scheduleStateReport();
 }
 
-/**
- * Load the Strudel REPL bundle.
- *
- * We deliberately do NOT call prebake() ourselves. <strudel-editor>'s
- * connectedCallback constructs StrudelMirror with the bundle's module-scoped
- * `prebake` and calls it once, parking the promise on `editor.prebaked`:
- *
- *   this.editor = new StrudelMirror({ ..., prebake, ... })
- *
- * That reference is module-internal, so overwriting `window.strudel.prebake`
- * cannot memoize it — and prebake() is not memoized upstream. Calling it here
- * as well therefore ran the whole soundfont/sample registration TWICE per
- * widget: verified in the dev harness, seven of the sample manifests
- * (Dirt-Samples.json, tidal-drum-machines.json, piano.json, vcsl.json,
- * mridangam.json, uzu strudel.json, drum-machine aliases) were each fetched
- * twice per tool call.
- *
- * So the editor owns the single prebake and we observe its promise for the
- * soundfont warning (watchPrebake below).
- *
- * SINGLE-FLIGHT: one shared promise, not a "loaded" boolean. The boolean was
- * only set in the script's onload, so two overlapping callers (a streaming boot
- * and a tool input, or two tool inputs in a row) each saw `false`, each appended
- * a <script src=…> for the 1.7MB bundle and each raced to define the same custom
- * element. Everyone now awaits the same promise; a rejection clears it so the
- * CDN-retry affordance can genuinely retry.
- */
-let cdnLoad: Promise<void> | null = null;
-
-async function loadStrudelCDN(): Promise<void> {
-  if (cdnLoad) return cdnLoad;
-  cdnLoad = new Promise<void>((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = STRUDEL_CDN;
-    script.onload = () => {
-      installConsoleWatch();
-      resolve();
-    };
-    script.onerror = () => {
-      script.remove();
-      reject(new Error("Failed to load Strudel REPL"));
-    };
-    document.head.appendChild(script);
-  });
-  cdnLoad.catch(() => {
-    cdnLoad = null;
-  });
-  return cdnLoad;
-}
-
-/**
- * Watch the editor's single prebake() for failure, so silent audio is explained
- * rather than swallowed. Non-blocking: the REPL is usable while samples load.
- */
-function watchPrebake(editor: any): void {
-  const prebaked = editor?.prebaked;
-  if (!prebaked || typeof prebaked.then !== "function") return;
-  prebaked.then(
-    () => { widgetState.setSoundfontWarning(false); companion?.refresh(); },
-    () => { widgetState.setSoundfontWarning(true); },
-  );
-}
-
+/** Said for those who listen. Whoever looks has the mark, the lanes and the band. */
+const UNSEEN = new Set(["Playing...", "Ready", "Evaluating...", "Initializing...", "Stopped", "Tap Play to start audio"]);
+/** Everything the player has to say. A mistake has a line of its own; the rest is said in the composer's place, for a moment, or, if it ends in "…", until it is over. */
 function setStatus(text: string, type: StatusType = "normal") {
-  statusEl.textContent = text;
-  statusEl.className = `status ${type}`;
+  statusEl.className = `said status ${type}`;
+  controls.voice.say(text, type === "error" || UNSEEN.has(text) ? "not" : /(?:…|\.\.\.)$/.test(text) ? "until" : "a moment");
+  // A mistake stays in sight whatever else is said, until the code runs or other code comes.
+  if (type !== "error") {
+    if (type === "playing" || UNSEEN.has(text)) mistakeEl.hidden = true;
+    return;
+  }
+  mistakeEl.hidden = false;
+  const words = text.replace(/^Error: /, ""), place = placeOfMistake(words, getLiveCode());
+  if (!place) return mistakeEl.replaceChildren(words);
+  const line = word(`line ${place.line}`, "", "Go there");
+  line.addEventListener("click", () => {
+    const view = getEditor()?.editor;
+    view?.dispatch({ selection: { anchor: Math.min(place.at, view.state.doc.length) }, scrollIntoView: true });
+    view?.focus();
+  });
+  mistakeEl.replaceChildren(...sentence(`${place.text}, `, line), ...(place.said ? [` (${place.said})`] : []));
 }
 
 function updatePlayState(playing: boolean) {
@@ -322,9 +350,14 @@ function updatePlayState(playing: boolean) {
 
 /** "Playing" only when it can be heard: over blocked audio the tap is still Play. */
 function renderPlayButton(): void {
-  const audible = widgetState.isPlaying && !widgetState.audioBlocked;
-  playBtn.classList.toggle("playing", audible);
-  playBtn.textContent = audible ? "Playing" : "Play";
+  controls.play.show(widgetState.isPlaying && !widgetState.audioBlocked, starting);
+  syncChanged();
+}
+/** Play was pressed, and nothing sounds yet. */
+let starting = false;
+function setStarting(on: boolean): void {
+  starting = on;
+  renderPlayButton();
 }
 
 // =============================================================================
@@ -359,21 +392,8 @@ let audibleStatus: { text: string; type: StatusType } | null = null;
 const gestureLatch = new GestureAudioLatch();
 let watchedAudioContext: AudioContext | null = null;
 
-/**
- * The REPL's AudioContext, or null before the CDN has loaded.
- *
- * superdough's getAudioContext() CREATES the context on first call, so only
- * call this where creating one is fine (inside a gesture, which is the best
- * moment to create it) or where one already exists (the scheduler has started:
- * its clock reads currentTime).
- */
-function replAudioContext(): AudioContext | null {
-  try {
-    return (window as any).getAudioContext?.() ?? null;
-  } catch {
-    return null;
-  }
-}
+/** Whoever asks first makes it: best inside a gesture. Null before Strudel is there. */
+function replAudioContext(): AudioContext | null { return engine?.audio ?? null; }
 
 /** Scheduler running, context not: nothing can sound. Never creates a context. */
 function audioIsBlockedNow(): boolean {
@@ -423,6 +443,7 @@ function syncAudioState(): void {
   if (blocked === widgetState.audioBlocked) return;
   widgetState.setAudioBlocked(blocked);
   renderPlayButton();
+  lanes.run();
   if (blocked) {
     const text = statusEl.textContent ?? "";
     if (!widgetState.isRecording && !statusEl.classList.contains("error") && text !== AUDIO_BLOCKED_STATUS) {
@@ -448,10 +469,6 @@ function syncAudioState(): void {
 // the evaluation that made them: the evaluate hook begins/commits/rolls back.
 // =============================================================================
 
-// 22 VCSL sounds (kalimba, steinway, …) are silent in Chromium without this —
-// see src/shared/sample-url-fix.ts. Installed before the REPL loads a sample.
-installSampleUrlFix(window as any);
-
 let stageErrorReported = false;
 let speechFailureReported = false;
 /** How long a voiced piece waits for its say() clips before starting anyway. */
@@ -461,9 +478,10 @@ const {
   speech: stageSpeech,
   speechReady: stageSpeechReady,
 } = createBrowserStageEnv({
-  getScheduler: () => getEditor()?.repl?.scheduler ?? null,
+  clock: () => engine && { heard: engine.clock.heard(), asked: engine.clock.asked(), cps: engine.cps },
   isPlaying: () => isSchedulerStarted(),
-  tapArea: replSection,
+  tapArea: overEl,
+  tapSurface: () => (pictureEl.hidden ? overEl : pictureEl),
   observeTap(tap, info) {
     // A tap that changed remembered state is logged as that change (its label
     // says what it meant); logging the raw tap too would count it twice.
@@ -471,6 +489,7 @@ const {
     widgetState.session?.log({ t: "tap", ...tap });
   },
   observeRemembered(change) {
+    lanes.refresh();
     widgetState.session?.remembered(change);
   },
   observeRememberedState() {
@@ -481,6 +500,7 @@ const {
     requestStageFromPiece();
   },
   observeControl(change) {
+    lanes.refresh();
     widgetState.session?.log({ t: "control", ...change });
   },
   observeSurface() {
@@ -518,15 +538,153 @@ const {
 });
 const stage = createStage(stageEnv);
 
-/** Put the stage globals on the eval scope. Not Strudel names, so nothing overwrites them. */
-function publishStageGlobals(): void {
-  Object.assign(window as any, stage.globals);
+/** The lanes under the code, drawn from the pattern that runs (src/lanes). */
+const listener = new Listener();
+const lanes = new LanesView({
+  cycle: () => (widgetState.audioBlocked ? null : stageEnv.audibleCycle()),
+  change(edit) {
+    const editor = getEditor();
+    if (!editor) return;
+    // Like any other change by hand: a swap still waiting for its bar stands down.
+    standDown();
+    by = "sign";
+    const own = ownLevel();
+    editor.editor.dispatch({ changes: edit });
+    void evaluate(isSchedulerStarted(), { own });
+  },
+  covered: () => ({ top: Math.max(0, overEl.getBoundingClientRect().bottom - main.getBoundingClientRect().top) + 8, bottom: main.getBoundingClientRect().bottom - controls.top() + 8 }),
+  bar: controls.showBar,
+  turned(page) {
+    band.show(page, patternTitle, page.reading !== seatedFor);
+    if (page.reading !== seatedFor) shownSounds.clear();
+    seatedFor = page.reading;
+    for (const sound of page.lanes.flatMap(({ notes }) => notes.flatMap((note) => engine?.sounds.taken(note) ?? []))) shownSounds.add(sound);
+    controls.show({ made: { line: soundsLine(shownSounds), full: soundsInFull(shownSounds) } });
+    syncFigure();
+    leadToMusic();
+  },
+});
+
+/** The band over the code, playing what the lanes show. */
+const band = new BandFigure({
+  cycle: () => (widgetState.audioBlocked ? null : stageEnv.audibleCycle()),
+  cps: tempoNow,
+  has: (sound) => engine?.sounds.has(sound) ?? false,
+  strike(like, pitch, velocity) {
+    if (!engine) return () => {};
+    void ensureAudioRunning();
+    // It does not go through the engine, and its part may be silent: whoever made the sound is named all the same.
+    noteSounds(engine.sounds.taken({ ...like, pitch }));
+    // As it sounds in the piece, but at this pitch, and nobody else gives way to it.
+    const { freq: _, duckorbit: __, cut: ___, ...sound } = like.controls;
+    return hold(window as any, { ...sound, ...(pitch === null ? {} : { note: pitch }), velocity }, tempoNow());
+  },
+  fetch: (notes) => void engine?.sounds.load({ cps: tempoNow(), notes: () => ({ notes, until: 1, problem: null }) }, 0, 1),
+  played(player, press) {
+    take.add(player, press);
+    controls.show({ played: true });
+  },
+  change(edits, of) {
+    const editor = getEditor();
+    if (!editor) return false;
+    const changes = carried(edits, of, getLiveCode());
+    if (!changes) return setStatus("play the change first"), false;
+    standDown();
+    const own = ownLevel();
+    editor.editor.dispatch({ changes });
+    void evaluate(isSchedulerStarted(), { own });
+    return true;
+  },
+  sits(on) {
+    controls.show({ along: on });
+    if (on) main.scrollTo({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" }); // where the instrument is
+  },
+});
+controls.along.addEventListener("click", () => band.playAlong(!band.along));
+/** A press that changes what one hears leaves its level alone. Where an edit waits that nobody has heard, it plays that as well, and the texts decide. */
+const ownLevel = (): false | undefined => (back.waits ? undefined : false);
+/** What somebody plays along, until they keep it or let it go. */
+const take = new Take();
+function forgetPlayed(): void {
+  take.clear();
+  controls.show({ played: false });
 }
-publishStageGlobals();
+controls.forget.addEventListener("click", forgetPlayed);
+controls.keep.addEventListener("click", async (event) => {
+  const editor = getEditor();
+  if (!editor) return;
+  playPressIntent = event.isTrusted;
+  standDown();
+  lead = "last";
+  const own = ownLevel();
+  const how = await keep(take, {
+    code: getLiveCode, cps: tempoNow, reading: () => seatedFor, heard: () => !back.waits,
+    change: (edits) => editor.editor.dispatch({ changes: edits }),
+    put: (code) => putCode(editor, code),
+    async run() {
+      const { mistake, arrived } = await evaluate(isSchedulerStarted(), { own });
+      return mistake ? "mistake" : arrived ? "arrived" : "withdrawn";
+    },
+  });
+  controls.show({ played: !take.empty });
+  if (how === "no place") setStatus("this code has no place for another part");
+});
+let seatedFor: Reading | null = null;
+/** The sounds of this piece as far as its lanes have been shown, for the line that says who made them. */
+const shownSounds = new Set<string>();
+/** Put away by hand. */
+let withoutBand = false;
+overEl.append(band.el);
+const standOver = new ResizeObserver(() => overEl.classList.toggle("tall", overEl.offsetHeight > main.clientHeight * 0.62));
+standOver.observe(overEl);
+standOver.observe(main);
+
+/** One thing stands over the code: what the pattern draws, or else the band. */
+function syncFigure(): void {
+  const shown = widgetState.vizVisible ? "picture" : band.there && !withoutBand ? "band" : null;
+  band.setVisible(shown === "band");
+  const code = getLiveCode();
+  controls.show({ shown, draws: detectViz(code).any, band: band.there, watching: widgetState.stageMode, hands: listensTo(code).length > 0 });
+}
+
+/** A long piece begins with what its author has to say. Once it plays, its first lane comes into sight, if nobody has gone anywhere yet; and so does a lane somebody has just played in. */
+let lead: "first" | "last" | null = "first";
+for (const kind of ["wheel", "touchmove", "keydown"]) main.addEventListener(kind, () => { lead = null; }, { passive: true });
+function leadToMusic(): void {
+  if (!lead || !isSchedulerStarted() || lanes.foot(lead) === null) return;
+  const which = lead;
+  lead = null;
+  requestAnimationFrame(() => {
+    const below = (lanes.foot(which) ?? 0) - controls.top();
+    if (below > 0) main.scrollBy({ top: below + main.clientHeight * 0.15, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+  });
+}
+
+/** The lanes of a piece that is heard from `boundary` on. */
+function showLanes(shown: Piece, trace: Trace, boundary: number): void {
+  try {
+    lanes.attach(text!);
+    lanes.show(new Reading(shown, trace), boundary);
+  } catch (error) {
+    // The music does not wait for its picture.
+    console.warn("[strudel] no lanes for this pattern:", error);
+    lanes.clear();
+  }
+}
+let putting = false;
+/** Other code in the editor: only the lines that differ are touched. */
+function putCode(_: unknown, code: string): void {
+  if (!text) return;
+  putting = true;
+  try { rewrite(text.view, code); } finally { putting = false; }
+}
+
+// The code gets them with each run. Here they are for whoever tries something in the console.
+Object.assign(globalThis, stage.globals);
 
 const stopGestureUnlock = listenForAudioGestures(document, {
-  press(kind) {
-    gestureLatch.begin(widgetState.isPlaying && audioIsBlockedNow());
+  press(kind, event) {
+    gestureLatch.begin(widgetState.isPlaying && audioIsBlockedNow() && playBtn.contains(event.target as Node));
     if (kind !== "touch") {
       void ensureAudioRunning();
       // Speech needs a speak() inside the gesture itself on WebKit.
@@ -534,7 +692,6 @@ const stopGestureUnlock = listenForAudioGestures(document, {
     }
   },
   activate() {
-    gestureLatch.extend(widgetState.isPlaying && audioIsBlockedNow());
     void ensureAudioRunning();
     stageSpeech.unlock();
   },
@@ -543,447 +700,106 @@ const stopGestureUnlock = listenForAudioGestures(document, {
 // =============================================================================
 // Tempo  (`bpm` tool parameter)
 //
-// Injection is shared with the browser fallback (src/shared/tempo.ts): one
-// documented policy, no regex that corrupts nested parens. Three of its four
-// branches put the tempo INTO the source (replaced / inserted /
-// inserted-ambiguous). The fourth, "unchanged-ambiguous", deliberately returns
-// the code byte for byte — the pattern binds or aliases `setcps` itself, so a
-// prepended call would land in a temporal dead zone (ReferenceError) or call
-// the pattern's own function.
-//
-// For that branch the requested tempo can only reach the pattern through
-// Strudel's runtime API, so we apply it after each evaluation settles via
-// `editor.repl.setCps(cps)` (a method on @strudel/core's repl) and say so, in
-// the status line and to the model — a tempo silently not applied is worse than
-// one applied late.
+// src/shared/tempo.ts has the one policy: a bpm goes into the code where it can. Where it cannot it is
+// set each time the code has run, and that is said.
 // =============================================================================
 
-/** cps to force after each evaluation, or null when the source carries it. */
-let runtimeCps: number | null = null;
+/** The bpm of the last tool call, when its code could not carry it. */
+let leftTempo: LeftTempo | null = null;
 
-function applyRuntimeTempo(): boolean {
-  if (runtimeCps === null) return false;
-  const cps = runtimeCps;
-  try {
-    const repl = getEditor()?.repl;
-    if (typeof repl?.setCps === "function") {
-      repl.setCps(cps);
-      return true;
-    }
-    // Older/newer REPL shapes: the eval-scope global does the same thing.
-    const setcps = (window as any).setcps;
-    if (typeof setcps === "function") {
-      setcps(cps);
-      return true;
-    }
-  } catch { /* the pattern still plays, just at its own tempo */ }
-  return false;
+/** Cycles a second. */
+function tempoNow(): number { return engine?.cps ?? 0.5; }
+/** Beats a minute as the piece has them, whatever has been done with the dial since. */
+let ownBeats = 120;
+let dialled = false;
+function showPace(ran = ""): void {
+  if (ran === lastProgrammaticCode) dialled = false;
+  if (!dialled) ownBeats = beatsOf(tempoNow());
+  controls.showPace(beatsOf(tempoNow()), ownBeats);
+}
+let paceLog: ReturnType<typeof setTimeout> | undefined;
+/** Slower, faster, or (0) as the piece has it. Heard at once, and written into the code where it has a place for it. */
+function setPace(by: -1 | 0 | 1): void {
+  const editor = getEditor();
+  if (!editor || !engine) return;
+  const beats = by ? stepped(beatsOf(tempoNow()), by) : ownBeats, code = getLiveCode();
+  const { code: next, policy, cps } = injectTempo(code, beats);
+  dialled = by !== 0;
+  if (policy === "replaced" || policy === "inserted") {
+    leftTempo = null;
+    if (!back.waits) back.plays(next, "sign");
+    putCode(editor, next);
+  } else leftTempo = { code, cps };
+  engine.cps = cps;
+  showPace();
+  syncChanged();
+  clearTimeout(paceLog);
+  paceLog = setTimeout(() => { if (!back.waits) noteHumanEdit(getLiveCode()); }, 1000);
 }
 
-function waitForEditor(timeout = 8000): Promise<any> {
-  return new Promise((resolve, reject) => {
-    const start = Date.now();
-    const check = () => {
-      const ed = getEditor();
-      if (ed?.setCode) {
-        resolve(ed);
-      } else if (Date.now() - start > timeout) {
-        reject(new Error("Strudel editor did not initialize"));
-      } else {
-        setTimeout(check, 150);
-      }
-    };
-    check();
-  });
+/** What plays, what the text is now, and the way back. */
+const back = new Back();
+/** Who asked for the next evaluation. */
+let by: By = "hand";
+/** Who had asked for what plays. */
+let playsBy: By = "hand";
+function syncChanged(): void {
+  back.reads(getLiveCode());
+  controls.show({ waits: back.waits && widgetState.isPlaying, back: back.to !== null });
+}
+controls.run.addEventListener("click", (event) => {
+  playPressIntent = event.isTrusted;
+  standDown();
+  void getEditor()?.evaluate(true);
+});
+controls.undo.addEventListener("click", () => {
+  const editor = getEditor(), { to, waits } = back;
+  if (!editor || to === null) return;
+  standDown();
+  putCode(editor, to);
+  if (statusEl.classList.contains("error")) setStatus("Playing...", "playing");
+  // What waits has not been heard: the music goes on. What has been heard is played as it was before.
+  if (!waits) {
+    by = "sign";
+    void evaluate(isSchedulerStarted(), { own: playsBy === "model" || undefined });
+  }
+  syncChanged();
+});
+
+/** Set the tempo `code` should have now that it has run; what to say about it. */
+function applyRuntimeTempo(code: string): string {
+  const tempo = tempoAfter(code, leftTempo);
+  if (!tempo) return "";
+  engine!.cps = tempo.cps;
+  return tempo.note;
 }
 
-initAudioReactive({ replSection, isHydraLive });
+initAudioReactive({ picture: pictureEl, isHydraLive, output: () => engine?.output ?? null });
 
 initLayers({
-  replSection, vizCanvas, vizBtn, stageBtn,
+  picture: pictureEl, vizCanvas, changed: syncFigure,
   hasAudioApi, installAudioReactiveGlobals, startAnalyserLoop,
   setHydraActive, prefersReducedMotion,
 });
 
-// -----------------------------------------------------------------------------
-// Eval-scope patches
-//
-// @strudel/repl puts its exports on globalThis (verified: `initHydra` is a
-// plain writable, configurable data property, and a pattern's free identifiers
-// resolve to it), so replacing them here is picked up by evaluated patterns.
-// Three things need patching, all confirmed against the 1.3.0 bundle:
-//
-//   1. initHydra() gives us no other handle on the HydraRenderer — the module
-//      keeps it in a closure and `globalThis.hydra` is undefined — so wrapping
-//      is the only way to reach hush()/regl for teardown. It also lets us pin
-//      hydra-synth (upstream defaults to an UNVERSIONED unpkg URL), take over
-//      the render loop (autoLoop, see HYDRA_OWNED_LOOP), re-assert the
-//      resolution once the engine is actually up, and re-apply the feedStrudel
-//      display rule that upstream only runs on a FRESH init.
-//   2. H(p) is `() => reify(p).queryArc(t, t)[0].value` — a zero-width query,
-//      so a pattern with a rest under the playhead yields NO hap and it throws
-//      "Cannot read properties of undefined". Hydra calls it every frame, so one
-//      rest kills the shader while the audio keeps going (measured: `H("1 ~")`
-//      throws, `H("<3 4 5>")` never does).
-//   3. hydra-synth's makeGlobal overwrites Strudel's `time`, `speed`, `shape`
-//      and `hush` globals. clearHydra() restores only speed and shape.
-// -----------------------------------------------------------------------------
+/** A shader is on the page: running, or about to. The engine starts it with its piece and stops it with the next. */
+function isHydraLive(): boolean { return widgetState.hydraActive || getHydraCanvas() !== null; }
+function setHydraActive(active: boolean): void { widgetState.setHydraActive(active); }
 
-/** Pinned so a hydra-synth release can't silently change under the widget. */
-const HYDRA_SYNTH_CDN = "https://unpkg.com/hydra-synth@1.4.0";
-
-/**
- * hydra-synth 1.4.0's constructor ends with
- *
- *     if (autoLoop) loop(this.tick.bind(this)).start()
- *
- * and throws the `raf-loop` handle away — it is stored on nothing, so there is
- * no `hydra.loop` / `hydra.synth.loop` to stop. Destroying regl therefore leaves
- * an external requestAnimationFrame loop calling tick() forever against a dead
- * context (verified against src/hydra-synth.js at hydra-synth@1.4.0; the repo
- * publishes no tags, and main's package.json reads 1.4.0).
- *
- * So we opt out of that loop and drive tick() ourselves — one rAF we own and
- * can cancel on teardown.
- */
-const HYDRA_OWNED_LOOP = { autoLoop: false } as const;
-
-let hydraTickRaf: number | null = null;
-let hydraTickLast = 0;
-
-function startHydraTickLoop(): void {
-  if (hydraTickRaf !== null) return;
-  hydraTickLast = performance.now();
-  const frame = (now: number) => {
-    const instance = hydraInstance;
-    if (!instance) {
-      hydraTickRaf = null;
-      return;
-    }
-    const dt = now - hydraTickLast;
-    hydraTickLast = now;
-    try {
-      // dt in ms, exactly what raf-loop hands upstream's own tick.
-      instance.tick(dt);
-    } catch {
-      // hydra-synth already swallows shader errors inside tick(); this catches
-      // the teardown race where regl is destroyed mid-frame.
-    }
-    // Same task as the render: the WebGL buffer still holds this frame.
-    paintVideoFrameAfterHydraTick();
-    hydraTickRaf = requestAnimationFrame(frame);
-  };
-  hydraTickRaf = requestAnimationFrame(frame);
-}
-
-function stopHydraTickLoop(): void {
-  if (hydraTickRaf !== null) {
-    cancelAnimationFrame(hydraTickRaf);
-    hydraTickRaf = null;
-  }
-}
-
-/**
- * Re-apply the `feedStrudel` display rule after initHydra() returns.
- *
- * With feedStrudel, upstream textures the 2D draw canvas into s0 and hides it
- * (`getDrawContext().canvas.style.display = 'none'`) so the piano roll shows
- * only through the shader. But that line lives INSIDE the
- * `if (!document.getElementById('hydra-canvas'))` block: a repeat evaluation
- * with unchanged options reuses the instance and never runs it, while
- * setHydraActive() has just cleared the inline display — so the raw piano roll
- * reappeared on top of its own processed output. Apply the rule from here,
- * where the effective options are known, on both the fresh and reused paths.
- */
-function applyHydraFeedMode(feedStrudel: boolean): void {
-  if (feedStrudel) {
-    vizCanvas.style.display = "none";
-  } else {
-    vizCanvas.style.removeProperty("display");
-  }
-}
-
-/** Strudel globals that hydra-synth's makeGlobal clobbers. */
-const CLOBBERED_GLOBALS = ["time", "speed", "shape", "hush"] as const;
-
-let evalScopeHooked = false;
-let hydraInstance: any = null;
-
-/**
- * Hydra is live exactly when its canvas exists — @strudel/hydra uses the same
- * fact as its own "already initialised" flag.
- *
- * `hydraInstance` is captured by the initHydra() wrapper; the canvas check
- * covers the window between adoption and the wrapper resolving.
- */
-function isHydraLive(): boolean {
-  if (hydraInstance || widgetState.hydraActive) return true;
-  return document.getElementById("hydra-canvas") !== null;
-}
-
-/**
- * Bumped every time the Hydra layer is struck — a pattern that no longer uses
- * it, or the host tearing the widget down.
- *
- * The initHydra() wrapper reads its own value back after `await original(...)`.
- * That await imports hydra-synth from a CDN, so a teardown lands inside it
- * routinely; the renderer that resolves afterwards belongs to a lifetime that
- * has already ended, and adopting it restarted rendering on a widget the host
- * had let go of. Same discipline as renderGeneration, for a different resource.
- */
-let hydraGeneration = 0;
-let strudelGlobals: Record<string, unknown> | null = null;
-// Set the first time a pattern initialises Hydra: after that, the clobbered
-// globals hold Hydra's values and are no longer worth snapshotting.
-let hydraEverInitialised = false;
-
-/**
- * Remember Strudel's own values for the globals hydra-synth's makeGlobal takes
- * over. The REPL publishes its eval scope in stages, so these are not all
- * present at the same moment — fill each key in as it appears, and stop once
- * Hydra has run and the values on globalThis are no longer Strudel's.
- */
-function snapshotStrudelGlobals(): void {
-  if (hydraEverInitialised) return;
-  const w = window as any;
-  strudelGlobals ??= {};
-  for (const key of CLOBBERED_GLOBALS) {
-    if (strudelGlobals[key] === undefined && w[key] !== undefined) {
-      strudelGlobals[key] = w[key];
-    }
-  }
-}
-
-/**
- * Replace a global with a wrapped version that SURVIVES republishing.
- *
- * A plain `globalThis.x = wrapper` does not hold: the REPL publishes its eval
- * scope with `Object.assign(globalThis, module)` across several async chunks,
- * so a wrapper installed mid-publish is silently overwritten by a later chunk
- * (measured — the wrapper went in, and by the time a pattern ran the original
- * was back). An accessor turns every republish into a call to our setter, which
- * re-wraps the incoming original instead of losing to it.
- */
-const WRAPPED_MARK = "__musicStudioWrapped";
-
-function isWrapped(value: unknown): boolean {
-  return typeof value === "function" && (value as any)[WRAPPED_MARK] === true;
-}
-
-function defineWrappedGlobal(key: string, wrap: (original: any) => any): void {
-  const w = window as any;
-  const apply = (value: any) => {
-    if (typeof value !== "function" || isWrapped(value)) return value;
-    const wrapped = wrap(value);
-    try {
-      Object.defineProperty(wrapped, WRAPPED_MARK, { value: true, configurable: true });
-    } catch { /* exotic function — the re-check below just re-wraps it */ }
-    return wrapped;
-  };
-  // Reading through any accessor already installed, so re-asserting is a no-op
-  // rather than a double-wrap.
-  let exposed = apply(w[key]);
-  Object.defineProperty(w, key, {
-    configurable: true,
-    enumerable: true,
-    get: () => exposed,
-    set: (value) => {
-      exposed = apply(value);
-    },
-  });
-}
-
-/**
- * Install the accessors before the first evaluation, whether or not the globals
- * exist yet: the REPL publishes its eval scope some time after <strudel-editor>
- * is constructed, and the setters wrap whatever arrives. Waiting for the globals
- * left the first `await initHydra()` of a session unwrapped: a HydraRenderer
- * with hydra-synth's default `autoLoop: true` and a raf-loop nobody could stop,
- * and an `H()` that threw on a rest.
- */
-function installEvalScopeHooks(): void {
-  const w = window as any;
-  if (evalScopeHooked && isWrapped(w.initHydra) && isWrapped(w.H)) return;
-  evalScopeHooked = true;
-
-  snapshotStrudelGlobals();
-  publishStageGlobals();
-
-  defineWrappedGlobal("initHydra", (original) => async (options: Record<string, unknown> = {}) => {
-    // `src` and `autoLoop` first so an explicit caller value still wins. Both
-    // are destructured out by initHydra / the HydraRenderer constructor.
-    hydraEverInitialised = true;
-    const merged: Record<string, unknown> = {
-      src: HYDRA_SYNTH_CDN,
-      ...HYDRA_OWNED_LOOP,
-      ...options,
-    };
-    // Read back after the await (see hydraGeneration) — hydra-synth is fetched
-    // from a CDN, so this await is long enough for a teardown to land inside it.
-    const generation = hydraGeneration;
-    const previous = hydraInstance;
-    const instance = await original(merged);
-
-    if (generation !== hydraGeneration) {
-      // The Hydra layer was struck while this init was in flight: the host tore
-      // the widget down, or the next pattern doesn't use Hydra. The renderer
-      // that just arrived belongs to nobody. Dispose it and touch NOTHING else —
-      // retaining it, starting the owned tick loop, or re-applying the
-      // feedStrudel canvas hide would all resurrect a layer that is meant to be
-      // gone (the audit's "instanceRetained, ticks:1, pendingRafs:1").
-      disposeHydraInstance(instance);
-      // With feedStrudel, upstream hides #test-canvas from INSIDE the call we
-      // just awaited — a hide belonging to a lifetime that has already ended.
-      // Undo it unless a newer init has since taken ownership of the layer,
-      // or the next `.pianoroll()` pattern draws into a hidden canvas.
-      if (!hydraInstance) applyHydraFeedMode(false);
-      return instance;
-    }
-
-    // Upstream returns a DIFFERENT renderer when the options changed. It removes
-    // the old canvas but never destroys the old regl context, so switching e.g.
-    // feedStrudel on leaked a live WebGL context. clearHydra() is NOT the tool
-    // here — it would remove the canvas the NEW renderer just created.
-    if (instance && previous && previous !== instance) disposeHydraInstance(previous);
-
-    if (instance) hydraInstance = instance;
-    // The MutationObserver has normally adopted and sized the canvas already
-    // (it fires during getDrawContext, before initHydra's `await import`, which
-    // is what lets the size land before the HydraRenderer constructor reads it).
-    // Re-assert here now that the engine exists and setResolution is available.
-    const canvas = getHydraCanvas();
-    if (canvas) {
-      adoptHydraCanvas(canvas);
-      syncHydraCanvasSize(replSection.clientWidth, replSection.clientHeight);
-    }
-    // Both of these must run on the REUSED path too: upstream skips its whole
-    // init block when the options are unchanged, so neither the feedStrudel
-    // hide nor (had we left autoLoop on) a render loop would be re-established.
-    applyHydraFeedMode(merged.feedStrudel === true);
-    if (instance) startHydraTickLoop();
-    return instance;
-  });
-
-  defineWrappedGlobal("H", (original) => (pattern: unknown) => {
-    const sample = original(pattern);
-    return () => {
-      try {
-        // Numbers pass through; a note becomes its MIDI number (c3 = 48) and
-        // a frequency its MIDI pitch, so pitch can drive a shader
-        // (src/shared/hap-number.ts). Until 0.5.12 those were flattened to 0.
-        return hapNumber(sample());
-      } catch {
-        // Rest under the playhead — the zero-width query returns no hap and the
-        // upstream H throws. Hydra calls this every frame, so one rest would
-        // otherwise kill the shader while the audio kept going.
-        return 0;
-      }
-    };
-  });
-}
-
-/**
- * Put Strudel's own globals back after hydra-synth's makeGlobal took them.
- *
- * `speed` and `shape` are the ones that matter (they are Strudel controls a
- * pattern can call) and they stick — upstream clearHydra() re-asserts them too.
- * `time` does NOT stick: the REPL re-injects Hydra's sandbox props on every
- * later evaluation, so the bare `time` global stays Hydra's clock (NaN once the
- * renderer is destroyed). Nothing in Strudel's pattern API reads it — patterns
- * use getTime() — and a fresh initHydra() re-establishes it, so we restore what
- * we can and leave it there rather than fighting the sandbox with an accessor.
- *
- * Each key is isolated so one stubborn global cannot abort the rest of teardown.
- */
-function restoreStrudelGlobals(): void {
-  if (!strudelGlobals) return;
-  const w = window as any;
-  for (const [key, value] of Object.entries(strudelGlobals)) {
-    if (value === undefined) continue;
-    try {
-      w[key] = value;
-      if (w[key] === value) continue;
-    } catch { /* accessor with no setter — redefine below */ }
-    try {
-      Object.defineProperty(w, key, {
-        value,
-        writable: true,
-        configurable: true,
-        enumerable: true,
-      });
-    } catch { /* non-configurable: leave it, Strudel's API still works */ }
-  }
-}
-
-/**
- * Release ONE HydraRenderer, whoever owns it.
- *
- * clearHydra() only hushes the renderer and drops its canvas; the regl context
- * (and everything the GPU is holding for it) survives, so destroy it explicitly.
- * Deliberately does not touch `hydraInstance` — this is also how a superseded
- * renderer is disposed while a newer one is being installed.
- */
-function disposeHydraInstance(instance: any): void {
-  if (!instance) return;
-  try {
-    instance.hush?.();
-  } catch { /* already torn down */ }
-  try {
-    instance.regl?.destroy?.();
-  } catch { /* regl may already be gone */ }
-}
-
-/**
- * Release the current HydraRenderer and give up ownership.
- * The next initHydra() builds a fresh one, having found no #hydra-canvas.
- */
-function stopHydraInstance(): void {
-  // Ours to cancel — upstream's autoLoop is off (see HYDRA_OWNED_LOOP). Stop it
-  // BEFORE regl goes away so no frame renders into a destroyed context.
-  stopHydraTickLoop();
-  const instance = hydraInstance;
-  hydraInstance = null;
-  disposeHydraInstance(instance);
-}
-
-/** Stage or strike the Hydra layer for the pattern about to run. */
-function setHydraActive(active: boolean): void {
-  widgetState.setHydraActive(active);
-  replSection.classList.toggle("hydra-on", active);
-  // A previous `initHydra({ feedStrudel: true })` sets an INLINE display:none on
-  // #test-canvas to hide the piano roll it is texturing. Nothing upstream ever
-  // undoes that, so a later .pianoroll() pattern would draw into a hidden
-  // canvas. Clear it on every staging; the initHydra wrapper re-applies it via
-  // applyHydraFeedMode() if still asked — on the reused path as well as the
-  // fresh one, which is the part upstream gets wrong.
-  vizCanvas.style.removeProperty("display");
-  if (active) return;
-
-  // Striking the layer ends the current Hydra lifetime: an initHydra() still
-  // awaiting its CDN import must NOT install what it eventually resolves to.
-  hydraGeneration++;
-
-  // Pattern no longer uses Hydra: stop its render loop so a stale shader doesn't
-  // keep the GPU busy under the code. Leave NO #hydra-canvas behind — its
-  // presence is what would make the next initHydra() a no-op.
-  stopHydraTickLoop();
-  try {
-    (window as any).clearHydra?.();
-  } catch { /* hydra never initialised — nothing to clear */ }
-  stopHydraInstance();
-  restoreStrudelGlobals();
-  getHydraCanvas()?.remove();
-}
+/** `stack`, `$:`, `.hush()`… as the lanes listen to them. */
+const LISTENING = {
+  around: Object.fromEntries(COMBINERS.map((name) => [name, listener.combiner(name)])),
+  methods: { p: listener.register, hush: listener.hush },
+};
 
 // =============================================================================
-// Editor theme + the theme-derived visuals scrim  (`theme` tool parameter)
+// Editor theme  (`theme` tool parameter), and what the picture stands on
 //
 // @strudel/codemirror's activateTheme() (reached via StrudelMirror's
 // updateSettings({ theme })) does two things: it reconfigures the CodeMirror
 // theme extension, and it writes the theme's palette onto :root as
-// `--background`, `--foreground`, … with !important. That second effect is what
-// makes a theme-aware scrim possible without shipping our own copy of 39
-// palettes — we read the variable back out of the cascade.
+// `--background`, `--foreground`, … with !important, which is also where
+// Strudel's own pictures take their ink from.
 //
 // Verified in the dev harness against the live @strudel/repl@1.3.0 bundle:
 // `--background` goes #222 (strudelTheme) → #fff (githubLight).
@@ -994,8 +810,8 @@ let currentTheme: string | null = null;
 /** Theme requested by the most recent tool input, applied once an editor exists. */
 let pendingTheme: string | undefined;
 
-/** The REPL's own default, applied when a pattern asks for no theme. */
-const DEFAULT_EDITOR_THEME = "strudelTheme";
+/** The code the theme was chosen for, where nobody named one. */
+let editorCode = "";
 
 /**
  * Apply one editor setting WITHOUT saving it.
@@ -1007,53 +823,35 @@ const DEFAULT_EDITOR_THEME = "strudelTheme";
  * theme. changeSetting() reconfigures the same extension (and, for "theme",
  * runs the same activateTheme()) and stores nothing.
  */
-function changeEditorSetting(editor: any, key: string, value: unknown): void {
-  if (typeof editor?.changeSetting === "function") {
-    editor.changeSetting(key, value);
-  } else if (typeof editor?.updateSettings === "function") {
-    // Older REPL shape. updateSettings() reads fontSize/fontFamily off the
-    // object it is given, so merge over the element's current settings. This
-    // path DOES persist (it is the only setter those REPLs have); the pinned
-    // @strudel/repl@1.3.0 has changeSetting() and never reaches it.
-    const base = (editorEl as any)?.settings ?? {};
-    editor.updateSettings({ ...base, [key]: value });
+const hostIsDark = () => (document.documentElement.dataset.theme ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
+/** The theme that was asked for, or the one that goes with this page and this pattern's picture. */
+function applyEditorTheme(code = editorCode): void {
+  editorCode = code;
+  const wanted = pendingTheme || themeFor(code, hostIsDark());
+  if (text && wanted !== currentTheme) {
+    try {
+      text.theme(wanted);
+      currentTheme = wanted;
+    } catch { /* Strudel says so in the console, and takes its own */ }
   }
+  for (const [name, on] of [["themed", true], ["by-night", themeIsDark()], ["by-day", !themeIsDark()]] as const) container.classList.toggle(name, on && Boolean(pendingTheme));
+  groundPicture(Boolean(pendingTheme) || drawsByHand(code));
 }
 
-function applyEditorTheme(editor: any, theme: string | undefined): void {
-  // Always apply one — the default when none was asked for — so a widget never
-  // inherits a theme some earlier widget left in storage.
-  const wanted = theme || DEFAULT_EDITOR_THEME;
-  if (wanted !== currentTheme) {
-    try {
-      changeEditorSetting(editor, "theme", wanted);
-      currentTheme = wanted;
-    } catch {
-      // An unknown name is non-fatal upstream (activateTheme warns and falls
-      // back to strudelTheme); the scrim below still follows whatever landed.
-    }
-  }
-  syncVizTheme();
+/** The page for this code: its ink, and the place for what it draws. */
+function dress(code: string): void {
+  applyEditorTheme(code);
+  stageVisuals(code);
 }
 
 // -----------------------------------------------------------------------------
-// Line wrapping and narrow stages (phones)
-//
-// The REPL's defaults are for a desktop page: 18px monospace, no line wrapping.
-// In a chat widget every line longer than the frame ran off the right edge,
-// reachable only by panning inside the editor, so the editor ALWAYS wraps, as
-// strudel.cc does on a phone. A compact stage also gets a smaller font. Nothing
-// is saved, and a wider stage (rotation, fullscreen) puts the element's own
-// font size back.
-//
-// Compact is decided by the frame's width, but not only: 0.5.8 wrapped below
-// NARROW_STAGE_PX in the dev harness at 380px, yet not in Claude iOS, so the
-// phone host's frame is evidently not always as narrow as the screen. A host
-// that says it is mobile, or a coarse pointer on a phone-sized screen, counts.
+// The editor always wraps, as strudel.cc does on a phone: a line longer than the
+// frame could only be reached by panning. On a phone its type is smaller. That is
+// decided by the width, and not only: 0.5.8 went by the width alone and missed
+// Claude for iOS, whose frame is evidently not always as narrow as the screen.
 // -----------------------------------------------------------------------------
 
 const NARROW_STAGE_PX = 520;
-const NARROW_FONT_SIZE = 14;
 /** The mode last applied to the current editor; null until it has had one. */
 let editorCompact: boolean | null = null;
 
@@ -1071,21 +869,14 @@ function isCompactStage(width: number): boolean {
 }
 
 function syncEditorToWidth(): void {
-  const editor = getEditor();
-  const width = replSection.clientWidth;
+  const editor = getEditor(), width = main.clientWidth;
   if (!editor || width === 0) return;
   const compact = isCompactStage(width);
   if (compact === editorCompact) return;
-  const first = editorCompact === null;
   editorCompact = compact;
-  const own = (editorEl as any)?.settings ?? {};
-  try {
-    if (first) changeEditorSetting(editor, "isLineWrappingEnabled", true);
-    // A fresh editor already has its own font size; only a change needs one.
-    if (compact || !first) {
-      changeEditorSetting(editor, "fontSize", compact ? NARROW_FONT_SIZE : (own.fontSize ?? 18));
-    }
-  } catch { /* cosmetic — the editor still works at its own settings */ }
+  container.classList.toggle("compact", compact);
+  // The type has changed under the editor.
+  editor.editor?.requestMeasure?.();
 }
 
 // =============================================================================
@@ -1107,72 +898,11 @@ function recordingFileStem(): string {
 }
 
 // =============================================================================
-// Evaluation — staging, and honest reporting of async eval failures
-//
-// StrudelMirror.evaluate() in @strudel/repl@1.3.0 is
-//
-//     async evaluate(shouldPlay = true) { this.flash(); await this.repl.evaluate(this.code, shouldPlay); }
-//
-// Two things follow. It takes NO code argument — it always evaluates the LIVE
-// buffer `this.code` — and it never rejects: repl.evaluate() catches everything
-// and parks the failure on `repl.state.evalError` (an Error) while logging
-// "[eval] error: …" to the console. A try/catch around the call therefore sees
-// nothing, which is how a broken pattern used to sit at "Playing..." forever.
-//
-// So we wrap the instance method. All evaluation paths — our Play button, the
-// tool-input render, and the editor's own Ctrl+Enter keybinding (which calls
-// `this.evaluate()`, an instance-property lookup, so the wrapper wins) — go
-// through one place that stages the visuals for the code about to run and then
-// reports the real outcome to the status line and to the model.
+// Running the text
 // =============================================================================
 
 /** Whether the scheduler is actually running (not what we hoped it would do). */
-function isSchedulerStarted(): boolean {
-  return getEditor()?.repl?.state?.started === true;
-}
-
-/**
- * A master limiter between superdough's output and the speakers — a safety
- * default the brief asked for, and needed: with the worklet effects loading,
- * crush/coarse layers drove the gallery's glitch piece to peak 2.36 (hard
- * clipping). Idempotent per output node (superdough rebuilds it on reset).
- */
-const limiters = new WeakMap<object, AudioNode>();
-/** Where the current master leaves its limiter, if it has one: the recorder listens there. */
-function currentLimiter(): AudioNode | null {
-  const master = (window as any).getSuperdoughAudioController?.()?.output?.destinationGain;
-  return (master && limiters.get(master)) ?? null;
-}
-function ensureLimiter(): void {
-  try {
-    const ctx: AudioContext | undefined = (window as any).getAudioContext?.();
-    const master: AudioNode | undefined = (window as any).getSuperdoughAudioController?.()?.output?.destinationGain;
-    if (!ctx || !master?.connect || limiters.has(master)) return;
-    const { input, output } = ceiling(ctx);
-    master.disconnect(ctx.destination);
-    master.connect(input);
-    limiters.set(master, output);
-  } catch (err) {
-    console.warn("[strudel] master limiter not installed:", err);
-  }
-}
-
-/** Load superdough's AudioWorklets once (bounded wait; a failure only costs those sounds). */
-let workletsReady: Promise<void> | null = null;
-function ensureWorklets(): Promise<void> {
-  const load = (window as any).loadWorklets;
-  if (typeof load !== "function") return Promise.resolve();
-  workletsReady ??= Promise.race([
-    Promise.resolve()
-      .then(() => load())
-      .catch((err: unknown) => {
-        console.warn("[strudel] AudioWorklets did not load:", err);
-        workletsReady = null; // retry on the next evaluation
-      }),
-    new Promise<void>((resolve) => setTimeout(resolve, 3000)),
-  ]).then(() => undefined);
-  return workletsReady;
-}
+function isSchedulerStarted(): boolean { return engine?.playing != null; }
 
 /** What tilt()/mic() can do in THIS frame, measured — not assumed. */
 function describeSensor(sensor: "tilt" | "mic", state: { state: string; detail?: string }): string {
@@ -1218,370 +948,84 @@ function sayOnce(sensor: "tilt" | "mic", state: { state: string; detail?: string
   reportToModel(`Strudel widget: ${describeSensor(sensor, state)}.`);
 }
 
-/** Bumped by every evaluation, so a stale one can tell if a newer one began. */
-let evaluationSeq = 0;
-/** Settles when the evaluation in flight is done; the next one queues on it. */
-let evaluationTail: Promise<void> = Promise.resolve();
-/** How long a queued evaluation waits for a predecessor that never finishes. */
-const EVALUATION_QUEUE_MAX_WAIT_MS = 10_000;
-
-/**
- * Did a cancel, a teardown or a newer tool input take over (renderGeneration
- * moved) while this evaluation was in flight?
- *
- * repl.evaluate() transpiles and evaluates asynchronously and only calls
- * scheduler.setPattern(…, autostart) at its END, so a cancel's stop() ran
- * BEFORE this start: the cancelled pattern played anyway, the status flipped
- * to "Playing..." and the model was told "playing" (measured in the dev
- * harness, a cancel during a Hydra pattern's evaluation).
- *
- * So a stale evaluation stops what it started — unless a newer evaluation has
- * begun since, which owns the scheduler now — and reports NOTHING: the
- * canceller owns the status and the model context.
- */
-function evaluationSuperseded(editor: any, generation: number, seq: number): boolean {
-  if (generation === renderGeneration) return false;
-  if (seq === evaluationSeq && isSchedulerStarted()) {
-    // Not playing FIRST, so the stop's `update` event is a no-op for the state
-    // listener and cannot write "Ready" over the canceller's status.
-    widgetState.setIsPlaying(false);
-    widgetState.setAudioBlocked(false);
-    audibleStatus = null;
-    try {
-      editor.stop?.();
-    } catch { /* already stopped */ }
-    // Its shader, if it started one, belongs to the cancelled pattern too.
-    setHydraActive(false);
-    renderPlayButton();
-    // The start this evaluation made may have queued a report; let it settle
-    // on "stopped", which says nothing unless the model was told otherwise.
-    scheduleStateReport();
-  }
-  return true;
+/** Ends the runs that are under way. */
+let calls = new AbortController();
+function withdraw(): void {
+  calls.abort();
+  calls = new AbortController();
+}
+/** A call is cancelled, or a newer one takes over. */
+function overtake(): number {
+  withdraw();
+  return ++renderGeneration;
+}
+/** `over` is for when the run is: a page may live through thousands of them. */
+function either(...signals: (AbortSignal | undefined)[]): { signal: AbortSignal; over(): void } {
+  const both = new AbortController(), end = () => both.abort(), over = () => { for (const signal of signals) signal?.removeEventListener("abort", end); };
+  for (const signal of signals) signal?.aborted ? end() : signal?.addEventListener("abort", end, { once: true });
+  return { signal: both.signal, over };
 }
 
-/**
- * Wrap this StrudelMirror instance's evaluate() once, so every evaluation —
- * ours and the user's Ctrl+Enter — stages visuals and reports its outcome.
- */
-function installEvaluateHook(editor: any): void {
-  if (editor.__musicStudioHooked) return;
-  editor.__musicStudioHooked = true;
-  const original = editor.evaluate.bind(editor);
-  // remember() state applied at setPattern (hookSchedulerForEarlyState below).
-  let earlyStateToken: number | null = null;
-  let evaluationsInFlight = 0;
-  const hookedSchedulers = new WeakSet<object>();
-  editor.evaluate = async (shouldPlay?: unknown) => {
-    companion?.stop();
-    const byPress = playPressIntent;
-    playPressIntent = false;
-    // Taken synchronously: it belongs to this call and no other.
-    const forSwap = swapEvaluation;
-    swapEvaluation = null;
-    // A press of Play / Ctrl+Enter replaces any swap or update still waiting
-    // for its bar (it answers "replaced") — what the docs promise (Kimi review).
-    if (byPress) sessionApplySeq++;
-    // Checked after every await below (evaluationSuperseded).
-    const generation = renderGeneration;
-    // One evaluation at a time. repl.evaluate() installs its pattern only when
-    // it FINISHES, so two in flight finished in either order: a cancelled one
-    // still loading hydra-synth that landed after a newer one replaced the
-    // newer pattern (and shader) and stayed audible. Queued, a stale
-    // evaluation finishes while it is still the latest, and stops itself.
-    const previous = evaluationTail;
-    let finished!: () => void;
-    evaluationTail = new Promise<void>((resolve) => {
-      finished = resolve;
-    });
-    try {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([
-        previous,
-        new Promise<void>((resolve) => {
-          timer = setTimeout(resolve, EVALUATION_QUEUE_MAX_WAIT_MS);
-        }),
-      ]);
-      clearTimeout(timer);
-      // Cancelled (or replaced by a newer tool call) while queued: never start.
-      if (generation !== renderGeneration) return;
-      await evaluateNow(shouldPlay, generation, byPress, forSwap);
-    } finally {
-      finished();
-    }
-  };
-
-  /**
-   * remember() state must be stored before the scheduler's first query of a
-   * new pattern. Repl.evaluate installs it with scheduler.setPattern — and a
-   * stopped player starts and queries right there (Codex review) — so the
-   * scheduler's setPattern applies the evaluation's state first. Only when
-   * exactly ONE evaluation is in flight: with two, the call can't be tied to
-   * its evaluation (a stalled run must never apply a newer one's state — the
-   * 0.8 splice lesson), and the state applies at the commit as before — so
-   * with overlapping evaluations (rare: they queue; only one that waited past
-   * EVALUATION_QUEUE_MAX_WAIT_MS overlaps) the first query of the new pattern
-   * can hear the previous state for one scheduler tick. Accepted (Codex,
-   * round 3: #1 partial).
-   * A quantized swap never uses it: its state lands at the bar.
-   *
-   * The activation is PROVISIONAL (remember-store): a cancel, before or after
-   * this point, or a newer run rolls it back; only the commit announces its merges.
-   */
-  function hookSchedulerForEarlyState(scheduler: any): void {
-    if (!scheduler || hookedSchedulers.has(scheduler) || typeof scheduler.setPattern !== "function") return;
-    hookedSchedulers.add(scheduler);
-    const install = scheduler.setPattern;
-    scheduler.setPattern = function (this: unknown, ...args: unknown[]) {
-      const token = earlyStateToken;
-      if (token !== null && evaluationsInFlight === 1) {
-        earlyStateToken = null;
-        try {
-          stage.activateStateNow(token);
-        } catch (error) {
-          console.error("[stage] remember() state could not apply early:", error);
-        }
-      }
-      return install.apply(this, args);
-    };
-  }
-
-  async function evaluateNow(
-    shouldPlay: unknown,
-    generation: number,
-    byPress = false,
-    forSwap: SwapEvaluation | null = null,
-  ): Promise<void> {
-    /** A swap evaluation whose code is no longer the buffer, or that was superseded, must not run. */
-    const swapStale = () =>
-      !!forSwap && (forSwap.seq !== sessionApplySeq || (typeof editor.code === "string" && editor.code !== forSwap.code));
-    if (swapStale()) {
-      forSwap!.refused = true;
-      return;
-    }
-    const seq = ++evaluationSeq;
-    snapshotStrudelGlobals();
-    const code = typeof editor.code === "string" ? editor.code : currentCode;
-    stageVisuals(code);
-    // A fresh pattern gets a fresh missing-sound report.
-    resetMissingSounds();
-    // superdough loads its AudioWorklets (supersaw, pulse, crush, djf, …) only
-    // on the first mousedown AFTER Strudel loaded — so a piece that started
-    // without one played those silent, and a .djf() anywhere silenced its
-    // whole orbit (measured). Loading them needs no gesture: do it here.
-    await ensureWorklets();
-    // This evaluation's onFrame/onEvent/onTap go live only if it succeeds.
-    const stageToken = stage.begin();
-    speechFailureReported = false;
-    // A voiced piece that is about to START: evaluate it without starting,
-    // let its say() clips load, then start — superdough drops a sample that is
-    // not decoded by its start time, so a line in bar 0 used to be lost on the
-    // first play. (A re-evaluation of a running piece keeps playing.)
-    const holdForVoice = shouldPlay !== false && /\b(?:say|sing)\s*\(/.test(code) && !isSchedulerStarted();
-    // A swap lands on its bar: the scheduler gets the old pattern until the
-    // boundary and this one from it (src/shared/splice.ts). Only the
-    // evaluation the swap asked for: another run that slips in first must not
-    // be spliced at its bar (Kimi review).
-    // Last check, right before the editor reads its buffer (synchronously, in
-    // original()): the awaits above are where a newer swap could write it.
-    if (swapStale()) {
-      forSwap!.refused = true;
-      stage.rollback(stageToken);
-      return;
-    }
-    const splice = forSwap && forSwap.boundary !== null ? { boundary: forSwap.boundary } : null;
-    const previousPattern = splice ? editor.repl?.scheduler?.pattern : null;
-    // Without a swap the new pattern is queried as soon as it is installed —
-    // inside original() when a stopped player starts — so its remember() state
-    // is applied right before that (setPattern), not at the commit below.
-    hookSchedulerForEarlyState(editor.repl?.scheduler);
-    evaluationsInFlight++;
-    earlyStateToken = splice ? null : stageToken;
-    try {
-      await original(holdForVoice ? false : shouldPlay !== false);
-    } catch (err) {
-      stage.rollback(stageToken);
-      if (evaluationSuperseded(editor, generation, seq)) return;
-      reportEvaluation(code, err as Error);
-      return;
-    } finally {
-      evaluationsInFlight--;
-      if (earlyStateToken === stageToken) earlyStateToken = null;
-    }
-    // Splice AFTER the evaluation, onto the pattern it installed: nothing is
-    // patched while it runs, so a stalled evaluation can't hand its splice to
-    // another one (Codex review). Only microtasks separate setPattern from
-    // here, so no scheduler tick has queried the new pattern yet.
-    let stateAtBar = false;
-    if (splice && !readEvalError() && !evaluationSuperseded(editor, generation, seq)) {
-      stateAtBar = applySplice(editor, previousPattern, splice.boundary, () => stage.activateState(stageToken, splice.boundary));
-    }
-    if (evaluationSuperseded(editor, generation, seq)) {
-      stage.rollback(stageToken);
-      return;
-    }
-    // A pattern that failed keeps the old one playing — and its layers, and
-    // its stage loops.
-    if (!readEvalError()) {
+/** Runs the text as it is now (src/strudel-app/run.ts), and says what became of it, here and to the model. */
+async function evaluate(play = true, { at, signal, own: another }: Omit<RunOptions, "play"> = {}): Promise<Ran> {
+  const code = getLiveCode(), byPress = playPressIntent, who = by, generation = renderGeneration;
+  playPressIntent = false;
+  by = "hand";
+  if (!engine || !text) return { mistake: null, arrived: false };
+  const { signal: own, over } = either(signal, calls.signal);
+  companion?.stop();
+  if (byPress) standDown();
+  dress(code);
+  resetMissingSounds();
+  speechFailureReported = false;
+  // Whether it brings its own level: what the model sends does, also where it is a version of this one. Of what somebody typed, the text tells.
+  const brings = another ?? (who === "model" || who === "piece" || undefined);
+  const ran = await run({
+    engine, stage, listener,
+    listening: LISTENING,
+    voice(code) {
+      if (!/\b(?:say|sing)\s*\(/.test(code)) return null;
+      setStatus("loading the voice…", "normal");
+      return stageSpeechReady(SAY_PRELOAD_TIMEOUT_MS);
+    },
+    arrived(next, trace, from) {
+      piece = next;
+      // What the one before went without is nobody's business now.
+      resetMissingSounds();
       noteHumanEdit(code);
+      back.plays(code, who);
+      playsBy = who;
       pruneDrawLayers(code);
-      // remember() resets and merges land on the swap's bar, with the music.
-      stage.commit(stageToken, { deferState: stateAtBar });
-      // Before the report below goes out: the share page reads it on that report.
-      if (byPress && shouldPlay !== false) playPressed = true;
+      text!.show(next);
+      showLanes(next, trace, from);
       logControlSurface();
       stageErrorReported = false;
-      if (holdForVoice) {
-        setStatus("Loading voice…", "normal");
-        await stageSpeechReady(SAY_PRELOAD_TIMEOUT_MS);
-        if (evaluationSuperseded(editor, generation, seq)) return;
-        try {
-          editor.repl?.start?.();
-        } catch { /* the state listener reports what actually happened */ }
-        // start() flips repl.state.started asynchronously; the one report this
-        // evaluation makes must not say "loaded, not playing" over audible
-        // music (measured: it did, and the status stayed "Ready").
-        for (let waited = 0; !isSchedulerStarted() && waited < 1000; waited += 25) {
-          await new Promise((resolve) => setTimeout(resolve, 25));
-        }
-        if (evaluationSuperseded(editor, generation, seq)) return;
-      }
-    } else {
-      stage.rollback(stageToken);
-    }
-    // Some of the clobbered globals (`time`) are only published onto globalThis
-    // by the evaluation itself, so the pre-eval snapshot above cannot see them
-    // on a cold widget. This second pass catches them, and no-ops once a
-    // pattern has initialised Hydra (after which they are Hydra's, not
-    // Strudel's). A widget whose FIRST pattern uses Hydra therefore has no
-    // Strudel value to put back — nothing observable depends on it.
-    snapshotStrudelGlobals();
-    // The pattern owns the `setcps` name, so the requested bpm could not be
-    // written into the source — apply it now that the scheduler is up.
-    const tempoAtRuntime = applyRuntimeTempo();
-    ensureLimiter();
-    // A context that is only still starting gets a moment to come up, so the
-    // one report this evaluation makes says "blocked" only when it is.
-    if (isSchedulerStarted()) await ensureAudioRunning(AUDIO_SETTLE_MS);
-    if (evaluationSuperseded(editor, generation, seq)) return;
-    reportEvaluation(code, null, tempoAtRuntime);
-  }
+    },
+    }, code, { play, at, own: brings, signal: own }).finally(over);
+  // A cancelled call says nothing: whoever cancelled it has.
+  if (own.aborted && !ran.arrived) return ran;
+  if (ran.mistake) reportEvaluation(code, asError(ran.mistake));
+  if (!ran.arrived) return ran;
+  // Before the report below goes out: the share page reads it on that report.
+  if (byPress && play) playPressed = true;
+  const tempoNote = applyRuntimeTempo(code);
+  showPace(code);
+  // A context that is only still starting gets a moment, so that "blocked" is said only when it is.
+  if (engine.playing) await ensureAudioRunning(AUDIO_SETTLE_MS);
+  if (generation === renderGeneration) reportEvaluation(code, null, tempoNote);
+  return ran;
 }
-
-/**
- * <strudel-editor> dispatches an `update` CustomEvent carrying the whole repl
- * state whenever it changes. We report outcomes from the evaluate wrapper (one
- * message per evaluation), so this listener handles the state changes we did
- * NOT initiate — a pattern calling hush(), the scheduler stopping — keeping the
- * Play button honest and telling the model the music has stopped (debounced, and
- * skipped when the evaluate report already said so). It touches the status
- * text only to say a stop happened, and never over an error.
- */
-function installStateListener(element: HTMLElement): void {
-  if ((element as any).__musicStudioStateHooked) return;
-  (element as any).__musicStudioStateHooked = true;
-  element.addEventListener("update", (event) => {
-    const started = (event as CustomEvent).detail?.started;
-    if (typeof started !== "boolean" || started === widgetState.isPlaying) return;
-    widgetState.setIsPlaying(started);
-    // The scheduler's clock has created the context by now; follow its state.
-    if (started) watchAudioContext(replAudioContext());
-    widgetState.setAudioBlocked(started && audioIsBlockedNow());
-    if (!started) {
-      audibleStatus = null;
-      // A stop from the editor itself (Ctrl+., hush()) — clear the layers too.
-      clearDrawLayers();
-    }
-    renderPlayButton();
-    // A stop nobody announced (hush(), the editor's own stop key) left the
-    // status reading "Playing..." over silence. An error stays up, and so does
-    // the recording status.
-    if (!started && !widgetState.isRecording && !statusEl.classList.contains("error")) {
-      setStatus("Ready", "normal");
-    }
-    scheduleStateReport();
-  });
-}
+const asError = ({ cause, message }: Problem): Error => (cause instanceof Error ? cause : new Error(message));
 
 // =============================================================================
 // Pattern Rendering
 // =============================================================================
 
-/**
- * Show a visible retry affordance when the Strudel REPL CDN script fails to
- * load. Re-runs the last pattern (or a no-op message) on click instead of
- * leaving the widget at a dead-end error status.
- */
-function showCdnError(): void {
-  // The previous <strudel-editor> (if any) was just detached — drop the ref so
-  // a retry creates a fresh element instead of calling setCode on a dead node.
-  editorEl = null;
-  const retry = el("button", {
-    className: "retry-btn",
-    text: "Retry loading",
-    attrs: { "aria-label": "Retry loading Strudel player" },
-  });
-  retry.addEventListener("click", () => {
-    if (lastRenderArgs) renderPattern(lastRenderArgs);
-  });
-  container.replaceChildren(
-    el(
-      "div",
-      { className: "cdn-error" },
-      el("p", { text: "Couldn't load the Strudel player (network or CDN issue)." }),
-      retry,
-    ),
-  );
-}
-
-/**
- * Create the <strudel-editor> element if it isn't there yet.
- *
- * Built programmatically (no innerHTML sink); the code goes in through the safe
- * editor.setCode() API. Shared by renderPattern() and the streaming path below,
- * which both need "an element exists" without caring who made it.
- */
-function ensureEditorElement(): void {
-  if (editorEl) return;
-  const el = document.createElement("strudel-editor");
-  container.replaceChildren(el);
-  editorEl = el;
-  // A fresh element starts from its own settings, not the last one's.
-  currentTheme = null;
-  editorCompact = null;
-}
-
-/** One-time per-editor setup: eval hook, prebake watch, theme, layout. */
-async function prepareEditor(): Promise<any> {
-  ensureEditorElement();
-  const editor = await waitForEditor();
-  // Route every evaluation (ours and the user's Ctrl+Enter) through one hook.
-  installEvaluateHook(editor);
-  installEvalScopeHooks();
-  if (editorEl) installStateListener(editorEl);
-  // The editor owns the single prebake() — observe it for the soundfont warning.
-  watchPrebake(editor);
-  // Theme first, then the scrim derived from it.
-  applyEditorTheme(editor, pendingTheme);
-  syncEditorToWidth();
-  // Make `a` resolvable in the eval scope from the very first evaluation.
-  installAudioReactiveGlobals();
-  // Fix the broken layout (hide canvas, ensure editor visible)
-  fixLayout();
-  // Re-check layout after a short delay (canvas may be created lazily)
-  setTimeout(fixLayout, 500);
-  setTimeout(fixLayout, 1500);
-  return editor;
-}
-
 // -----------------------------------------------------------------------------
 // Streaming boot
 //
-// ontoolinputpartial arrives while the model is still writing the pattern. On
-// the FIRST tool call there is no editor yet and the CDN hasn't been fetched, so
-// every partial chunk used to be dropped on the floor and the user watched an
-// empty box until the whole pattern landed. Start the load on the first partial
-// instead (the ABC widget does the same), and fill the buffer as it streams.
+// ontoolinputpartial arrives while the model is still writing the pattern: what it
+// has so far is in the editor as it comes.
 // -----------------------------------------------------------------------------
 
 let streamingBoot: Promise<void> | null = null;
@@ -1592,13 +1036,11 @@ function startStreamingBoot(): Promise<void> {
   const generation = renderGeneration;
   streamingBoot = (async () => {
     try {
-      await loadStrudelCDN();
-      if (generation !== renderGeneration) return;
-      const editor = await prepareEditor();
+      const editor = await loadStrudel();
       // A real tool input (or a teardown) landed while we were booting — it owns
       // the buffer now, so don't write a half-streamed pattern over it.
       if (generation !== renderGeneration) return;
-      if (pendingPartialCode) editor.setCode(pendingPartialCode);
+      if (pendingPartialCode) putCode(editor, pendingPartialCode);
     } catch {
       // Speculative: renderPattern() runs the real load with its own error
       // surface (including the CDN retry affordance). Clear the memo so a
@@ -1619,14 +1061,13 @@ async function renderPattern(args: Record<string, unknown>, permit?: Promise<boo
 
   // Every overlapping tool input gets its own generation; the older one stops
   // at its next checkpoint instead of writing into a buffer it no longer owns.
-  const generation = ++renderGeneration;
+  const generation = overtake();
   const pressesAtRender = playPresses;
   const superseded = () => generation !== renderGeneration;
 
   const bpm = args.bpm as number | undefined;
   const autoplay = args.autoplay as boolean | undefined;
   const commitMetadata = () => {
-    lastRenderArgs = args;
     pendingTheme = typeof args.theme === "string" ? args.theme : undefined;
     setPatternTitle(args.title);
   };
@@ -1635,33 +1076,19 @@ async function renderPattern(args: Record<string, unknown>, permit?: Promise<boo
   if (!canReplace) commitMetadata();
 
   try {
-    setStatus("Loading Strudel...");
+    setStatus("loading Strudel…");
     // A streaming boot may already be loading the CDN and building the editor —
     // let it finish rather than racing it with a second <strudel-editor>.
     if (streamingBoot) {
       await streamingBoot.catch(() => { /* falls through to the real load */ });
       if (superseded()) return;
     }
-    try {
-      await loadStrudelCDN();
-    } catch (cdnErr) {
-      if (superseded()) return;
-      setStatus("Failed to load Strudel — click Retry", "error");
-      showCdnError();
-      return;
-    }
-    if (superseded()) return;
-
     let finalCode = code;
-    let nextRuntimeCps: number | null = null;
+    let nextLeftTempo: LeftTempo | null = null;
     if (bpm) {
       const tempo = injectTempo(finalCode, bpm);
       finalCode = tempo.code;
-      // String compare, so this still builds against a tempo.ts whose policy
-      // union predates the branch.
-      if ((tempo.policy as string) === "unchanged-ambiguous") {
-        nextRuntimeCps = tempo.cps;
-      }
+      nextLeftTempo = tempo.left;
     }
     // Fold in the `visuals` preset AFTER the tempo injection, so a Hydra recipe
     // keeps `await initHydra()` on the first line where the engine expects it.
@@ -1673,22 +1100,20 @@ async function renderPattern(args: Record<string, unknown>, permit?: Promise<boo
     finalCode = applyVisualPreset(finalCode, args.visuals, { allowHydra: !reduced });
     const commitSource = () => {
       widgetState.setSentCode(code);
-      runtimeCps = nextRuntimeCps;
+      leftTempo = nextLeftTempo && { ...nextLeftTempo, code: finalCode };
       widgetState.setHydraPresetSkippedForMotion(skippedForMotion);
       currentCode = finalCode;
       pendingPartialCode = "";
-      stageVisuals(finalCode);
+      forgetPlayed();
+      dress(finalCode);
     };
 
-    // Auto-reveal the visuals when the pattern includes a viz method, unless the
-    // user has taken manual control of the "Visuals" toggle. (stageVisuals also
-    // runs from the evaluate hook, so a Ctrl+Enter on hand-edited code stages
-    // too; doing it here as well keeps autoplay:false patterns showing the
-    // backdrop they asked for.)
+    // What the pattern draws has its place from the start, played or not. (An
+    // evaluation does this too, for code that was changed by hand.)
     if (!canReplace) commitSource();
 
     setStatus("Initializing...");
-    const editor = await prepareEditor();
+    const editor = await loadStrudel();
     if (superseded()) return;
 
     if (canReplace && !canReplace()) {
@@ -1699,45 +1124,49 @@ async function renderPattern(args: Record<string, unknown>, permit?: Promise<boo
     if (canReplace) {
       commitMetadata();
       commitSource();
-      applyEditorTheme(editor, pendingTheme);
+      applyEditorTheme();
     }
 
-    editor.setCode(finalCode);
+    putCode(editor, finalCode);
     lastProgrammaticCode = finalCode;
+    by = "piece";
     onCommit?.();
 
-    // Enable recording once pattern is loaded
-    if (!widgetState.isRecording) {
-      recordBtn.disabled = false;
-      videoBtn.disabled = false;
-    }
-
-    // Surface a non-blocking warning if soundfont registration failed —
-    // explains silent/absent audio rather than swallowing it.
-    const soundfontNote = widgetState.soundfontWarning
-      ? " (soundfonts unavailable — audio may be silent)"
-      : "";
+    controls.foot.classList.remove("empty");
+    controls.show({ ready: true, saved: null });
+    const beats = nextLeftTempo ? beatsOf(nextLeftTempo.cps) : writtenBeats(finalCode);
+    if (beats && !isSchedulerStarted()) controls.showPace(beats, beats);
 
     const mayAutoplay = autoplay !== false && (permit ? await permit : true);
     if (superseded()) return;
     // The user pressed Play while we waited: what plays is theirs to decide.
     if (playPresses !== pressesAtRender) return;
-    if (mayAutoplay) {
+    const early = earlyPress;
+    earlyPress = null;
+    if (early && early !== "taken back") {
+      setStarting(false);
+      await pressPlay(early.trusted);
+    } else if (mayAutoplay && !early) {
       setStatus("Evaluating...");
       // The hook reports the real outcome (including async eval failures) to the
       // status line and the model — no optimistic "Playing..." here.
       await editor.evaluate(true);
     } else {
-      setStatus(`Ready — click Play or Ctrl+Enter${soundfontNote}`, "normal");
-      if (earlyPress) {
-        const { trusted } = earlyPress;
-        earlyPress = null;
-        void pressPlay(trusted);
-      }
+      setStatus("Ready", "normal");
+      // It came out of this conversation, so its lanes and its band may be there before it plays.
+      // A stranger's piece (a link, a file) runs when somebody presses Play, and not before.
+      if (canSendMessage && readsQuietly(finalCode)) await editor.evaluate(false);
     }
   } catch (err) {
     if (superseded()) return;
-    setStatus(`Error: ${(err as Error).message}`, "error");
+    const { message } = err as Error;
+    setStatus(`Error: ${message}`, "error");
+    if (getEditor()) return;
+    // Strudel has not come. There is nothing to press yet but this.
+    const again = word("Try again");
+    again.addEventListener("click", () => void renderPattern(args, permit, canReplace, onCommit));
+    mistakeEl.append(". ", again);
+    reportToModel(`Strudel widget: nothing plays. ${message}. The listener can press "Try again".`);
   }
 }
 
@@ -1755,17 +1184,25 @@ let playPresses = 0;
 playBtn.addEventListener("click", (event) => void pressPlay(event.isTrusted));
 
 /** The Play button's press — also the watch page's tap-to-start. */
-/** A press made while Strudel was still loading, honoured once it is ready. */
-let earlyPress: { trusted: boolean } | null = null;
+/** A press made while Strudel was still loading, honoured once it is ready; or taken back by the next one, and then nothing begins by itself. */
+let earlyPress: { trusted: boolean } | "taken back" | null = null;
 
 async function pressPlay(trusted: boolean): Promise<void> {
   const editor = getEditor();
   if (!editor) {
-    earlyPress = earlyPress ? null : { trusted };
-    setStatus(earlyPress ? "Loading Strudel... it will play when ready" : "Loading Strudel...");
+    earlyPress = starting ? "taken back" : { trusted };
+    setStarting(!starting);
+    setStatus("loading Strudel…");
     return;
   }
-  playPresses++;
+  const mine = ++playPresses;
+  earlyPress = null;
+  if (starting && !widgetState.isPlaying) {
+    editor.stop();
+    setStarting(false);
+    setStatus("Ready");
+    return;
+  }
   // resume() runs here, synchronously inside the gesture — the only place
   // WebKit honours it. Evaluation below does not wait for it.
   const audioRunning = ensureAudioRunning();
@@ -1790,14 +1227,26 @@ async function pressPlay(trusted: boolean): Promise<void> {
       // user edited in the REPL is what plays. The hook stages its visuals and
       // reports the outcome, so there is no optimistic state to set here.
       setStatus("Evaluating...");
+      setStarting(true);
       // Armed right before the call that consumes it (synchronously, on entry).
       playPressIntent = trusted;
       await editor.evaluate(true);
     }
   } catch (err) {
     setStatus(`Playback error: ${(err as Error).message}`, "error");
+  } finally {
+    // Taken back and pressed again, it is the later one that loads now.
+    if (mine === playPresses) setStarting(false);
   }
 }
+
+// Space plays and stops, as everywhere, when nothing else wants it.
+document.addEventListener("keydown", (event) => {
+  if (event.key !== " " || event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+  if ((event.target as Element | null)?.closest?.("button, a, input, select, textarea, [contenteditable], .stage")) return;
+  event.preventDefault();
+  void pressPlay(event.isTrusted);
+});
 
 // The editor's own evaluate keys (Ctrl/Cmd/Alt+Enter), pressed INSIDE the
 // editor: its keymap calls evaluate() synchronously during this same keydown,
@@ -1816,7 +1265,7 @@ container.addEventListener(
   { capture: true },
 );
 
-recordBtn.addEventListener("click", () => {
+controls.record.addEventListener("click", () => {
   if (widgetState.isRecording) {
     stopRecording();
   } else {
@@ -1824,10 +1273,10 @@ recordBtn.addEventListener("click", () => {
   }
 });
 
-videoBtn.addEventListener("click", () => {
-  if (videoBtn.getAttribute("aria-disabled") === "true") {
+controls.video.addEventListener("click", () => {
+  if (!widgetState.canDownload) {
     // No downloadFile here (Claude's phone apps): the share page saves files.
-    setStatus("Videos can't be saved in this app — ask Claude for a share link and record on that page", "normal");
+    setStatus("Nothing can be saved in this app. Ask Claude for a link to share: its page can record this.", "normal");
   } else if (widgetState.isRecording) {
     stopRecording();
   } else {
@@ -1835,18 +1284,50 @@ videoBtn.addEventListener("click", () => {
   }
 });
 
-downloadBtn.addEventListener("click", () => {
+controls.save.addEventListener("click", () => {
   handleDownload();
 });
 
+/** What has not run yet is read for its file. Nothing plays. */
+async function readFirst(): Promise<void> {
+  if (!lanes.reading) await getEditor()?.evaluate(false);
+}
+const saving = savingWith({
+  reading: () => seatedFor ?? lanes.reading,
+  cps: tempoNow,
+  title: () => patternTitle,
+  engine: () => engine,
+  save: async (ending, type, bytes) => downloadWidgetResource(app, { uri: `file:///${recordingFileStem()}${ending}`, mimeType: type, blob: await bytesToBase64Async(bytes) }),
+});
+const saveSound = (loopOnly: boolean) => void runBusyButton(controls.wav, null, async () => {
+  controls.showSaving("saving");
+  controls.show({ saved: null });
+  await readFirst();
+  const much = await saving.sound(loopOnly);
+  controls.showSaving(much ? "saved" : "");
+  if (much) controls.show({ saved: told(much) });
+  if (much?.left.length) setStatus(`saved, without ${much.left.join(", ")}`);
+}, (err) => { controls.showSaving(""); setStatus(`Save failed: ${errorMessage(err)}`, "error"); });
+controls.wav.addEventListener("click", () => saveSound(false));
+controls.loop.addEventListener("click", () => saveSound(true));
+for (const [button, make] of [[controls.midi, saving.midi], [controls.sheet, saving.sheet]] as const) button.addEventListener("click", () => void runBusyButton(button, null, async () => {
+  setStatus("saving…");
+  await readFirst();
+  const left = await make();
+  setStatus(left.length ? `saved, without ${left.join(", ")}` : "saved");
+}, (err) => setStatus(`Save failed: ${errorMessage(err)}`, "error")));
+
 // Send the user's CURRENT (possibly edited) pattern back to the conversation.
-sendBtn.addEventListener("click", () => {
+controls.send.addEventListener("click", () => {
   const code = getLiveCode().trim();
   if (!code) return;
   void runBusyButton(
-    sendBtn,
+    controls.send,
     null,
-    () => sendWidgetMessage(app, "Here's my edited Strudel pattern:\n```\n" + code + "\n```"),
+    async () => {
+      await sendWidgetMessage(app, "Here's my edited Strudel pattern:\n```\n" + code + "\n```");
+      setStatus("sent");
+    },
     (err) => setStatus(`Send failed: ${errorMessage(err)}`, "error"),
   );
 });
@@ -1858,7 +1339,7 @@ sendBtn.addEventListener("click", () => {
 // feedback: the button looked broken. Await it, report what the host actually
 // granted, and leave the inline layout working either way — fullscreen is an
 // enhancement to the stage, never a requirement for it.
-fullscreenBtn.addEventListener("click", () => {
+controls.fullscreen.addEventListener("click", () => {
   void toggleDisplayMode();
 });
 
@@ -1867,34 +1348,30 @@ let displayMode: WidgetDisplayMode = "inline";
 let availableDisplayModes: readonly string[] | null = null;
 
 /**
- * Size the stage to the host's container (src/frame-size.ts). Inline it is a
- * FIXED height — the host's max or a share of the screen — and the code
- * scrolls inside it, so the frame can never grow to the length of the pattern
- * (which is what put the visuals below the fold). Fullscreen or a fixed
- * container, it fills the frame. The canvases follow via the ResizeObserver.
+ * Fit the host's container (src/frame-size.ts). Inline the page grows with the code up to the
+ * host's max or a share of the screen, and scrolls beyond it, so the frame never gets as long as
+ * the pattern. In the full window or a fixed container it fills the frame. The canvases follow
+ * by the ResizeObserver.
  */
 function syncFrameSize(): void {
   applyFrameSize(
     resolveFrameSize(
       { ...app.getHostContext(), displayMode },
       screenAvailHeight(),
-      STRUDEL_INLINE_CAP,
+      INLINE_CAP,
     ),
   );
 }
 syncFrameSize();
 
 function syncFullscreenButton(): void {
-  const isFullscreen = displayMode === "fullscreen";
-  fullscreenBtn.classList.toggle("active", isFullscreen);
-  fullscreenBtn.setAttribute("aria-pressed", String(isFullscreen));
-  fullscreenBtn.title = isFullscreen ? "Leave fullscreen" : "Toggle fullscreen";
+  controls.showFullscreen(displayMode === "fullscreen");
 }
 
 async function toggleDisplayMode(): Promise<void> {
   const wanted = displayMode === "fullscreen" ? "inline" : "fullscreen";
   if (availableDisplayModes && !availableDisplayModes.includes(wanted)) {
-    setStatus(`This host doesn't offer ${wanted} mode — using the inline layout`, "normal");
+    setStatus("this app has no room for more", "normal");
     return;
   }
   try {
@@ -1905,47 +1382,41 @@ async function toggleDisplayMode(): Promise<void> {
     syncFrameSize();
     // A host may answer with the mode it kept: say so, or the button looks broken.
     if (wanted === "fullscreen" && displayMode !== "fullscreen") {
-      setStatus("This host kept the inline layout — fullscreen isn't available here", "normal");
+      setStatus("this app kept it as it is", "normal");
     }
     // Fullscreen changes the frame, so the backdrop needs a new backing store.
     requestAnimationFrame(syncVizCanvasSize);
   } catch {
-    setStatus("Fullscreen isn't available here — using the inline layout", "normal");
+    setStatus("this app has no room for more", "normal");
     syncFullscreenButton();
   }
 }
 
-// Visuals toggle — once clicked, the user's choice sticks across re-renders.
-// Guard the reveal: visuals only PAINT when the pattern has a viz method, so
-// turning them on for a plain pattern would show an empty dark stage. Turning
-// OFF always works; turning ON requires a draw method (else nudge the user).
-vizBtn.addEventListener("click", () => {
-  if (!widgetState.vizVisible && !detectViz(getLiveCode()).any) {
-    setStatus(
-      "Add .pianoroll(), .scope() or `await initHydra()` to the pattern to see visuals",
-      "normal",
-    );
-    return;
+// The picture, the band, or neither. What somebody chose stays when the code is played again.
+controls.figure.addEventListener("click", () => {
+  const draws = detectViz(getLiveCode()).any;
+  if (draws) {
+    widgetState.setVizManual(true);
+    widgetState.setVizVisible(!widgetState.vizVisible);
+    applyVizVisibility();
+  } else {
+    withoutBand = !withoutBand;
+    syncFigure();
   }
-  widgetState.setVizManual(true);
-  widgetState.setVizVisible(!widgetState.vizVisible);
-  applyVizVisibility();
 });
 
-// Stage mode — visuals only. Dimmed but clickable with nothing to stage, so the
-// click can explain itself instead of silently doing nothing.
 /**
- * openStage(): a piece that draws its own controls asks for the stage, where
- * taps reach the drawing (inline, the code covers it). Honoured unless the
+ * openStage(): a piece that is made to be watched asks for all the room there
+ * is, without its code. It gets it once it plays. Honoured unless the
  * listener is typing in the editor or has left the stage this same piece
- * opened (src/stage-request-policy.ts); never binding — the Stage/Code button
- * and Escape still switch back.
+ * opened (src/stage-request-policy.ts); never binding: a word under it and
+ * Escape bring the code back.
  */
 const pieceStage = createPieceStagePolicy();
 function requestStageFromPiece(attempt = 0): void {
   const code = getEditor()?.code ?? currentCode;
   if (!pieceStage.requested(code, widgetState.stageMode)) return;
-  if (document.activeElement?.closest?.(".cm-editor")) return;
+  if (document.activeElement?.closest?.(".cm-editor") || !isSchedulerStarted()) return;
   // The visuals the stage shows may appear a moment after the evaluation (Hydra).
   if (!widgetState.vizVisible) {
     if (attempt < 10) setTimeout(() => requestStageFromPiece(attempt + 1), 100);
@@ -1956,15 +1427,8 @@ function requestStageFromPiece(attempt = 0): void {
   applyStageMode();
 }
 
-stageBtn.addEventListener("click", () => {
+controls.watch.addEventListener("click", () => {
   if (widgetState.stageMode) pieceStage.left();
-  if (!widgetState.stageMode && !widgetState.vizVisible) {
-    setStatus(
-      "Stage mode needs a visual — add .pianoroll() or `await initHydra()`, or set the visuals parameter",
-      "normal",
-    );
-    return;
-  }
   widgetState.setStageMode(!widgetState.stageMode);
   applyStageMode();
 });
@@ -1983,8 +1447,6 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-syncStageAffordance();
-
 // =============================================================================
 // Watch page — /p/<id>?watch, /s/<id>?watch: the share page frames us with
 // ?watch=1. The stage alone (code hidden; the controls strip shows only when
@@ -1995,25 +1457,20 @@ syncStageAffordance();
 const watchMode = new URLSearchParams(location.search).get("watch") === "1";
 if (watchMode) {
   document.documentElement.dataset.watch = "true";
-  widgetState.setVizManual(true);
-  widgetState.setVizVisible(true);
+  controls.show({ watchPage: true });
   widgetState.setStageMode(true);
-  applyVizVisibility();
   applyStageMode();
-  const start = el("button", {
-    className: "watch-start",
-    text: "▶ Play",
-    attrs: { "aria-label": "Play" },
-  });
-  start.addEventListener("click", (event) => {
+  const start = playMark("");
+  start.el.classList.add("watch-start");
+  start.el.addEventListener("click", (event) => {
     if (!getEditor()) {
-      setStatus("Still loading — tap again in a moment", "normal");
+      setStatus("still loading: press again in a moment", "normal");
       return;
     }
-    start.remove();
+    start.el.remove();
     void pressPlay(event.isTrusted);
   });
-  replSection.appendChild(start);
+  main.append(start.el);
 }
 
 observeVisualSize(syncEditorToWidth);
@@ -2022,15 +1479,10 @@ observeVisualSize(syncEditorToWidth);
 // Live session — one player the model keeps changing (src/shared/session.ts)
 // =============================================================================
 
-/** How long before its bar an update is evaluated (its audio still lands on the bar). */
-const SESSION_EVAL_LEAD_S = 0.6;
-
 function sessionClock() {
-  const scheduler = getEditor()?.repl?.scheduler;
-  const cps = Number(scheduler?.cps);
   return {
     cycle: stageEnv.audibleCycle(),
-    cps: Number.isFinite(cps) && cps > 0 ? cps : null,
+    cps: engine?.cps ?? null,
     state: currentPlaybackState(),
   };
 }
@@ -2048,14 +1500,14 @@ function setSessionBadge(status: SessionStatus = sessionStatus): void {
   sessionBadge.hidden = false;
   sessionBadge.dataset.status = status;
   const labels: Record<SessionStatus, string> = {
-    live: claudeListening ? "● Claude is listening — Pass when you're done" : "● live",
-    gone: "○ session ended",
-    ended: "○ session ended",
-    parked: "○ session paused — press Play to rejoin",
-    retrying: "◌ reconnecting",
-    connecting: "◌ joining",
+    live: claudeListening ? "Claude is listening" : "live with Claude",
+    gone: "the session has ended",
+    ended: "the session has ended",
+    parked: "paused: play to go on together",
+    retrying: "reconnecting",
+    connecting: "joining",
   };
-  sessionBadge.textContent = labels[status] ?? "◌ joining";
+  controls.voice.is(labels[status] ?? "joining");
   sessionBadge.title =
     SESSION_BADGE_TITLES[status] ??
     "Live session: Claude can change this pattern without opening a new player, and reads what you do.";
@@ -2065,24 +1517,19 @@ function setSessionBadge(status: SessionStatus = sessionStatus): void {
 /**
  * Say what a press will do. Pass always logs the turn in the session; only
  * when Claude is NOT listening does it also post a chat message (the only
- * way to start Claude's next turn) — the label says so ("Pass → chat").
- * In a live session "Send to chat" is redundant (edits are logged and read
+ * way to start Claude's next turn) — the word says so.
+ * In a live session sending to the chat is redundant (edits are logged and read
  * with get-session) and was a second button writing into the chat: hidden.
  */
 function syncChatButtons(): void {
   const inSession = !!widgetState.session && sessionStatus !== "gone" && sessionStatus !== "ended";
-  sendBtn.hidden = !canSendMessage || inSession;
-  passBtn.hidden = !inSession;
-  endBtn.hidden = !inSession;
   const toChat = !claudeListening && canSendMessage;
-  passBtn.textContent = toChat ? "Pass → chat" : "Pass";
   const what = claudeListening
     ? "Claude is listening: hand it the turn. It reads what you did and answers on this player."
     : canSendMessage
-      ? "Claude isn't listening right now: Pass logs your turn in the session and puts a message in the chat so Claude takes its turn."
+      ? "Claude isn't listening right now: this logs your turn in the session and puts a message in the chat so Claude takes its turn."
       : "Logs your turn in the session. Tell Claude in the chat that it's their turn.";
-  passBtn.title = what;
-  passBtn.setAttribute("aria-label", what);
+  controls.show({ chat: canSendMessage, session: inSession ? { word: toChat ? "pass the turn in the chat" : "pass the turn", what } : null });
 }
 
 function startSession(id: string, origin: string, startRev = 0): void {
@@ -2128,44 +1575,6 @@ function startSession(id: string, origin: string, startRev = 0): void {
   if (remembered.length) widgetState.session!.rememberedState(remembered);
 }
 
-/**
- * Give the scheduler the old pattern until `boundary` and the one just
- * installed from it. `onBoundary` runs when the scheduler first reaches the
- * bar (remember() state lands with the music). Returns false when nothing was
- * spliced — the swap is immediate and the caller applies state at once.
- */
-function applySplice(editor: any, previous: any, boundary: number, onBoundary?: () => void): boolean {
-  const scheduler = editor?.repl?.scheduler;
-  const next = scheduler?.pattern;
-  const stack = (window as any).stack;
-  if (!scheduler || !previous || !next || next === previous || typeof stack !== "function") return false;
-  try {
-    scheduler.pattern = spliceAt(previous, next, boundary, stack, stageEnv.audibleCycle() ?? -Infinity, onBoundary);
-  } catch {
-    return false; // an unspliceable pattern just swaps at once
-  }
-  scheduleSpliceSweep();
-  return true;
-}
-
-/**
- * Drop spliced halves that are over, by the AUDIO clock — not a wall-clock
- * guess, which a suspended context or a tempo change makes wrong (Codex review).
- */
-let spliceSweep: ReturnType<typeof setTimeout> | null = null;
-function scheduleSpliceSweep(): void {
-  if (spliceSweep !== null) return;
-  spliceSweep = setTimeout(() => {
-    spliceSweep = null;
-    const scheduler = getEditor()?.repl?.scheduler;
-    if (!scheduler?.pattern || !isSpliced(scheduler.pattern)) return;
-    // Half a cycle of margin: the scheduler queries a little ahead of what is heard.
-    const heard = stageEnv.audibleCycle();
-    if (heard !== null) scheduler.pattern = settle(scheduler.pattern, heard - 0.5);
-    if (isSpliced(scheduler.pattern)) scheduleSpliceSweep();
-  }, 1000);
-}
-
 async function applySessionPattern(pattern: QueuedPattern): Promise<ApplyOutcome> {
   const outcome = await quantizedSwap(pattern.code, pattern.quantize, () => (widgetState.session ? null : "the player closed"), {
     // Tell the service at once which bar THIS player picked: update-session
@@ -2178,95 +1587,42 @@ async function applySessionPattern(pattern: QueuedPattern): Promise<ApplyOutcome
 }
 
 /**
- * The quantized swap shared by update-session and the swap-pattern widget
- * tool: the code goes into the editor at once; while playing, it is evaluated
- * just before the next `quantize`-cycle boundary and spliced in from it (old
- * pattern until the bar). One counter for both callers, so the newest swap of
- * either kind wins and an older one answers "replaced". `cancelled` returns a
- * reason when the caller has gone away.
+ * The swap that update-session and the swap-pattern tool share: the code goes into the text at once and is run at
+ * once, so a mistake is known at once; it is heard from the next bar on that `quantize` allows. The newest swap of
+ * either kind wins, and so does whatever a person does meanwhile. `cancelled` says why the caller has gone away.
  */
-async function quantizedSwap(
-  code: string,
-  quantize: number,
-  cancelled: () => string | null,
-  hooks: StudioSwapHooks = {},
-): Promise<ApplyOutcome> {
-  const mine = ++sessionApplySeq;
-  const replaced = {
-    ok: false,
-    cycle: null,
-    error: "replaced before it played by a newer edit, swap, update, play, undo or stop",
-  } as const;
-  const editor = await prepareEditor().catch(() => null);
-  if (!editor?.repl) return { ok: false, cycle: null, error: "the player could not load Strudel" };
-  if (mine !== sessionApplySeq) return replaced;
+async function quantizedSwap(code: string, quantize: number, cancelled: () => string | null, hooks: StudioSwapHooks = {}): Promise<ApplyOutcome> {
+  const not = (error: string): ApplyOutcome => ({ ok: false, cycle: null, error });
+  const REPLACED = "replaced before it played by a newer edit, swap, update, play, undo or stop";
+  const mine = standDown();
+  const editor = await loadStrudel().catch(() => null);
+  if (!editor || !engine) return not("the player could not load Strudel");
+  if (mine !== sessionApplySeq) return not(REPLACED);
   hooks.beforeLoad?.();
   lastProgrammaticCode = code;
+  by = "model";
   widgetState.setSentCode(code);
   currentCode = code;
-  editor.setCode(code);
+  putCode(editor, code);
   if (!isSchedulerStarted()) {
-    return {
-      ok: true,
-      cycle: null,
-      report: "Loaded into the editor, but the player is stopped — it plays when the user taps Play.",
-    };
+    return { ok: true, cycle: null, report: "Loaded into the editor, but the player is stopped — it plays when the user taps Play." };
   }
-  const scheduler = editor.repl.scheduler;
-  const cps = Number(scheduler?.cps) || 0.5;
-  let boundary: number | null = null;
-  if (quantize > 0) {
-    boundary = nextBoundary(stageEnv.audibleCycle() ?? 0, quantize, SESSION_SWAP_LEAD_S * cps);
-    hooks.onQueued?.(boundary, Math.max(0, (boundary - (stageEnv.audibleCycle() ?? 0)) / cps));
-    setStatus(`Next pattern lands at bar ${Math.round(boundary)}`, "playing");
-    const giveUpAt = Date.now() + ((boundary - (stageEnv.audibleCycle() ?? 0)) / cps) * 1000 + 5000;
-    for (;;) {
-      if (mine !== sessionApplySeq) return replaced;
-      const gone = cancelled();
-      if (gone) return { ok: false, cycle: null, error: gone };
-      // Stopped while waiting: the boundary will never come (Codex review).
-      if (!isSchedulerStarted()) {
-        return {
-          ok: true,
-          cycle: null,
-          report: "Loaded into the editor, but someone stopped the player before the bar — it plays when Play is pressed.",
-        };
-      }
-      const scheduled = Number(scheduler.now?.());
-      const remaining = (boundary - SESSION_EVAL_LEAD_S * cps - scheduled) / cps;
-      if (!Number.isFinite(remaining) || remaining <= 0 || Date.now() > giveUpAt) break;
-      await new Promise((resolve) => setTimeout(resolve, Math.min(remaining * 1000, 250)));
-    }
-  }
-  // Takeover: still ours, still wanted, and the editor still holds OUR code —
-  // a human edit (or anything else) during the wait must not be evaluated
-  // under this swap's name (Codex + Kimi review).
-  if (mine !== sessionApplySeq) return replaced;
-  const gone = cancelled();
-  if (gone) return { ok: false, cycle: null, error: gone };
-  if (typeof editor.code === "string" && editor.code !== code) {
-    return { ok: false, cycle: null, error: "the code was edited before the bar; not swapped" };
+  const heard = engine.clock.heard() ?? 0, at = quantize > 0 ? nextBoundary(heard, quantize, SESSION_SWAP_LEAD_S * engine.cps) : undefined;
+  if (at !== undefined) {
+    hooks.onQueued?.(at, Math.max(0, (at - heard) / engine.cps));
+    setStatus(`the next one comes in at bar ${Math.round(at) + 1}…`, "playing");
   }
   widgetState.setLastReportText("");
-  const ranBefore = evaluationSeq;
-  const mark: SwapEvaluation = { code, seq: mine, boundary, refused: false };
-  swapEvaluation = mark;
-  const evaluating = editor.evaluate(true);
-  // The hook took it on entry; never leave it for another call.
-  if (swapEvaluation === mark) swapEvaluation = null;
-  await evaluating;
-  const err = readEvalError();
-  const msg = err ? err.message || String(err) : null;
-  return swapOutcome({
-    refused: mark.refused,
-    ran: evaluationSeq !== ranBefore,
-    started: isSchedulerStarted(),
-    error: msg === null ? null : msg + sourceLineNote(msg, code, code),
-    cancelled: cancelled(),
-    cycle: boundary ?? stageEnv.audibleCycle(),
-    report: widgetState.lastReportText || undefined,
-    replaced,
-  });
+  const { signal } = (waiting = new AbortController());
+  const watch = setInterval(() => { if (cancelled()) waiting?.abort(); }, 250);
+  const { mistake, arrived } = await evaluate(true, { at, signal });
+  clearInterval(watch);
+  if (mistake) return not(mistake.message + sourceLineNote(mistake.message, code, code));
+  if (arrived) return { ok: true, cycle: at ?? stageEnv.audibleCycle(), report: widgetState.lastReportText || undefined };
+  if (cancelled()) return not(cancelled()!);
+  if (getLiveCode() !== code) return not("the code was edited before the bar; not swapped");
+  if (mine !== sessionApplySeq) return not(REPLACED);
+  return { ok: true, cycle: null, report: "Loaded into the editor, but someone stopped the player before the bar — it plays when Play is pressed." };
 }
 
 /** Tell the session which controls the player now shows (when that changes). */
@@ -2298,9 +1654,9 @@ function noteHumanEdit(code: string): void {
 // End session: the listener closes it. The pattern keeps playing locally;
 // the service is told (a listening model hears it at once) and this player
 // stops polling and logging.
-endBtn.addEventListener("click", () => {
+controls.end.addEventListener("click", () => {
   if (!widgetState.session) return;
-  void runBusyButton(endBtn, null, async () => {
+  void runBusyButton(controls.end, null, async () => {
     const ok = await widgetState.session!.end(stageEnv.audibleCycle());
     setStatus(
       ok
@@ -2311,11 +1667,11 @@ endBtn.addEventListener("click", () => {
   });
 });
 
-passBtn.addEventListener("click", () => {
+controls.pass.addEventListener("click", () => {
   const session = widgetState.session;
   if (!session) return;
   void runBusyButton(
-    passBtn,
+    controls.pass,
     null,
     async () => {
       // A model listening with get-session(wait) reads the Pass straight away:
@@ -2378,7 +1734,9 @@ app.ontoolinput = (params) => {
 app.ontoolinputpartial = (params) => {
   const code = params.arguments?.code as string | undefined;
   if (!code) return;
-  setStatus("Composing pattern...");
+  mistakeEl.hidden = true;
+  setStatus("being written…");
+  controls.foot.classList.add("empty");
   // The title streams too — show it while the pattern is still being written.
   if (typeof params.arguments?.title === "string") {
     setPatternTitle(params.arguments.title);
@@ -2388,8 +1746,8 @@ app.ontoolinputpartial = (params) => {
   }
   pendingPartialCode = code;
   const editor = getEditor();
-  if (editor?.setCode) {
-    editor.setCode(code);
+  if (editor) {
+    putCode(editor, code);
     return;
   }
   // First tool call: no editor exists yet, so this chunk (and every chunk until
@@ -2403,14 +1761,15 @@ app.ontoolinputpartial = (params) => {
 // the user had just cancelled. Bumping the generation stops it at its next
 // checkpoint, and a streaming boot in flight no longer writes its half-pattern.
 app.ontoolcancelled = (params) => {
-  renderGeneration++;
+  overtake();
   viewIds.abandon();
   pendingPartialCode = "";
   streamingBoot = null;
   if (widgetState.isRecording) stopRecording();
-  getEditor()?.stop?.();
+  getEditor()?.stop();
   updatePlayState(false);
   const reason = params?.reason ? ` (${params.reason})` : "";
+  controls.foot.classList.toggle("empty", !getLiveCode());
   setStatus(`Generation cancelled${reason}.`, "normal");
 };
 
@@ -2423,26 +1782,23 @@ app.onteardown = () => {
     studioSession.dispose();
     // Invalidate any in-flight render/boot so a late `await` can't repopulate
     // the DOM of a widget the host has already discarded.
-    renderGeneration++;
+    overtake();
     teardownRecording();
     const editor = getEditor();
-    editor?.stop?.();
+    editor?.stop();
     updatePlayState(false);
     disconnectRecordingTap();
     disconnectVisualObservers();
     cancelMissingSoundReport();
     // A pending state report would fire into a host that has already let go.
     cancelStateReport();
-    removeConsoleWatch();
-    // Stop Hydra's WebGL render loop too — it runs independently of the
-    // Strudel scheduler and would otherwise keep the GPU busy after teardown.
-    setHydraActive(false);
-    // Release the analyser tap and take `a` / a0…aN back off the eval scope.
     teardownAudioAnalyser();
+    void engine?.dispose();
     // A discarded widget must not resume audio on a stray tap.
     stopGestureUnlock();
     // Its loops, tap listener and speech end with it.
     stage.stop();
+    lanes.dispose();
     removeDrawLayers();
     watchedAudioContext?.removeEventListener("statechange", syncAudioState);
     watchedAudioContext = null;
@@ -2468,10 +1824,7 @@ function handleHostContextChanged(ctx: McpUiHostContext) {
   if (ctx.availableDisplayModes) {
     availableDisplayModes = ctx.availableDisplayModes;
   }
-  // The host's font faces, so `--font-sans` / `--font-mono` resolve.
-  if (ctx.styles?.css?.fonts) {
-    applyHostFonts(ctx.styles.css.fonts);
-  }
+  if (ctx.theme) applyEditorTheme();
   if (ctx.safeAreaInsets) {
     applySafeAreaInsets(ctx.safeAreaInsets);
   }
@@ -2489,7 +1842,7 @@ const studioSession = createStudioSession({
       // Read the LIVE buffer, including edits not evaluated yet.
       code: getEditor()?.code ?? currentCode,
       title: titleEl.textContent ?? "",
-      ...(runtimeCps !== null ? { bpm: runtimeCps * 240 } : {}),
+      ...(tempoAfter(getEditor()?.code ?? currentCode, leftTempo) ? { bpm: leftTempo!.cps * 240 } : {}),
       ...(pendingTheme ? { theme: pendingTheme } : {}),
     },
     selection: (() => {
@@ -2506,19 +1859,22 @@ const studioSession = createStudioSession({
   apply: async (args, _settings, isCancelled, onCommit) => {
     if (isCancelled?.()) throw new Error("The review request changed. Review the current question before applying.");
     // Any waiting swap or session update stands down (it answers "replaced").
-    sessionApplySeq++;
+    standDown();
     // A replacement is staged stopped; Play is a separate, explicit action.
     if (widgetState.isRecording) stopRecording();
-    getEditor()?.stop?.();
+    getEditor()?.stop();
     updatePlayState(false);
     const before = getLiveCode();
     if (args.code === "") {
-      renderGeneration++;
-      getEditor()?.setCode(""); currentCode = "";
-      runtimeCps = null;
+      overtake();
+      putCode(getEditor(), ""); currentCode = "";
+      lanes.clear();
+      band.clear();
+      syncFigure();
+      leftTempo = null;
       pendingTheme = typeof args.theme === "string" ? args.theme : undefined;
       setPatternTitle(args.title);
-      if (getEditor()) applyEditorTheme(getEditor(), pendingTheme);
+      applyEditorTheme("");
       setStatus("Enter a Strudel pattern");
       onCommit?.();
       return;
@@ -2553,18 +1909,18 @@ const studioSession = createStudioSession({
   play: async () => {
     const editor = getEditor();
     if (!editor) throw new Error("The editor has not loaded yet.");
-    sessionApplySeq++;
+    standDown();
     playPresses++;
     void ensureAudioRunning();
     await editor.evaluate(true);
   },
   stop: () => {
     companion?.stop();
-    sessionApplySeq++;
-    renderGeneration++;
+    standDown();
+    overtake();
     playPresses++;
     if (widgetState.isRecording) stopRecording();
-    getEditor()?.stop?.();
+    getEditor()?.stop();
     updatePlayState(false);
     scheduleStateReport();
     setStatus("Stopped");
@@ -2572,42 +1928,48 @@ const studioSession = createStudioSession({
 }, { mode: "live", schemas: liveStudioSchemas });
 registerStudioAppTools(app, studioSession);
 installStudioBridge(studioSession);
-installStudioReviewPanel(app, studioSession);
+installStudioReviewPanel(app, studioSession, { button: controls.ask, say: (text) => setStatus(text) });
+document.addEventListener("selectionchange", () => {
+  const range = getEditor()?.editor?.state?.selection?.main;
+  controls.show({ chosen: Boolean(range && !range.empty) && !document.documentElement.dataset.studio });
+});
 
-// Connect, then read host capabilities and gate features accordingly.
-app.connect().then(() => {
-  const caps = app.getHostCapabilities();
-
-  // Download is host-mediated; if unsupported (e.g. mobile), hide the
-  // download/record flow so users don't hit a raw -32601 error.
-  widgetState.setCanDownload(!!caps?.downloadFile);
+/** Offer what whoever is around this player can do for it. */
+function offer(can: { download: boolean; report: boolean; message: boolean }): void {
+  // Files are saved by the host. Where it cannot (Claude's phone apps), nothing offers to.
+  widgetState.setCanDownload(can.download);
   // Runtime feedback to the model (eval failures, what's actually playing).
-  widgetState.setCanUpdateModelContext(!!caps?.updateModelContext);
-  if (!widgetState.canDownload) {
-    downloadBtn.hidden = true;
-    recordBtn.hidden = true;
-    recordBtn.title = "Recording export not supported on this host";
-    // Kept visible but inert: its click points at the share page, which can save.
-    videoBtn.setAttribute("aria-disabled", "true");
-    videoBtn.title = "Saving a video isn't supported in this app — a share link's page can record and save one";
-  }
-  videoBtn.hidden = !canRecordVideo();
+  widgetState.setCanUpdateModelContext(can.report);
+  controls.show({ files: can.download, film: canRecordVideo(), renders: can.download });
 
   // "Send to chat" needs the host to accept ui/message.
-  if (caps?.message) canSendMessage = true;
+  if (can.message) canSendMessage = true;
   syncChatButtons();
+}
 
+if (alone) {
+  // A file on somebody's disk: it fills its window, and nothing runs before Play.
+  beItsOwnHost(app);
+  offer({ download: true, report: false, message: false });
+  displayMode = "fullscreen";
+  syncFrameSize();
+  controls.show({ window: false });
+  void renderPattern({ ...alone, autoplay: false });
+  const { session } = alone as { session?: { id: string; origin: string } };
+  if (session) startSession(session.id, session.origin);
+} else void app.connect().then(() => {
+  const caps = app.getHostCapabilities();
+  offer({ download: !!caps?.downloadFile, report: !!caps?.updateModelContext, message: !!caps?.message });
   const ctx = app.getHostContext();
-  if (ctx) {
-    handleHostContextChanged(ctx);
-  }
+  if (ctx) handleHostContextChanged(ctx);
 });
 
 if (document.documentElement.dataset.audition) container.inert = true;
 
 if (document.documentElement.dataset.studio === "true" && !document.documentElement.dataset.audition) {
   companion = installStrudelCompanion({
-    container, stage: replSection, status: statusEl, editor: getEditor,
+    container, stage: document.querySelector<HTMLElement>(".body")!, status: statusEl, editor: getEditor,
+    mistakeIn: (code) => engine?.check(code)?.message ?? null,
     playing: isSchedulerStarted, recording: () => widgetState.isRecording,
   });
   // Host teardown, not only pagehide: a host can unmount the frame without one (Kimi review).

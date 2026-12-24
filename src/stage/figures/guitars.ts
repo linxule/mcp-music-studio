@@ -44,8 +44,7 @@
  * rosewood board (20 frets, dots), nut, headstock, four posts, four housings,
  * four keys, string tree — 43.
  */
-import "./guitars.css";
-import { decal, part, prism, scale, translate, type Face, type Part, type Vec3 } from "../iso";
+import { decal, part, prism, scale, translate, type Face, type Part, type Vec3 } from "../solids";
 import {
   FLOAT, closedSpline, ellipse, f2, insetPoly, loftY, loftZ, move2, nextSurfId, onFront, pBox, pCyl, pLathe,
   pRod, polyArea, rect2, smooth2, stadium, svgCirc, svgLine, svgPath, type Figure, type Lin, type P2,
@@ -79,11 +78,11 @@ function along(poly: readonly P2[], count: number): P2[] {
 }
 
 const knob = (x: number, z: number, y0: number, mat: string, h = 1.8, r = 1.05): Part =>
-  pLathe(mat, "y", [x, z], [[r, y0], [r, y0 + 0.22], [r * 0.9, y0 + 0.28], [r * 0.8, y0 + h - 0.15], [r * 0.5, y0 + h - 0.02], [0, y0 + h]], 16, [1, 2, 3], { pri: 3, shadow: false });
+  pLathe(mat, "y", [x, z], [[r, y0], [r, y0 + 0.22], [r * 0.9, y0 + 0.28], [r * 0.8, y0 + h - 0.15], [r * 0.5, y0 + h - 0.02], [0, y0 + h]], 16, [1, 2, 3]);
 
 /** A strap button: a turned peg out of the body's end along ±z. */
 const strapButton = (x: number, y: number, z: number, dir: 1 | -1): Part =>
-  pLathe("metal", "z", [x, y], [[0.45, z], [0.3, z + dir * 0.35], [0.7, z + dir * 0.65], [0.55, z + dir * 0.95]], 12, [1, 2], { pri: 2, shadow: false });
+  pLathe("metal", "z", [x, y], [[0.45, z], [0.3, z + dir * 0.35], [0.7, z + dir * 0.65], [0.55, z + dir * 0.95]], 12, [1, 2]);
 
 /** Shared fretboard + frets + inlay dots + ivory nut builder. */
 function fretboardParts(
@@ -92,8 +91,8 @@ function fretboardParts(
 ): Part[] {
   const frets = Array.from({ length: fretsDrawn }, (_, k) => { const z = stopZ(neck, k + 1); return line(-hw(z) + 0.05, z, hw(z) - 0.05, z, "fret"); }).join("");
   return [
-    part(mat, loftZ(boardEnd, rectXY(hw(boardEnd), y0, y1), neck.nutZ, rectXY(hw(neck.nutZ), y0, y1), [0, 1, 2, 3]), { pri: 3, shadow: false, decals: [onFront(y1, dots + frets)] }),
-    pBox("ivory", -hw(neck.nutZ), y0, neck.nutZ, hw(neck.nutZ), frontY, nutEndZ, { pri: 3.5, shadow: false }),
+    part(mat, loftZ(boardEnd, rectXY(hw(boardEnd), y0, y1), neck.nutZ, rectXY(hw(neck.nutZ), y0, y1), [0, 1, 2, 3]), { decals: [onFront(y1, dots + frets)] }),
+    pBox("ivory", -hw(neck.nutZ), y0, neck.nutZ, hw(neck.nutZ), frontY, nutEndZ),
   ];
 }
 
@@ -144,7 +143,6 @@ function classical(): Figure {
     },
   };
   const parts: Part[] = [];
-  const shadow = "guitar";
 
   // Body: ribs and back (10 deep at the tail, 9.2 at the heel), and the spruce top.
   const out = bodyOutline(
@@ -153,60 +151,57 @@ function classical(): Figure {
     Z0,
   );
   const back: Lin = [yT - 10 - (0.8 * Z0) / BODY, 0.8 / BODY];
-  parts.push(part("wood", loftY(out, back, out, [yT - 0.35, 0], { smooth: true, frontCap: false }), { pri: 1, sortFaces: true, shadow }));
+  parts.push(part("wood", loftY(out, back, out, [yT - 0.35, 0], { smooth: true, frontCap: false })));
   const hole = { z: top - 15.3, r: 4.3 };
   const ticks = Array.from({ length: 72 }, (_, k) => {
     const a = (2 * Math.PI * k) / 72, c = Math.cos(a), s = Math.sin(a);
     return line(5.3 * c, hole.z + 5.3 * s, 6.3 * c, hole.z + 6.3 * s, "g-tick");
   }).join("");
   const rosette = circ(0, hole.z, hole.r, "hole") + [4.75, 5.0, 5.3, 6.3, 6.6, 6.85].map((r) => circ(0, hole.z, r, "rosette")).join("") + ticks;
-  parts.push(part("spruce", loftY(out, [yT - 0.35, 0], out, [yT, 0], { smooth: true, backCap: false }), { pri: 1.2, sortFaces: true, shadow,
-    decals: [onFront(yT, `<path class="g-bind" d="${pathOf(inset(out, 0.3))}"/><path class="g-bind" d="${pathOf(inset(out, 0.6))}"/>${rosette}`)] }));
+  parts.push(part("spruce", loftY(out, [yT - 0.35, 0], out, [yT, 0], { smooth: true, backCap: false }), { decals: [onFront(yT, `<path class="g-bind" d="${pathOf(inset(out, 0.3))}"/><path class="g-bind" d="${pathOf(inset(out, 0.6))}"/>${rosette}`)] }));
 
   // Bridge: wings glued to the top, the saddle bed, the tie block behind; a bone saddle.
   const zb = bridgeZ;
   const wings: P2[] = [[-4.3, zb + 0.9], [4.3, zb + 0.9], [8.8, zb + 0.35], [9.35, zb - 0.35], [8.8, zb - 1.05], [4.3, zb - 1.6], [4.3, zb - 2.0],
     [-4.3, zb - 2.0], [-4.3, zb - 1.6], [-8.8, zb - 1.05], [-9.35, zb - 0.35], [-8.8, zb + 0.35]];
-  parts.push(part("wood", loftY(wings, [yT, 0], wings, [yT + 0.45, 0], { backCap: false }), { pri: 2, sortFaces: true, shadow: false }));
-  parts.push(pBox("wood", -4.3, yT + 0.45, zb - 0.75, 4.3, yT + 0.85, zb + 0.9, { pri: 2.2, shadow: false }));
+  parts.push(part("wood", loftY(wings, [yT, 0], wings, [yT + 0.45, 0], { backCap: false })));
+  parts.push(pBox("wood", -4.3, yT + 0.45, zb - 0.75, 4.3, yT + 0.85, zb + 0.9));
   const tiles = Array.from({ length: 15 }, (_, k) => `<rect class="g-tile" x="${f2(-4.05 + k * 0.54)}" y="${f2(-(zb - 1.15))}" width="0.5" height="0.5"/>`).join("");
   parts.push(pBox("wood", -4.3, yT + 0.45, zb - 2.0, 4.3, yT + 1.05, zb - 0.75, {
-    pri: 2.2, shadow: false,
     decals: [onFront(yT + 1.05, tiles), decal([0, 0, zb - 0.75], [1, 0, 0], [0, 1, 0], neck.tuning.map((_, i) => `<circle class="g-hole" cx="${f2(stringX(neck, i, zb))}" cy="${f2(yT + 0.95)}" r="0.16"/>`).join(""))],
   }));
-  parts.push(pBox("ivory", -4.0, yT + 0.85, zb - 0.15, 4.0, front, zb + 0.15, { pri: 2.5, shadow: false }));
-  parts.push(part("nylon", [], { pri: 4, shadow: false, strokes: neck.tuning.map((_, i) => {
+  parts.push(pBox("ivory", -4.0, yT + 0.85, zb - 0.15, 4.0, front, zb + 0.15));
+  parts.push(part("nylon", [], { strokes: neck.tuning.map((_, i) => {
     const x = stringX(neck, i, zb), y = yT + 1.08;
     return { pts: [[x, y, zb - 2.0], [x + 0.32, y, zb - 1.45], [x - 0.22, y, zb - 1.05], [x + 0.05, y, zb - 0.8]] as Vec3[], cls: "g-knot" };
   }) }));
 
   // Neck: rounded back, a little deeper toward the heel; the heel curls down to the back.
   const d = (z: number) => 2.0 + (0.25 * (nutZ - z)) / (nutZ - top);
-  parts.push(part("wood", loftZ(top, neckSection(hw(top), yT, d(top)), nutZ + 0.6, neckSection(hw(nutZ + 0.6), yT, d(nutZ + 0.6)), [9]), { pri: 2, shadow }));
+  parts.push(part("wood", loftZ(top, neckSection(hw(top), yT, d(top)), nutZ + 0.6, neckSection(hw(nutZ + 0.6), yT, d(nutZ + 0.6)), [9])));
   const heel = openSpline([[yT - 2.25, top + 8.5], [yT - 2.6, top + 6], [yT - 3.6, top + 3.8], [yT - 5.4, top + 2.0], [yT - 7.6, top + 0.7], [yT - 9.2, top]], 4);
   heel.push([yT - 2.25, top]);
-  parts.push(part("wood", prism(heel, "x", -2.6, 2.6, true), { pri: 1.5, sortFaces: true, shadow }));
+  parts.push(part("wood", prism(heel, "x", -2.6, 2.6, true)));
 
   // Ebony fretboard from the nut to the soundhole: 19 frets at their true places.
   parts.push(...fretboardParts(neck, 19, stopZ(neck, 19) - 0.5, yT, yT + 0.8, front, nutZ + 0.6, hw, "ebony"));
 
   // Slotted headstock: bottom bar, two cheeks and a centre bar round the slots, the crown.
-  parts.push(part("wood", headSlab(rect(-3.25, 3.25, 0, 3.2), 0, 1.9), { pri: 2.4, shadow }));
-  for (const [x0, x1] of [[-3.25, -1.95], [-0.55, 0.55], [1.95, 3.25]]) parts.push(part("wood", headSlab(rect(x0, x1, 3.2, 14.8), 0, 1.9), { pri: 2.5, shadow }));
+  parts.push(part("wood", headSlab(rect(-3.25, 3.25, 0, 3.2), 0, 1.9)));
+  for (const [x0, x1] of [[-3.25, -1.95], [-0.55, 0.55], [1.95, 3.25]]) parts.push(part("wood", headSlab(rect(x0, x1, 3.2, 14.8), 0, 1.9)));
   const crown = openSpline([[3.25, 14.8], [3.25, 16.9], [2.5, 17.5], [1.5, 18.1], [0.7, 18.95], [0, 19.3], [-0.7, 18.95], [-1.5, 18.1], [-2.5, 17.5], [-3.25, 16.9], [-3.25, 14.8]], 3);
   crown.pop();
-  parts.push(part("wood", headSlab(crown, 0, 1.9, true), { pri: 2.6, sortFaces: true, shadow,
-    decals: [decal(at(0, 0, 0), [1, 0, 0], scale(D, -1), `<path class="g-edge" d="M-2.6 -15.4L2.6 -15.4"/>`)] }));
+  parts.push(part("wood", headSlab(crown, 0, 1.9, true), { decals: [decal(at(0, 0, 0), [1, 0, 0], scale(D, -1), `<path class="g-edge" d="M-2.6 -15.4L2.6 -15.4"/>`)] }));
   for (const sd of [-1, 1]) {
     for (const s of ROLLERS) {
       const c = at(0, s, 0.95);
-      parts.push(pCyl("ivory", "x", [c[1], c[2]], 0.5, 0.5, sd > 0 ? 0.55 : -1.95, sd > 0 ? 1.95 : -0.55, 12, { pri: 2.45, shadow: false }));
-      parts.push(pRod("metal", at(sd * 3.32, s, 1.75), at(sd * 3.32, s, 3.1), 0.13, 0.13, 10, { pri: 1, shadow: false }));
-      parts.push(pRod("ivory", at(sd * 3.32, s, 3.1), at(sd * 3.32, s, 4.7), 0.55, 0.45, 10, { pri: 1, shadow: false }));
+      parts.push(pCyl("ivory", "x", [c[1], c[2]], 0.5, 0.5, sd > 0 ? 0.55 : -1.95, sd > 0 ? 1.95 : -0.55, 12));
+      parts.push(pRod("metal", at(sd * 3.32, s, 1.75), at(sd * 3.32, s, 3.1), 0.13, 0.13, 10));
+      parts.push(pRod("ivory", at(sd * 3.32, s, 3.1), at(sd * 3.32, s, 4.7), 0.55, 0.45, 10));
     }
     const plate = rect(sd > 0 ? 3.25 : -3.4, sd > 0 ? 3.4 : -3.25, 4.0, 14.0);
     const screws = [4.6, 9.0, 13.4].map((s) => `<circle class="g-screw" cx="${s}" cy="0.95" r="0.24"/>`).join("") + `<rect class="g-edge" x="4.1" y="0.25" width="9.8" height="1.4"/>`;
-    parts.push(part("metal", headSlab(plate, 0.15, 1.75), { pri: 2.55, shadow: false, decals: sd > 0 ? [decal(at(3.4, 0, 0), D, K, screws)] : [] }));
+    parts.push(part("metal", headSlab(plate, 0.15, 1.75), { decals: sd > 0 ? [decal(at(3.4, 0, 0), D, K, screws)] : [] }));
   }
 
   parts.push(...neckParts(neck));
@@ -281,12 +276,11 @@ function solidBody(spec: SolidSpec): Figure {
   };
   const ctx: Ctx = { yT, Z0, bridgeZ, front, neck };
   const parts: Part[] = [];
-  const shadow = spec.kind;
 
   // Body: the slab, and its front edge rounded over (a bevel to an inset rim).
   const out = closedSpline(spec.body.map(([x, z]) => [x, Z0 + z] as P2), 4);
-  parts.push(part("body", loftY(out, [yB, 0], out, [yT - 0.5, 0], { smooth: true, frontCap: false }), { pri: 1, sortFaces: true, shadow }));
-  parts.push(part("body", loftY(out, [yT - 0.5, 0], inset(out, 0.55), [yT, 0], { smooth: true, backCap: false }), { pri: 1.1, sortFaces: true, shadow }));
+  parts.push(part("body", loftY(out, [yB, 0], out, [yT - 0.5, 0], { smooth: true, frontCap: false })));
+  parts.push(part("body", loftY(out, [yT - 0.5, 0], inset(out, 0.55), [yT, 0], { smooth: true, backCap: false })));
   parts.push(strapButton(0, yMid, Z0, -1), strapButton(spec.horn[0], yMid, Z0 + spec.horn[1], 1));
 
   // Pickguard, screwed down round its edge.
@@ -302,17 +296,15 @@ function solidBody(spec: SolidSpec): Figure {
       const offs = pu.poles > strings ? [-0.32, 0.32] : [0];
       return offs.map((o) => { const [[x, z]] = move([[lx + o, 0]], 0, zc, -pu.deg); return circ(x, z, 0.24, "g-pole"); });
     }).join("");
-    parts.push(part("ivory", loftY(outline, [base, 0], outline, [base + 0.75, 0], { smooth: true, backCap: false }), { pri: 2.5, shadow: false,
-      decals: [onFront(base + 0.75, poles)] }));
+    parts.push(part("ivory", loftY(outline, [base, 0], outline, [base + 0.75, 0], { smooth: true, backCap: false }), { decals: [onFront(base + 0.75, poles)] }));
     for (const sd of [-1, 1]) { const [[x, z]] = move([[sd * (pu.len / 2 + 0.4), 0]], 0, zc, -pu.deg); puScrews.push(circ(x, z, 0.18, "g-screw")); }
   }
-  parts.push(part("guard", loftY(guard, [yT, 0], guard, [gTop, 0], { smooth: true, backCap: false }), { pri: 1.5, sortFaces: true, shadow: false,
-    decals: [onFront(gTop, guardScrews + puScrews.join(""))] }));
+  parts.push(part("guard", loftY(guard, [yT, 0], guard, [gTop, 0], { smooth: true, backCap: false }), { decals: [onFront(gTop, guardScrews + puScrews.join(""))] }));
 
   // Neck: its heel in the pocket, the rounded neck from the pocket to the head, the board.
   const boardEnd = lastFret - 0.6, heelLow = boardEnd - 0.4, dn = spec.neckDepth - 0.5;
-  parts.push(part("maple", loftZ(heelLow, rectXY(hwb(heelLow), yT, neckY), pocket, rectXY(hwb(pocket), yT, neckY), [0, 1, 2, 3]), { pri: 2, shadow: false }));
-  parts.push(part("maple", loftZ(pocket, neckSection(hwb(pocket), neckY, dn), headZ, neckSection(hwb(headZ), neckY, dn * 0.92), [9]), { pri: 2, shadow }));
+  parts.push(part("maple", loftZ(heelLow, rectXY(hwb(heelLow), yT, neckY), pocket, rectXY(hwb(pocket), yT, neckY), [0, 1, 2, 3])));
+  parts.push(part("maple", loftZ(pocket, neckSection(hwb(pocket), neckY, dn), headZ, neckSection(hwb(headZ), neckY, dn * 0.92), [9])));
   const mid = (k: number) => (stopZ(neck, k - 1) + stopZ(neck, k)) / 2;
   const dots = [3, 5, 7, 9, 15, 17, 19, 21].filter((k) => k <= spec.fretsDrawn).map((k) => circ(0, mid(k), 0.38, spec.dots)).join("") +
     [-1, 1].map((sd) => circ(sd * 1.1, mid(12), 0.38, spec.dots)).join("");
@@ -320,20 +312,19 @@ function solidBody(spec: SolidSpec): Figure {
 
   // Headstock, flat, a little below the board; posts in line along the bass side.
   const headOut = openSpline(spec.head.map(([x, s]) => [x, headZ + s] as P2), 4);
-  parts.push(part("maple", loftY(headOut, [neckY - 1.4, 0], headOut, [neckY, 0], { smooth: true }), { pri: 2.5, sortFaces: true, shadow,
-    decals: [onFront(neckY, circ(0, headZ + 1.0, 0.3, "g-hole"))] }));
+  parts.push(part("maple", loftY(headOut, [neckY - 1.4, 0], headOut, [neckY, 0], { smooth: true }), { decals: [onFront(neckY, circ(0, headZ + 1.0, 0.3, "g-hole"))] }));
   const r = spec.posts.r, w = r > 0.4 ? 1.15 : 0.72;
   for (let k = 0; k < strings; k++) {
     const [x, z] = postAt(k);
     const edge = Math.min(...headOut.filter(([, hz]) => Math.abs(hz - z) < 1.6).map(([hx]) => hx)) + 0.3;
-    parts.push(pLathe("metal", "y", [x, z], [[r + 0.2, neckY], [r + 0.2, neckY + 0.18], [r, neckY + 0.18], [r, postTop + 0.3], [r * 0.7, postTop + 0.4], [0, postTop + 0.42]], 12, [1, 2, 3], { pri: 4, shadow: false }));
-    parts.push(pBox("metal", edge, neckY - 2.6, z - 0.75, x + 0.6, neckY - 1.4, z + 0.75, { pri: 1, shadow: false }));
-    parts.push(pLathe("metal", "x", [neckY - 2.0, z], [[0.22, edge], [0.22, edge - 0.8], [w * 0.65, edge - 0.9], [w, edge - 1.6], [w * 0.8, edge - 2.3], [0, edge - 2.45]], 12, [1, 2], { pri: 1, shadow: false }));
+    parts.push(pLathe("metal", "y", [x, z], [[r + 0.2, neckY], [r + 0.2, neckY + 0.18], [r, neckY + 0.18], [r, postTop + 0.3], [r * 0.7, postTop + 0.4], [0, postTop + 0.42]], 12, [1, 2, 3]));
+    parts.push(pBox("metal", edge, neckY - 2.6, z - 0.75, x + 0.6, neckY - 1.4, z + 0.75));
+    parts.push(pLathe("metal", "x", [neckY - 2.0, z], [[0.22, edge], [0.22, edge - 0.8], [w * 0.65, edge - 0.9], [w, edge - 1.6], [w * 0.8, edge - 2.3], [0, edge - 2.45]], 12, [1, 2]));
   }
   const treeZ = headZ + spec.tree.s;
   const tx = spec.tree.strings.map((i) => neck.via!(i)[0][0]).reduce((a, b) => a + b, 0) / spec.tree.strings.length;
-  parts.push(pCyl("metal", "y", [tx, treeZ], 0.15, 0.15, neckY, neckY + 0.55, 8, { pri: 4, shadow: false }));
-  parts.push(pCyl("metal", "y", [tx, treeZ], 0.55, 0.55, neckY + 0.55, neckY + 0.7, 12, { pri: 5.5, shadow: false }));
+  parts.push(pCyl("metal", "y", [tx, treeZ], 0.15, 0.15, neckY, neckY + 0.55, 8));
+  parts.push(pCyl("metal", "y", [tx, treeZ], 0.55, 0.55, neckY + 0.55, neckY + 0.7, 12));
 
   parts.push(...spec.extras(ctx));
   parts.push(...neckParts(neck));
@@ -348,9 +339,8 @@ function saddles(c: Ctx, len: number, flangeZ: number, mat = "metal"): Part[] {
   const n = c.neck.tuning.length, gap = (2 * c.neck.bridgeHalf) / (n - 1), hs = gap * 0.45;
   for (let i = 0; i < n; i++) {
     const x = stringX(c.neck, i, c.bridgeZ), z0 = c.bridgeZ - len + 0.3, y0 = c.yT + 0.2;
-    parts.push(pBox(mat, x - hs, y0, z0, x + hs, c.front, c.bridgeZ + 0.3, { pri: 2.6, shadow: false,
-      decals: [onFront(c.front, circ(x - hs * 0.5, z0 + 0.5, 0.15, "g-screw") + circ(x + hs * 0.5, z0 + 0.5, 0.15, "g-screw"))] }));
-    parts.push(pRod("metal", [x, y0 + 0.35, flangeZ], [x, y0 + 0.35, z0], 0.11, 0.11, 10, { pri: 2.6, shadow: false }));
+    parts.push(pBox(mat, x - hs, y0, z0, x + hs, c.front, c.bridgeZ + 0.3, { decals: [onFront(c.front, circ(x - hs * 0.5, z0 + 0.5, 0.15, "g-screw") + circ(x + hs * 0.5, z0 + 0.5, 0.15, "g-screw"))] }));
+    parts.push(pRod("metal", [x, y0 + 0.35, flangeZ], [x, y0 + 0.35, z0], 0.11, 0.11, 10));
   }
   return parts;
 }
@@ -389,21 +379,19 @@ export function guitar(electric: boolean): Figure {
       const { yT, Z0, bridgeZ: zb } = c, gTop = yT + 0.25;
       const parts: Part[] = [];
       // Tremolo bridge: plate with six pivot screws, the rear flange, saddles, the arm.
-      parts.push(pBox("metal", -4.3, yT, zb - 2.6, 4.3, yT + 0.2, zb + 1.4, { pri: 2, shadow: false,
-        decals: [onFront(yT + 0.2, Array.from({ length: 6 }, (_, k) => circ(-3.6 + k * 1.44, zb + 0.95, 0.17, "g-screw")).join(""))] }));
-      parts.push(pBox("metal", -4.3, yT + 0.2, zb - 2.6, 4.3, yT + 0.95, zb - 2.35, { pri: 2.2, shadow: false }));
+      parts.push(pBox("metal", -4.3, yT, zb - 2.6, 4.3, yT + 0.2, zb + 1.4, { decals: [onFront(yT + 0.2, Array.from({ length: 6 }, (_, k) => circ(-3.6 + k * 1.44, zb + 0.95, 0.17, "g-screw")).join(""))] }));
+      parts.push(pBox("metal", -4.3, yT + 0.2, zb - 2.6, 4.3, yT + 0.95, zb - 2.35));
       parts.push(...saddles(c, 2.1, zb - 2.35));
       const sock: Vec3 = [4.0, yT + 0.2, zb - 1.7], bend: Vec3 = [4.0, yT + 1.4, zb - 1.7], arm: Vec3 = [5.4, yT + 2.2, zb - 6.5], tip: Vec3 = [5.8, yT + 2.3, zb - 8.4];
-      parts.push(pRod("metal", sock, bend, 0.2, 0.2, 10, { pri: 2.7, shadow: false }));
-      parts.push(pRod("metal", bend, arm, 0.12, 0.12, 10, { pri: 2.7, shadow: false }));
-      parts.push(pRod("ivory", arm, tip, 0.3, 0.26, 10, { pri: 2.7, shadow: false }));
+      parts.push(pRod("metal", sock, bend, 0.2, 0.2, 10));
+      parts.push(pRod("metal", bend, arm, 0.12, 0.12, 10));
+      parts.push(pRod("ivory", arm, tip, 0.3, 0.26, 10));
       for (const [x, z] of [[7.6, 15.6], [9.2, 12.6], [10.4, 9.8]]) parts.push(knob(x, Z0 + z, gTop, "ivory"));
       const sw: P2 = [7.2, Z0 + 19.2];
-      parts.push(pLathe("ivory", "y", sw, [[0.24, gTop], [0.24, gTop + 0.7], [0.42, gTop + 0.8], [0.42, gTop + 1.3], [0, gTop + 1.38]], 10, [1, 2, 3], { pri: 3, shadow: false,
-        decals: [onFront(gTop, `<path class="g-slot" d="${pathOf(move(stadium(2.6, 0.38), sw[0], sw[1], 30))}"/>`)] }));
+      parts.push(pLathe("ivory", "y", sw, [[0.24, gTop], [0.24, gTop + 0.7], [0.42, gTop + 0.8], [0.42, gTop + 1.3], [0, gTop + 1.38]], 10, [1, 2, 3], { decals: [onFront(gTop, `<path class="g-slot" d="${pathOf(move(stadium(2.6, 0.38), sw[0], sw[1], 30))}"/>`)] }));
       const jack: P2 = [10.6, Z0 + 4.8], jOv = move(ellipse(1.9, 1.05), jack[0], jack[1], -35);
-      parts.push(part("metal", loftY(jOv, [yT, 0], jOv, [yT + 0.1, 0], { smooth: true, backCap: false }), { pri: 2, shadow: false }));
-      parts.push(pLathe("metal", "y", jack, [[0.62, yT + 0.1], [0.62, yT + 0.5]], 6, [], { pri: 2.3, shadow: false, decals: [onFront(yT + 0.5, circ(jack[0], jack[1], 0.32, "g-hole"))] }));
+      parts.push(part("metal", loftY(jOv, [yT, 0], jOv, [yT + 0.1, 0], { smooth: true, backCap: false })));
+      parts.push(pLathe("metal", "y", jack, [[0.62, yT + 0.1], [0.62, yT + 0.5]], 6, [], { decals: [onFront(yT + 0.5, circ(jack[0], jack[1], 0.32, "g-hole"))] }));
       return parts;
     },
   });
@@ -441,21 +429,20 @@ export function bassGuitar(): Figure {
       const { yT, Z0, bridgeZ: zb } = c, gTop = yT + 0.25;
       const parts: Part[] = [];
       // Bridge: plate (three screws), the rear lip the ball ends hook on, four saddles.
-      parts.push(pBox("metal", -3.9, yT, zb - 3.6, 3.9, yT + 0.18, zb + 1.0, { pri: 2, shadow: false,
-        decals: [onFront(yT + 0.18, [-2.8, 0, 2.8].map((x) => circ(x, zb + 0.6, 0.17, "g-screw")).join(""))] }));
-      parts.push(pBox("metal", -3.9, yT + 0.18, zb - 3.6, 3.9, yT + 1.25, zb - 3.3, { pri: 2.2, shadow: false }));
+      parts.push(pBox("metal", -3.9, yT, zb - 3.6, 3.9, yT + 0.18, zb + 1.0, { decals: [onFront(yT + 0.18, [-2.8, 0, 2.8].map((x) => circ(x, zb + 0.6, 0.17, "g-screw")).join(""))] }));
+      parts.push(pBox("metal", -3.9, yT + 0.18, zb - 3.6, 3.9, yT + 1.25, zb - 3.3));
       parts.push(...saddles(c, 2.7, zb - 3.3));
       const cp: P2 = [9.8, Z0 + 12.2], deg = 116.8, a = (deg * Math.PI) / 180;
       const plate = move(stadium(11.2, 3.2), cp[0], cp[1], deg);
       const pAt = (t: number): P2 => [cp[0] + t * Math.cos(a), cp[1] + t * Math.sin(a)];
       const screws = [-5.0, 5.0].map((t) => { const [x, z] = pAt(t); return circ(x, z, 0.18, "g-screw"); }).join("");
-      parts.push(part("metal", loftY(plate, [yT, 0], plate, [yT + 0.15, 0], { smooth: true, backCap: false }), { pri: 2, shadow: false, decals: [onFront(yT + 0.15, screws)] }));
+      parts.push(part("metal", loftY(plate, [yT, 0], plate, [yT + 0.15, 0], { smooth: true, backCap: false }), { decals: [onFront(yT + 0.15, screws)] }));
       for (const t of [3.9, 1.2, -1.5]) { const [x, z] = pAt(t); parts.push(knob(x, z, yT + 0.15, "metal", 1.4, 0.95)); }
       const [jx, jz] = pAt(-3.9);
-      parts.push(pLathe("metal", "y", [jx, jz], [[0.62, yT + 0.15], [0.62, yT + 0.55]], 6, [], { pri: 2.3, shadow: false, decals: [onFront(yT + 0.55, circ(jx, jz, 0.32, "g-hole"))] }));
+      parts.push(pLathe("metal", "y", [jx, jz], [[0.62, yT + 0.15], [0.62, yT + 0.55]], 6, [], { decals: [onFront(yT + 0.55, circ(jx, jz, 0.32, "g-hole"))] }));
       // Finger rest on the treble side, below the strings.
       const rest = move(stadium(4.6, 0.9), 5.4, Z0 + 33.5, 90);
-      parts.push(part("ebony", loftY(rest, [gTop, 0], rest, [gTop + 1.0, 0], { smooth: true, backCap: false }), { pri: 2.5, shadow: false }));
+      parts.push(part("ebony", loftY(rest, [gTop, 0], rest, [gTop + 1.0, 0], { smooth: true, backCap: false })));
       return parts;
     },
   });

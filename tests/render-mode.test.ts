@@ -1,6 +1,7 @@
 import { VERSION } from "../src/version";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createServer } from "../server";
+import { SESSION_UNAVAILABLE_NOTE, type SessionBackend } from "../src/shared/session-tools";
 import { SHEET_RESOURCE_URI, STRUDEL_RESOURCE_URI } from "../src/shared/tool-defs";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 
@@ -13,8 +14,8 @@ describe("render modes", () => {
   let client: Client;
   let cleanup: () => Promise<void>;
 
-  async function connect(mode: "auto" | "html" | "browser") {
-    const server = createServer({ defaultRenderMode: mode });
+  async function connect(mode: "auto" | "html" | "browser", sessionBackend?: SessionBackend) {
+    const server = createServer({ defaultRenderMode: mode, sessionBackend });
     const [c, s] = InMemoryTransport.createLinkedPair();
     client = new Client({ name: "test-client", version: "1.0.0" });
     await Promise.all([client.connect(c), server.server.connect(s)]);
@@ -73,20 +74,38 @@ describe("render modes", () => {
     expect(plainHtml).not.toContain("kaleid(5)");
   });
 
-  it("html mode drops `theme` — the standalone page has no theme switch", async () => {
+  it("html mode gives the player everything it was asked for: the visuals in the code, the tempo, the theme", async () => {
     await connect("html");
-    const themed = await client.callTool({
+    const { content } = await client.callTool({
       name: "play-live-pattern",
-      arguments: { code: 's("bd sd")', theme: "nord" },
+      arguments: { code: 's("bd sd")', theme: "nord", bpm: 120, title: "Two", visuals: "pianoroll" },
     });
-    const plain = await client.callTool({
-      name: "play-live-pattern",
-      arguments: { code: 's("bd sd")' },
-    });
-    const html = (c: unknown) =>
-      ((c as ContentBlock[]).find((b) => b.type === "resource")?.resource
-        ?.text ?? "");
-    expect(html(themed.content)).toBe(html(plain.content));
+    const page = (content as ContentBlock[]).find((b) => b.type === "resource")?.resource?.text ?? "";
+    const piece = JSON.parse(page.match(/<script id="piece"[^>]*>(.*?)<\/script>/)![1]!);
+    expect(piece).toMatchObject({ theme: "nord", bpm: 120, title: "Two", code: expect.stringContaining("pianoroll") });
+    expect(page).toContain("/dist/strudel-app.html");
+  });
+
+  it("html mode starts the live session it was asked for: the page and the model get the same one", async () => {
+    const seeds: unknown[] = [];
+    const backend = (create: SessionBackend["create"]): SessionBackend => ({ create, state: async () => null, update: async () => null });
+    const ask = async (session: boolean) => {
+      const { content } = await client.callTool({ name: "play-live-pattern", arguments: { code: 's("bd sd")', session } });
+      const [said, page] = content as (ContentBlock & { text: string })[];
+      return { said: said!.text, piece: JSON.parse(page!.resource!.text.match(/<script id="piece"[^>]*>(.*?)<\/script>/)![1]!) };
+    };
+    await connect("html", backend(async (seed) => { seeds.push(seed); return "abcdefgh23456777"; }));
+    const joined = await ask(true);
+    expect(joined.piece.session).toEqual({ id: "abcdefgh23456777", origin: "https://music-studio.linxule.com" });
+    expect(joined.said).toContain("Live session: abcdefgh23456777.");
+    expect(await ask(false)).toMatchObject({ said: expect.not.stringContaining("Live session"), piece: expect.not.objectContaining({ session: expect.anything() }) });
+    expect(seeds).toEqual(['s("bd sd")']);
+    await cleanup();
+    // Without the service it still plays, and says why there is no session.
+    await connect("html", backend(async () => { throw new Error("down"); }));
+    const without = await ask(true);
+    expect(without.piece.session).toBeUndefined();
+    expect(without.said).toContain(SESSION_UNAVAILABLE_NOTE);
   });
 
   it("auto mode inlines no player HTML (the UI comes from the _meta resource)", async () => {
@@ -121,8 +140,8 @@ describe("render modes", () => {
     const text = (content[0] as { text: string }).text;
     expect(text).toContain("▶ Play in browser: ");
     expect(text).toContain(link!.uri);
-    // The dead-end wording is gone precisely because there is now a link.
-    expect(text).not.toContain("nothing has played yet");
+    expect(text).toContain("give them the link below");
+    expect(text).not.toContain("create-share-link");
   });
 
   it("auto mode omits the link when the score is too long for a URL", async () => {
@@ -134,10 +153,24 @@ describe("render modes", () => {
     });
     const content = res.content as ContentBlock[];
     expect(content.some((c) => c.type === "resource_link")).toBe(false);
-    // ...and the honest tail stays, because nothing can play it.
-    expect((content[0] as { text: string }).text).toContain(
-      "nothing has played yet",
-    );
+    // Whoever sees no player still gets to hear it: the AI offers to store it, and waits for a yes.
+    expect((content[0] as { text: string }).text).toMatch(/offer to store it with create-share-link.*once they say yes/);
+  });
+});
+
+describe("--render-mode html says nothing of a chat", () => {
+  it.each([["play-sheet-music", { abcNotation: "X:1\nK:C\nCDEF|" }], ["play-live-pattern", { code: 's("bd*4")' }]] as const)("%s", async (name, args) => {
+    const server = createServer({ defaultRenderMode: "html" }), [c, s] = InMemoryTransport.createLinkedPair(), client = new Client({ name: "t", version: "1" });
+    await Promise.all([client.connect(c), server.server.connect(s)]);
+    try {
+      const content = (await client.callTool({ name, arguments: args })).content as ContentBlock[], text = (content[0] as { text: string }).text;
+      expect(content[1]?.type).toBe("resource");
+      expect(text).toMatch(/ready/);
+      expect(text).not.toMatch(/sees no player|MCP-app|read_widget_context|create-share-link/);
+      // Nobody can hear what fails, so there is no page of it.
+      const failed = await client.callTool({ name: "play-live-pattern", arguments: { code: 's("bd"' } });
+      expect((failed.content as ContentBlock[]).map((b) => b.type)).toEqual(["text"]);
+    } finally { await client.close(); await server.close(); }
   });
 });
 

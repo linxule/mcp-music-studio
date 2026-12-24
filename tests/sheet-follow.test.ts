@@ -8,10 +8,13 @@
 // the view moves only when it has to.
 // =============================================================================
 
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   FOLLOW_MARGIN_PX,
   followScrollTarget,
+  moveToSee,
+  stavesToSee,
   type FollowInput,
 } from "../src/sheet-follow";
 
@@ -74,5 +77,44 @@ describe("followScrollTarget", () => {
   it("does nothing without usable geometry", () => {
     expect(at({ viewHeight: 0, systemTop: 900, systemBottom: 1000 })).toBeNull();
     expect(at({ systemTop: Number.NaN })).toBeNull();
+  });
+});
+
+describe("whoever plays or is heard alone sees their own staff", () => {
+  const quartet = [["1"], ["2"], ["3"], ["4"]].map((voices) => ({ voices }));
+  const names = (...states: string[]) => states.map((state, i) => ({ voice: String(i + 1), muted: state !== "heard", yours: state === "yours" }));
+
+  it("whose it is: one's own, else those that are left, else nobody's in particular", () => {
+    expect(stavesToSee(quartet, names("heard", "heard", "heard", "yours"))).toEqual([3, 3]);
+    expect(stavesToSee(quartet, names("silent", "silent", "heard", "silent"))).toEqual([2, 2]);
+    expect(stavesToSee(quartet, names("silent", "heard", "yours", "heard"))).toEqual([2, 2]);
+    expect(stavesToSee(quartet, names("silent", "heard", "heard", "heard"))).toEqual([1, 3]);
+    expect(stavesToSee(quartet, names("heard", "heard", "heard", "heard"))).toBeNull();
+    expect(stavesToSee(quartet, names("silent", "silent", "silent", "silent"))).toBeNull();
+    expect(stavesToSee(quartet, [])).toBeNull();
+  });
+  it("both hands of a piano, two voices on one staff, and a line that somebody has no staff in", () => {
+    expect(stavesToSee([{ voices: ["1"] }, { voices: ["2"] }, { voices: ["3"] }], names("heard", "yours", "yours"))).toEqual([1, 2]);
+    expect(stavesToSee([{ voices: ["1", "2"] }, { voices: ["3"] }], names("heard", "yours", "heard"))).toEqual([0, 0]);
+    expect(stavesToSee([{ voices: ["1"] }, { voices: ["2"] }], names("heard", "heard", "yours"))).toBeNull();
+  });
+  it("is in the window after every note, and nothing moves while it is there", () => {
+    const px = fc.integer({ min: -4000, max: 4000 }), high = fc.integer({ min: 1, max: 400 });
+    let [still, moved, tall] = [0, 0, 0];
+    fc.assert(fc.property(px, high, px, high, (top, height, from, room) => {
+      const [bottom, to] = [top + height, from + room], by = moveToSee(top, bottom, from, to), inside = top >= from && bottom <= to;
+      expect(by === 0).toBe(inside || (height > room && top === from));
+      if (height > room) { tall++; return void expect(top - by).toBe(from); }
+      expect(top - by).toBeGreaterThanOrEqual(from);
+      expect(bottom - by).toBeLessThanOrEqual(to);
+      if (inside) still++;
+      else {
+        moved++;
+        // Not further than it takes: it stands at one of the two edges.
+        expect(top - by === from || bottom - by === to).toBe(true);
+      }
+    }), { numRuns: 3000, examples: [[10, 40, 0, 400], [0, 400, 0, 400], [5, 90, 5, 40]] });
+    expect(still).toBeGreaterThan(0);
+    expect(Math.min(moved, tall)).toBeGreaterThan(300);
   });
 });

@@ -1,6 +1,5 @@
 /** @file Stage figures: whistle (split from src/stage/figures.ts; see its header for conventions). */
-import "./whistle.css";
-import { cross, cylinder, decal, lathe, norm, part, sub, translate, type Part, type Vec3 } from "../iso";
+import { cross, cylinder, decal, lathe, norm, part, sub, translate, type Part, type Vec3 } from "../solids";
 import { cell, flatDecal, fold, lerpTable, v3mid, type Figure } from "./common";
 
 // -----------------------------------------------------------------------------
@@ -86,26 +85,24 @@ export function whistle(): Figure {
       if (n[0] * out[0] + n[1] * out[1] + n[2] * out[2] < 0) n = [-n[0], -n[1], -n[2]];
       return { ...f, pts, n };
     });
-  parts.push(part("plastic", headFaces, { pri: 1, shadow: "whistle" }));
+  parts.push(part("plastic", headFaces));
   // Tube, open at the end.
   const END = BLADE + 26.6;
   parts.push(part("brass", cylinder("x", [0, Z], RT, RT, 7.4, END, 22), {
-    pri: 1, shadow: "whistle",
     decals: [decal([END, 0, Z], [0, -1, 0], [0, 0, -1], `<circle class="wh-bore" r="${(0.595 * K).toFixed(3)}"/>`, [-RT, -RT, RT, RT])],
   }));
   // Window: the windway's flue opens upstream, the labium's ramp falls to the blade downstream. Press it to blow.
-  parts.push(cell("blow", "blow", 3, [flatDecal([BLADE - 0.35, 0, Z + RH],
-    `<ellipse class="hit" rx="1.9" ry="1.3"/><path class="wh-ramp" d="M0.35 -0.45L1.3 -0.3V0.3L0.35 0.45Z"/>` +
+  parts.push(cell("blow", "blow", [flatDecal([BLADE - 0.35, 0, Z + RH],
+    `<path class="wh-ramp" d="M0.35 -0.45L1.3 -0.3V0.3L0.35 0.45Z"/>` +
     `<rect class="mouth" x="-0.35" y="-0.45" width="0.7" height="0.9" rx="0.06"/><path class="wh-flue" d="M-0.3 -0.36V0.36"/><path class="wh-blade" d="M0.35 -0.45V0.45"/>`,
     [-1.9, -1.3, 1.9, 1.3])]));
-  parts.push(cell("oct", "oct", 3, [flatDecal([11.6, 0, Z + RT], `<text class="octmark" font-size="1.3" y="0.45" text-anchor="middle">8va</text>`, [-1.4, -0.6, 1.4, 0.6])]));
+  parts.push(cell("oct", "oct", [flatDecal([11.6, 0, Z + RT], `<text class="octmark" font-size="1.3" y="0.45">8va</text>`, [-1.4, -0.6, 1.4, 0.6])]));
   const radius = [0.34, 0.36, 0.33, 0.37, 0.36, 0.32].map((r) => r * K);
   [10.9, 13.2, 15.6, 18.8, 21.1, 23.2].map((d) => BLADE + d).forEach((x, i) => {
     const r = radius[i], rs = r.toFixed(2);
-    parts.push(cell(`h${i}`, "hole", 3, [flatDecal([x, 0, Z + RT],
-      `<circle class="hit" r="1.1"/><circle class="ring" r="${(r + 0.09).toFixed(2)}"/><circle class="tonehole" r="${rs}"/><circle class="dot" r="${rs}"/>` +
-      `<text class="lbl" y="1.95" font-size="0.95" text-anchor="middle">${i + 1}</text>`, [-1.1, -1.1, 1.1, 2.1])]));
-    parts.push(cell(`h${i}h`, "hole half", 3.5, [flatDecal([x, 0, Z + RT], `<path class="dot" d="M-${rs} 0A${rs} ${rs} 0 0 1 ${rs} 0Z"/>`, [-r, -r, r, 0])]));
+    parts.push(cell(`h${i}`, "hole", [flatDecal([x, 0, Z + RT],
+      `<circle class="ring" r="${(r + 0.09).toFixed(2)}"/><circle class="tonehole" r="${rs}"/><circle class="dot" r="${rs}"/>`, [-1.1, -1.1, 1.1, 2.1])]));
+    parts.push(cell(`h${i}h`, "hole half", [flatDecal([x, 0, Z + RT], "", [-r, -r, r, 0])]));
   });
   const placed = translate(parts, [2, 5, 0]);
   return {

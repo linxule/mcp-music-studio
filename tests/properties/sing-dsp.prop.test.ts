@@ -123,7 +123,7 @@ describe("yin vs independent oracleYin properties", () => {
           if (kind === "silent") {
             buf = new Float32Array(len);
           } else if (kind === "noisy") {
-            buf = makeHarmonicBuffer(sr, len, f0, f0, 1, 0.8 + (noisePct / 100) * 0.5, seed);
+            buf = makeHarmonicBuffer(sr, len, f0, f0, 1, 0.1 + (noisePct / 100) * 0.4, seed); // where a pitch is lost
           } else if (kind === "chirp") {
             buf = makeHarmonicBuffer(sr, len, f0, f1, harmonics, (noisePct / 100) * 0.05, seed);
           } else {
@@ -197,8 +197,10 @@ describe("analyseWords & LoopWindow invariants", () => {
             hz: fc.integer({ min: 120, max: 320 }),
             // No gap at all is how words run together; each is as loud as it likes, and Whisper's time is a little off.
             gapMs: fc.oneof(fc.constant(0), fc.integer({ min: 60, max: 120 })),
-            toneMs: fc.integer({ min: 140, max: 240 }),
-            loudness: fc.double({ min: 0.4, max: 1, noNaN: true }),
+            // The shortest have no room to go round for 80 ms; some die away to nothing.
+            toneMs: fc.integer({ min: 100, max: 240 }),
+            loudness: fc.integer({ min: 40, max: 100 }).map((n) => n / 100),
+            fades: fc.boolean(),
             lateMs: fc.integer({ min: -20, max: 20 }),
           }),
           { minLength: 2, maxLength: 4 },
@@ -212,7 +214,7 @@ describe("analyseWords & LoopWindow invariants", () => {
             const gapSamples = Math.round((seg.gapMs / 1000) * sr);
             const toneSamples = Math.round((seg.toneMs / 1000) * sr);
             chunks.push(new Float32Array(gapSamples));
-            chunks.push(makeHarmonicBuffer(sr, toneSamples, seg.hz, seg.hz, 4, 0, idx + 1).map((v) => v * seg.loudness));
+            chunks.push(makeHarmonicBuffer(sr, toneSamples, seg.hz, seg.hz, 4, 0, idx + 1).map((v, i) => v * seg.loudness * (seg.fades ? 1 - i / toneSamples : 1)));
             const wordStart = cursorSec + seg.gapMs / 1000;
             const wordEnd = wordStart + seg.toneMs / 1000;
             words.push({ word: `w${idx}`, start: Math.max(0, wordStart + seg.lateMs / 1000), end: wordEnd });
@@ -239,8 +241,8 @@ describe("analyseWords & LoopWindow invariants", () => {
             expect(w.start).toBeLessThan(tones[i]! + 0.03);
             expect(w.start).toBeGreaterThan(tones[i]! - segments[i]!.gapMs / 1000 - 0.03);
             expect(w.hz).not.toBeNull();
-            // A short word run into a louder one may have no steady part to hold; it then plays once.
-            if (segments[i]!.gapMs) expect(w.loop).not.toBeNull();
+            // A short word that dies away, or runs into a louder one, may have no steady part to hold; it then plays once.
+            if (segments[i]!.gapMs && (!segments[i]!.fades || segments[i]!.toneMs >= 130)) expect(w.loop).not.toBeNull();
             if (w.loop) {
               const sIdx = Math.round(w.loop.start * sr);
               const eIdx = Math.round(w.loop.end * sr);
@@ -269,7 +271,7 @@ describe("analyseWords & LoopWindow invariants", () => {
           }
         },
       ),
-      { numRuns: 150 },
+      { numRuns: 300 },
     );
   });
 

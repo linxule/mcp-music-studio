@@ -1,485 +1,165 @@
-/* Strudel ext-apps UI — layout fixes for @strudel/repl in iframe sandbox */
+/* The pattern player: the marks of src/marks, set out as one page that scrolls under what is played. */
 
-:root {
-  color-scheme: light dark;
-  --bg: #ffffff;
-  --surface: #f8f9fa;
-  --border: #e0e0e0;
-  --text: #1a1a1a;
-  --text-secondary: #666;
-  --accent: #7c3aed;
-  --accent-hover: #6d28d9;
-  --success: #10b981;
-  --error: #ef4444;
+/* Never let the document itself pan sideways: iOS otherwise pans the whole widget,
+   cutting off the left of everything. `clip` where supported, so no scroll container is made. */
+html { overflow-x: hidden; overflow-x: clip; }
 
-  /* Visuals stage + readability scrim.
-     These are DEFAULTS for the built-in dark editor theme. When a `theme` is
-     applied, syncVizTheme() (src/strudel-app.ts) overwrites all three from the
-     theme's own `--background`, which @strudel/codemirror's activateTheme()
-     writes onto :root — so a light theme gets a light stage and a light scrim
-     instead of code-on-black. */
-  --viz-stage: #14111d;
-  --viz-scrim: rgba(20, 17, 29, 0.5);
-  --viz-gutter-scrim: rgba(20, 17, 29, 0.3);
-  --viz-code-shadow: 0 1px 2px rgba(0, 0, 0, 0.95);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1a1a1a;
-    --surface: #252525;
-    --border: #333;
-    --text: #e0e0e0;
-    --text-secondary: #999;
-    --accent: #a78bfa;
-    --accent-hover: #8b5cf6;
-  }
-}
-
-/* Host-driven theme (handleHostContextChanged → applyDocumentTheme writes
-   data-theme on <html>). Without these the widget chrome followed the OS
-   preference only, so a host in light mode on a dark desktop — or the reverse —
-   got the wrong toolbar, and the theme the host reported was inert. The
-   attribute wins over the media query above, matching mcp-app.css. Only the
-   chrome is themed here: the visuals stage and scrim are owned by
-   syncVizTheme(), which writes them as inline style on .repl-section from the
-   EDITOR theme's own --background. */
-:root[data-theme="dark"] {
-  --bg: #1a1a1a;
-  --surface: #252525;
-  --border: #333;
-  --text: #e0e0e0;
-  --text-secondary: #999;
-  --accent: #a78bfa;
-  --accent-hover: #8b5cf6;
-}
-
-:root[data-theme="light"] {
-  --bg: #ffffff;
-  --surface: #f8f9fa;
-  --border: #e0e0e0;
-  --text: #1a1a1a;
-  --text-secondary: #666;
-  --accent: #7c3aed;
-  --accent-hover: #6d28d9;
-}
-
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
-}
-
-/* Never let the document itself pan sideways. If anything ever ends up wider
-   than the frame (a WebKit layout quirk, a long label), iOS otherwise pans the
-   WHOLE widget, cutting off the left of everything; clipping the overflow keeps
-   the rest in place. `clip` (not `hidden`) where supported, so no scroll
-   container is created. text-size-adjust stops iOS inflating small text. */
-html {
-  -webkit-text-size-adjust: 100%;
-  text-size-adjust: 100%;
-  overflow-x: hidden;
-  overflow-x: clip;
-}
-
-html, body {
-  height: 100%;
-  font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
-  background: var(--bg);
-  color: var(--text);
-}
-
-/* The widget's height is a DECISION, not the code's length (src/frame-size.ts,
-   applied by syncFrameSize()). Inline: a fixed stage — the host's maxHeight or
-   a share of the screen — with the code scrolling inside it. The ext-apps SDK
-   reports our intrinsic height to the host, and that used to be every line of
-   the pattern: the first re-measure (a resize, entering fullscreen) grew the
-   frame, and the visuals with it, past the bottom of the screen. */
 .main {
-  display: flex;
-  flex-direction: column;
-  height: var(--frame-max-height, 100%);
-  min-height: 200px;
-  /* The host's safe-area insets (applySafeAreaInsets). */
-  padding: var(--safe-top, 0px) var(--safe-right, 0px) var(--safe-bottom, 0px)
-    var(--safe-left, 0px);
-}
-
-/* Fullscreen or a fixed-height container: fill the frame exactly. */
-:root[data-frame="fill"] .main {
-  height: var(--frame-height, 100vh);
-}
-
-.header {
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
-  flex-shrink: 0;
-}
-
-/* Wraps on narrow frames. It used to be one unbreakable row: on a phone the
-   buttons and status ran past the right edge, the whole document became wider
-   than the frame, and iOS panned it sideways — cutting off Play, the line
-   numbers and the left of the stage. */
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.control-btn {
-  white-space: nowrap;
-  padding: 6px 16px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
-  transition: all 0.15s;
-}
-
-.control-btn:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-/* Phones: tighter buttons, so the toolbar takes two rows rather than three. */
-@media (max-width: 480px) {
-  .control-btn {
-    padding: 6px 10px;
-  }
-}
-
-.control-btn.playing {
-  background: var(--accent);
-  color: white;
-  border-color: var(--accent);
-}
-
-.control-btn.recording {
-  background: var(--error);
-  color: white;
-  border-color: var(--error);
-}
-
-.control-btn.active {
-  background: var(--accent);
-  color: white;
-  border-color: var(--accent);
-}
-
-.control-btn:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.control-btn:disabled:hover {
-  border-color: var(--border);
-  color: var(--text);
-}
-
-/* args.title. Pushed to the right with the status line; truncates rather than
-   wrapping the toolbar onto a second row in a narrow host frame. */
-.pattern-title {
-  margin-left: auto;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 40%;
-}
-
-/* fader()/pad()/xy() strip (src/shared/stage-runtime.ts) covers the bottom of
-   the stage: let the code scroll clear of it. */
-.repl-section:has(> .ms-controls) .strudel-container {
-  padding-bottom: 72px;
-}
-
-/* Live session: a small state chip next to the status line. */
-.session-badge {
-  font-size: 11px;
-  white-space: nowrap;
-  color: var(--text-secondary);
-}
-.session-badge[data-status="live"] {
-  color: #3fb950;
-}
-
-.status {
-  font-size: 12px;
-  color: var(--text-secondary);
-  margin-left: auto;
-}
-
-/* When a title is showing it already claims the auto margin — keep the status
-   line beside it instead of fighting for the same space. */
-.pattern-title:not([hidden]) ~ .status {
-  margin-left: 12px;
-}
-
-.status.playing {
-  color: var(--success);
-}
-
-.status.error {
-  color: var(--error);
-}
-
-/* Visualization backdrop — the pre-created #test-canvas (see HTML) sits BEHIND
-   the code editor (native strudel.cc look). Hidden until a viz method is in play
-   or the user toggles "Visuals"; the editor then gets a translucent scrim so the
-   code stays readable over the animation. */
-.repl-section {
-  flex: 1;
-  position: relative;   /* positioning context for the backdrop canvas */
-  overflow: hidden;     /* the editor scrolls inside #strudel-container */
-  min-height: 0;        /* the stage is whatever .main leaves; never content-sized */
-}
-
-.viz-canvas {
-  display: none;        /* revealed via .viz-on; still found by getDrawContext */
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 0;
-  pointer-events: none;
-  background: var(--viz-stage);  /* stage the visuals read against (theme-derived) */
-}
-
-/* Hydra (WebGL) layer. Same footprint as #test-canvas but painted first in
-   the DOM, so the 2D pianoroll/scope draws ON TOP of the shader. Low internal
-   resolution + pixelated upscale keeps the GPU cost small inside the inline
-   iframe (see HYDRA_MAX_WIDTH in strudel-app.ts). */
-.hydra-canvas {
-  image-rendering: pixelated;
-}
-
-/* Inline visuals (`._pianoroll()`, `._scope()` …) are canvases Strudel mounts
-   inside the editor at 500px wide by default — wider than a phone's frame.
-   max-width beats their inline width; the height stays theirs. */
-.strudel-container canvas {
-  max-width: 100%;
-}
-
-/* Extra getDrawContext('id') layers (adoptDrawLayer): overlays over
-   #test-canvas, so they carry no stage of their own. */
-.viz-layer {
-  background: transparent;
-}
-
-/* A layer the current pattern doesn't name — kept for reuse, never shown. */
-.repl-section .viz-layer.viz-layer-idle {
-  display: none;
-}
-
-/* When Hydra is active, #test-canvas must not paint its opaque stage over the
-   shader. Strudel's draw functions clearRect() each frame, so a transparent
-   background is safe. */
-.repl-section.hydra-on #test-canvas {
-  background: transparent;
-}
-
-.strudel-container {
   position: relative;
-  z-index: 1;           /* code editor stacks above the backdrop canvas */
-  width: 100%;
-  height: 100%;
-  overflow: auto;
-}
-
-/* Visuals active: reveal the backdrop and make the editor translucent so the
-   animation shows through behind readable text (matches strudel.cc). */
-.repl-section.viz-on .viz-canvas {
-  display: block;
-}
-
-/* THE occlusion fix. <strudel-editor> (StrudelMirror) wraps its CodeMirror in an
-   intermediate <div> whose background is set INLINE to var(--background) — an
-   opaque dark fill (#222-ish). That wrapper sits z-index:1 over the z-index:0
-   canvas and fully hides it; the v0.4.1 scrim only touched .cm-editor/.cm-scroller,
-   so the canvas only ever peeked out BELOW the editor box ("below, not behind").
-   Make the wrapper + editor transparent and fill the section so the canvas is a
-   true full-height backdrop; the readability scrim lives on ONE layer
-   (.cm-scroller) so it never double-darkens. !important beats the inline style. */
-.repl-section.viz-on .strudel-container > div {
-  height: 100% !important;
-  background-color: transparent !important;
-}
-
-.repl-section.viz-on .cm-editor {
-  height: 100% !important;
-  background-color: transparent !important;
-}
-
-.repl-section.viz-on .cm-scroller {
-  height: 100% !important;
-  background-color: var(--viz-scrim) !important;  /* single readability scrim */
-}
-
-.repl-section.viz-on .cm-gutters {
-  background-color: var(--viz-gutter-scrim) !important;
-}
-
-/* Lift the code off the animation for legibility (matches strudel.cc's glow).
-   The shadow flips to a light halo under light themes — see syncVizTheme(). */
-.repl-section.viz-on .cm-content {
-  text-shadow: var(--viz-code-shadow);
-}
-
-/* ==========================================================================
-   Stage mode — the visuals without the code.
-
-   Hides #strudel-container so the canvases (which already fill .repl-section as
-   an absolute backdrop) become the whole frame. Kept separate from fullscreen:
-   the two compose, and either can be used alone.
-   ========================================================================== */
-
-.repl-section.stage-on .strudel-container {
-  display: none;
-}
-
-/* No scrim to see through in stage mode — the stage is the point. */
-.repl-section.stage-on .viz-canvas {
-  display: block;
-}
-
-/* Watch page (?watch=1): the stage, Play, recording, fullscreen — nothing to edit. */
-:root[data-watch] #viz-btn,
-:root[data-watch] #stage-btn,
-:root[data-watch] #send-btn,
-:root[data-watch] #pass-btn,
-:root[data-watch] #end-btn {
-  display: none;
-}
-
-.watch-start {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  width: max-content;
-  height: max-content;
-  z-index: 30;
-  padding: 14px 32px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--accent);
-  color: white;
-  font-size: 18px;
-  font-weight: 600;
-  cursor: pointer;
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.35);
-}
-
-.control-btn.active[aria-pressed="true"] {
-  background: var(--accent);
-  color: white;
-  border-color: var(--accent);
-}
-
-/* Nothing to do yet, but still clickable so the click can say why (the "Visuals"
-   and "Stage" toggles both nudge instead of going inert). */
-.control-btn[aria-disabled="true"] {
-  opacity: 0.45;
-}
-
-/* a.show() — hydra's little band-level meter, ported onto Strudel's own output.
-   Bottom-right of the stage, same corner hydra puts it in. */
-.audio-meter {
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
-  width: 100px;
-  height: 80px;
-  z-index: 2;
-  pointer-events: none;
-  background: rgba(0, 0, 0, 0.35);
-  border-radius: 4px;
-}
-
-/* A viewer who asked for less motion gets a still frame, not a moving backdrop.
-   The widget also skips AUTO-revealing visuals and skips hydra presets in this
-   mode (see prefersReducedMotion in src/strudel-app.ts); this rule only calms
-   what CSS itself animates. */
-@media (prefers-reduced-motion: reduce) {
-  .control-btn {
-    transition: none;
-  }
-}
-
-/* CDN load-failure recovery affordance */
-.cdn-error {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  min-height: 100%;
-  padding: 24px;
-  text-align: center;
-  color: var(--text-secondary);
-}
-
-.cdn-error .retry-btn {
-  padding: 8px 20px;
-  border: 1px solid var(--accent);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--accent);
-  cursor: pointer;
-  font-size: 14px;
-  font-weight: 500;
-}
-
-.cdn-error .retry-btn:hover {
-  background: var(--accent);
-  color: white;
-}
-
-/* ==========================================================================
-   Layout fixes for @strudel/repl in ext-apps iframe
-
-   The <strudel-editor> component creates:
-   1. A position:fixed canvas covering the viewport (visualization)
-   2. The CodeMirror editor in a SIBLING div after the element
-
-   Fix: hide the blank canvas, ensure the editor sibling is visible
-   ========================================================================== */
-
-/* Hide a STRAY full-viewport visualization canvas. #test-canvas is pre-created
-   inside .repl-section and is never a body child (the :not() is
-   belt-and-suspenders in case a fallback ever creates one). #hydra-canvas IS
-   born as a position:fixed body child — adoptHydraCanvas() moves it into
-   .repl-section within a microtask, and this rule keeps it from covering the
-   whole widget in the window where adoption hasn't happened. */
-body > canvas[style*="position"]:not(#test-canvas) {
-  display: none !important;
-}
-
-/* The strudel-editor element itself may be empty (content is in sibling) */
-strudel-editor {
-  display: block;
   width: 100%;
+  --side: max(4px, (100vw - 1040px) / 2);
+  /* A little air, plus the host's safe-area insets (applySafeAreaInsets). */
+  padding: calc(14px + var(--safe-top, 0px)) calc(var(--side) + var(--safe-right, 0px))
+    0 calc(var(--side) + var(--safe-left, 0px));
+  /* Inline: grow with the code up to this cap, then scroll inside it (src/frame-size.ts). Never
+     from vh, which in a frame the host sizes to our own report is a feedback loop. */
+  max-height: var(--frame-max-height, none);
+  overflow: hidden auto;
+  --frame: var(--frame-max-height, var(--frame-height, 100vh));
+  --stage-h: clamp(130px, calc(var(--frame) * 0.34), 250px);
+  /* The page's own ink, for what stands beside a theme that somebody asked for. */
+  --page-ink: var(--ink);
+  --page-under: var(--under);
+  --page-sound: var(--sound-word);
+  /* From the names in the margin to the staff they stand beside: the bar and its space. What is left of the margin is theirs. */
+  --hang: 22px;
+  --room: calc(var(--margin) - 10px);
+}
+/* "marimba", and its loudspeaker. */
+@media (min-width: 601px) { :root { --margin: 95px; } }
+.main > * { flex: none; }
+/* Fullscreen or a fixed-height container: fill it. */
+:root[data-frame="fill"] .main { height: var(--frame-height, 100vh); max-height: none; --stage-h: clamp(130px, calc(var(--frame) * 0.36), 380px); }
+
+/* What comes next has a ground of its own, and must not cut its letters off. */
+h1 { padding-bottom: 8px; }
+
+/* ---- What stands over the code: the band, or what the pattern draws ---- */
+
+/* It stays, and the code goes by beneath it. */
+.over { position: sticky; z-index: 2; top: calc(-14px - var(--safe-top, 0px)); padding-top: 2px; background: var(--ground); }
+/* With much to play with there would be nothing left to see of the code: then it goes by with it. */
+.over.tall { position: relative; top: 0; }
+.picture { position: relative; overflow: hidden; height: clamp(180px, calc(var(--frame) * 0.42), 460px); background: var(--ground); }
+/* A picture of the author's own is printed on the ground it was drawn for. */
+.picture.plate { background: var(--plate, #222); }
+.viz-canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+/* Hydra renders small and is scaled up (HYDRA_MAX_WIDTH in layers.ts). */
+.hydra-canvas { image-rendering: pixelated; }
+.viz-layer-idle { display: none; }
+/* A canvas that Strudel lays over the window is not seen until it has been brought in here. */
+body > canvas[style*="position"] { display: none !important; }
+/* a.show(): Hydra's own little meter. */
+.audio-meter { position: absolute; z-index: 2; right: 8px; bottom: 8px; width: 100px; height: 80px; pointer-events: none; background: rgba(0, 0, 0, 0.35); }
+
+/* What the pattern gives to play with: faders, pads, a field to move in. */
+.ms-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; margin-left: var(--margin); padding: 10px 0 4px; touch-action: none; }
+.ms-fader { display: flex; flex: 1 1 138px; align-items: center; gap: 12px; }
+.ms-fader > span, .ms-xy > span { font: italic 16px/1.1 var(--text); white-space: nowrap; }
+.ms-fader input { flex: 1; width: 60px; min-width: 60px; height: 38px; margin: 0; appearance: none; background: none; cursor: pointer; }
+.ms-fader input::-webkit-slider-runnable-track { height: 1px; background: var(--ink); }
+.ms-fader input::-moz-range-track { height: 1px; background: var(--ink); }
+.ms-fader input::-webkit-slider-thumb { appearance: none; width: 9px; height: 25px; margin-top: -12px; border: 0; border-radius: 0; background: var(--bloom); }
+.ms-fader input::-moz-range-thumb { width: 9px; height: 25px; border: 0; border-radius: 0; background: var(--bloom); }
+.ms-fader input:disabled { cursor: default; }
+.ms-pad { min-width: 64px; min-height: 46px; padding: 0 14px; border: 1px solid var(--ink); border-radius: 0; background: none; color: inherit; font: italic 17px/1 var(--text); cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
+.ms-pad[aria-pressed="true"] { border-color: var(--bloom); background: var(--bloom); color: var(--ground); }
+.ms-xy { position: relative; flex: none; width: 104px; height: 104px; border: 1px solid var(--ink); touch-action: none; cursor: crosshair; }
+.ms-xy i { position: absolute; width: 13px; height: 13px; margin: -6.5px 0 0 -6.5px; border-radius: 50%; background: var(--bloom); pointer-events: none; }
+.ms-xy > span { position: absolute; left: 7px; top: 6px; pointer-events: none; }
+.ms-src { margin-left: 7px; font: 400 10px/1 var(--mono); letter-spacing: 0.05em; color: var(--quiet); }
+.ms-src[data-live] { color: var(--bloom-word); }
+.ms-xy .ms-src { position: absolute; right: 6px; bottom: 6px; margin: 0; }
+.ms-live { pointer-events: none; }
+
+/* ---- The foot, where everything stays in reach, and the code goes by beneath it ---- */
+
+.main > .foot { position: sticky; z-index: 3; bottom: 0; order: 1; margin-top: auto; padding-bottom: calc(6px + var(--safe-bottom, 0px)); background: var(--ground); }
+.main > .foot.over-more::after { content: ""; position: absolute; inset: auto 0 calc(100% + var(--open, 0px)); height: 44px; background: linear-gradient(transparent, var(--ground)); pointer-events: none; }
+.foot > .voice { min-height: 0; line-height: 16px; }
+.foot > .voice .said { padding-left: 8px; background: var(--ground); }
+#session-badge:not([hidden]) { margin-right: 1.4em; color: var(--bloom-word); }
+.foot .answer { display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 1.6em; }
+.foot .answer .press { color: var(--bloom-word); }
+/* Nothing is open, and on a phone there is no empty line for it. */
+.foot .answer:not(:has(> :not([hidden]))) { display: none; }
+.beat { margin-right: 0.12em; fill: currentColor; vertical-align: -1px; }
+@media (max-width: 600px) {
+  .foot .beat, .foot .equals { display: none; }
+  /* There is no ruler over them, so they stand beside Play. */
+  .main > .foot > .play { grid-row: 1 / 3; }
+  .main > .foot > .verbs { grid-column: 2; column-gap: 12px; padding: 0 2px 0 0; }
 }
 
-/* The CodeMirror editor (in the sibling div) fills the stage and scrolls
-   INSIDE it. These used to be min-heights, which made the pattern's length the
-   widget's height. */
-.strudel-container > div:has(.cm-editor) {
-  height: 100% !important;
-  width: 100% !important;
-}
+/* ---- What is wrong ---- */
 
-.cm-editor {
-  height: 100% !important;
-}
+.mistake { margin: 4px 0 8px var(--margin); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 
-.cm-scroller {
-  overflow: auto !important;
+/* ---- The code: Strudel's own editor, set as text on the page ---- */
+
+.strudel-container { margin-left: var(--margin); padding-top: 4px; }
+strudel-editor { display: none; }
+.strudel-container > div, .cm-editor, .cm-scroller { height: auto !important; background: none !important; }
+.cm-editor { outline: none !important; color: var(--ink) !important; }
+/* The page scrolls, not the editor; and the names of the lanes stand outside of it. */
+.cm-scroller { overflow: visible !important; font: 400 14px/1.75 var(--mono) !important; }
+.strudel-container.compact .cm-scroller { font-size: 13px !important; }
+.cm-gutters { display: none !important; }
+/* `min-width`: or a page made narrower would be held open by the staves on it. */
+.cm-content { min-width: 0 !important; padding: 2px 0 6px !important; margin-left: 5px; border-left: 4px solid var(--ink); caret-color: var(--ink) !important; }
+.cm-line { padding: 0 2px 0 9px !important; }
+.lane { margin-left: 9px; }
+.cm-cursor { border-left-color: var(--ink) !important; }
+.cm-selectionBackground, .cm-content ::selection { background: var(--glow) !important; }
+.cm-activeLine { background: none !important; }
+/* Nobody asked for colours, so the code is ink. A theme that is asked for keeps its own, and its ground. */
+.strudel-container:not(.themed) .cm-content :not(.lane, .lane *) { color: inherit; }
+.themed .cm-content { --ink: var(--foreground); --quiet: color-mix(in srgb, var(--foreground) 62%, var(--background)); --ground: var(--background); --under: color-mix(in srgb, var(--foreground) 55%, var(--background)); padding: 10px 6px 12px 0 !important; border-left-color: var(--page-ink); background: var(--background) !important; color: var(--foreground); }
+/* What sounds, for the ground of the theme and not of the page. The build settles the pairs of
+   src/marks once, on the root, so a color-scheme in here comes too late for them. */
+.themed.by-day { --sound: #d5401b; --sound-word: #b23512; }
+.themed.by-night { --sound: #ff8a60; --sound-word: #ff9d78; }
+/* The names of the lanes are in the page's margin all the same. */
+.themed .lane > .name { --ink: var(--page-ink); --under: var(--page-under); --sound-word: var(--page-sound); color: var(--ink); }
+/* `._pianoroll()` and the like: 500 px wide by default, wider than a phone. */
+.strudel-container canvas { max-width: 100%; }
+
+/* ---- The last lines ---- */
+
+.last { margin-top: 14px; }
+.last .more { display: flex; flex-wrap: wrap; column-gap: 1.6em; }
+#sounds-made { line-height: 1.6; }
+#sounds-made summary { cursor: pointer; }
+#sounds-made ul { margin: 6px 0 0; padding-left: 1.2em; overflow-wrap: anywhere; user-select: text; }
+
+/* ---- Only what stands over the code, as large as there is room ---- */
+
+.main.stage-on { height: var(--frame-max-height, var(--frame-height, 100vh)); }
+.stage-on > h1, .stage-on .strudel-container { display: none; }
+.main.stage-on > .over { position: static; display: flex; flex: 1; flex-direction: column; min-height: 0; padding-top: 0; }
+.stage-on .picture { flex: 1; height: auto; min-height: 0; }
+.stage-on .over > .stage { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.stage-on .stage-room { flex: 1; min-height: 0; }
+.stage-on .stage-picture { height: 100%; }
+/* A band is wider than high: in a chat the page is no longer than it needs. */
+:root:not([data-frame="fill"]) .main.stage-on:has(.over > .stage:not([hidden])) { height: auto; }
+:root:not([data-frame="fill"]) .stage-on .stage-picture { height: min(54vw, calc(var(--frame) - 260px)); }
+
+/* A page for watching begins with one large mark. */
+.watch-start { position: absolute; z-index: 30; inset: 0; margin: auto; width: 96px; height: 96px; }
+.watch-start svg { width: 72px; height: 72px; }
+
+/* Strudel could not be fetched. */
+.cdn-error { padding: 12px 0 12px 14px; }
+
+@media (max-width: 600px) {
+  .main { --hang: 11px; --room: calc(var(--margin) - 2px); --stage-h: clamp(110px, calc(var(--frame) * 0.3), 200px); }
+  .cm-content { margin-left: 2px; border-left-width: 3px; }
+  .cm-line { padding-left: 6px !important; }
+  .lane { margin-left: 6px; }
+  .picture { height: clamp(160px, calc(var(--frame) * 0.36), 320px); }
 }
+/* The studio's preview of a change is for listening only. */
+:root[data-audition] :is(.last, .foot .verbs) { display: none; }

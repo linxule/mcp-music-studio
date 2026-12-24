@@ -1,7 +1,7 @@
 /**
- * @file Reads a pattern without running it or building anything of it: what a server may do with code
- * that a model wrote. The JavaScript is parsed, and so is every string that Strudel takes for
- * mini-notation, so a mistake comes back with its line and column. Its time grows with the length
+ * @file Reads a pattern without running it or building anything of it: what is left to a server when it
+ * cannot run one behind the seal (src/sealed). The JavaScript is parsed, and so is every string that Strudel
+ * takes for mini-notation, so a mistake comes back with its line and column. Its time grows with the length
  * of the text and with nothing that the text says ("bd(3,1000000000)" is a short string).
  *
  * @strudel/transpiler is not used for this: it builds every rhythm to find out where its notes stand, and
@@ -12,26 +12,34 @@ import "./hush.js";
 // @ts-ignore -- no types published
 import { mini2ast } from "@strudel/mini";
 import "./heard.js";
+import { isTune } from "../strudel/is-tune.js";
 import type { StrudelValidationError } from "./strudel-validation-types.js";
 
 type Node = { type: string; start: number } & Record<string, any>;
 
-/** Every string that Strudel reads as notation, in the order of the text: double quotes, backticks, and what is quoted in tidal`…`. */
+/**
+ * Every string that the player reads as notation, in the order of the text: double quotes, backticks, and what is quoted
+ * in tidal`…`. Sheet music is none: what stands in score( ), or a tune wherever it is (src/strudel/abc-strings.ts).
+ */
 function notationIn(program: Node, isOff: (at: number) => boolean): { text: string; at: number }[] {
-  const found: { text: string; at: number }[] = [], open: Node[] = [program];
-  for (let node = open.pop(); node; node = open.pop()) {
+  const found: { text: string; at: number }[] = [], open: [Node, inScore: boolean][] = [[program, false]];
+  for (let next = open.pop(); next; next = open.pop()) {
+    const [node, inScore] = next, look = (nodes: Node[], inside: boolean) => { for (const it of nodes) open.push([it, inside]); };
     if (node.type === "TaggedTemplateExpression") {
       const { quasi, tag } = node;
       if (tag.name === "tidal") for (const it of quasi.quasis[0].value.raw.matchAll(/"([^"]*)"?/g)) found.push({ text: it[1], at: quasi.start + 1 + it.index });
-      else open.push(tag, ...quasi.expressions);
+      else look([tag], inScore), look(quasi.expressions, false);
       continue;
     }
+    const text = node.type === "TemplateLiteral" ? node.quasis[0].value.raw : node.type === "Literal" ? node.value : undefined;
+    if (typeof text === "string" && (inScore || isTune(text))) { look(node.expressions ?? [], false); continue; }
     if (node.type === "TemplateLiteral" && !isOff(node.start)) {
-      found.push({ text: node.quasis[0].value.raw, at: node.start });
+      found.push({ text, at: node.start });
       continue;
     }
-    if (node.type === "Literal" && node.raw[0] === '"' && !isOff(node.start)) found.push({ text: node.value, at: node.start });
-    for (const part of Object.values(node).flat()) if (typeof part?.type === "string") open.push(part);
+    if (node.type === "Literal" && node.raw[0] === '"' && !isOff(node.start)) found.push({ text, at: node.start });
+    const inside = (inScore || (node.type === "CallExpression" && node.callee.name === "score")) && !/Function/.test(node.type);
+    look(Object.values(node).flat().filter((part) => typeof part?.type === "string"), inside);
   }
   return found.sort((a, b) => a.at - b.at);
 }
@@ -44,7 +52,16 @@ function notationIn(program: Node, isOff: (at: number) => boolean): { text: stri
  * mistakes is named may differ.
  */
 const RANGE_OVER_GROUP = /\.\.(?=\s*[[<{])/g, MOST_READING = 500_000;
-const readable = (text: string) => (text.length * 2 ** (text.match(RANGE_OVER_GROUP)?.length ?? 0) <= MOST_READING ? text : text.replace(RANGE_OVER_GROUP, ".-"));
+function readable(text: string): string {
+  if (text.length * 2 ** (text.match(RANGE_OVER_GROUP)?.length ?? 0) <= MOST_READING) return text;
+  const open: string[] = [];
+  return text.replace(/\.\.(?=\s*[[<{])|[[<{(\])}>]/g, (it) => {
+    // In "bd(3 .. [5 7],8)" only a range can stand, so there it is read once as it is.
+    if (it === "..") return open.at(-1) === "(" ? it : ".-";
+    if ("[<{(".includes(it)) open.push(it); else open.pop();
+    return it;
+  });
+}
 
 /** A syntax or mini-notation error with its position, or null when the code parses. */
 export function staticCheckStrudel(code: string): StrudelValidationError | null {
@@ -58,8 +75,6 @@ export function staticCheckStrudel(code: string): StrudelValidationError | null 
       },
     }) as unknown as Node;
     for (const { text, at } of notationIn(program, (at) => off.some(({ from, to }) => at >= from && at < to))) mini2ast(`"${readable(text)}"`, at, code);
-    const last = program.body.at(-1), labelled = last?.type === "LabeledStatement" ? last.body : last;
-    if (last && !labelled.expression) throw new Error("unexpected ast format without body expression");
     return null;
   } catch (err) {
     const e = err as Error & { loc?: { line?: number; column?: number } };

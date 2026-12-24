@@ -11,8 +11,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  SHEET_INLINE_CAP,
-  STRUDEL_INLINE_CAP,
+  INLINE_CAP,
   inlineMaxHeight,
   resolveFrameSize,
 } from "../src/frame-size";
@@ -103,14 +102,13 @@ describe("resolveFrameSize", () => {
   });
 });
 
-describe("the shipped caps", () => {
-  it("keep both widgets on a 1080p laptop screen with room to spare", () => {
+describe("the shipped cap", () => {
+  it("keeps a player on a laptop screen with room to spare", () => {
     const laptop = 1040; // screen.availHeight on a 1920×1080 display
-    expect(inlineMaxHeight(laptop, SHEET_INLINE_CAP)).toBeLessThan(laptop);
-    expect(inlineMaxHeight(laptop, STRUDEL_INLINE_CAP)).toBeLessThan(laptop);
+    expect(inlineMaxHeight(laptop, INLINE_CAP)).toBeLessThan(laptop * 0.75);
   });
 
-  it("never shrink the Strudel stage below its old fixed ~400px", () => {
-    expect(inlineMaxHeight(500, STRUDEL_INLINE_CAP)).toBeGreaterThanOrEqual(400);
+  it("never shrinks a player below its old fixed ~400px", () => {
+    expect(inlineMaxHeight(500, INLINE_CAP)).toBeGreaterThanOrEqual(400);
   });
 });

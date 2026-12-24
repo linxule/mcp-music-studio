@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fixSampleUrl, installSampleUrlFix } from "../src/shared/sample-url-fix";
+import { fixSampleUrl } from "../src/shared/sample-url-fix";
 
 const STEINWAY =
   "https://raw.githubusercontent.com/sgossner/VCSL/master/Chordophones/Zithers/Grand%20Piano%2C%20Steinway%20B/Sus/JHPiano_Sus_Close_C4_vl4_rr1.wav";
@@ -15,27 +15,11 @@ describe("VCSL comma paths (silent in Chromium)", () => {
     expect(fixSampleUrl(dirt)).toBe(dirt);
   });
 
-  it("wraps fetch once, rewriting string and URL inputs", async () => {
-    const seen: string[] = [];
-    const scope: any = { fetch: async (input: any) => { seen.push(String(input instanceof URL ? input.href : input)); return new Response(""); } };
-    installSampleUrlFix(scope);
-    installSampleUrlFix(scope);
-    await scope.fetch(STEINWAY);
-    await scope.fetch(new URL(STEINWAY));
-    await scope.fetch("https://example.com/a,b");
-    expect(seen[0]).toContain("cdn.jsdelivr.net");
-    expect(seen[1]).toContain("cdn.jsdelivr.net");
-    expect(seen[2]).toBe("https://example.com/a,b");
-  });
-});
-
-describe("Request inputs", () => {
-  it("rewrites a Request's URL and keeps its init", async () => {
-    let seen: Request | undefined;
-    const scope: any = { fetch: async (input: any) => { seen = input; return new Response(""); } };
-    installSampleUrlFix(scope);
-    await scope.fetch(new Request(STEINWAY, { headers: { "x-test": "1" } }));
-    expect(seen!.url).toContain("cdn.jsdelivr.net");
-    expect(seen!.headers.get("x-test")).toBe("1");
+  it("finds the toms that Strudel's list has in the wrong folder", () => {
+    const vcsl = "https://raw.githubusercontent.com/sgossner/VCSL/master/", tom = "Struck%20Membranophones/Tom%201/";
+    expect(fixSampleUrl(`${vcsl}${tom}Mallet/TomH_HitM_v2_rr1_Mid.wav`)).toBe(`${vcsl}Membranophones/${tom}Mallet/TomH_HitM_v2_rr1_Mid.wav`);
+    // The others of that family are where they should be.
+    const stick = `${vcsl}Membranophones/${tom}Stick/TomH_HitS_v2_rr1_Mid.wav`;
+    expect(fixSampleUrl(stick)).toBe(stick);
   });
 });

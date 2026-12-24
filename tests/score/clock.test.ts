@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { ZERO, add, format, mul, ratio } from "../../src/score/ratio.js";
 import { readScore } from "../../src/score/read.js";
 
 const fixture = (name: string) =>
@@ -40,5 +42,40 @@ describe("the score clock against an independent implementation", () => {
 
   it("points every note at the characters that wrote it", () => {
     for (const n of ours) expect(score.abc.slice(n.span.start, n.span.end)).toMatch(/^(?:[\^=]?(?:1\/2|3\/2)?[A-Ga-g]|\[)/);
+  });
+});
+
+describe("the clock in tuplets", () => {
+  const LENGTHS = { "": [1, 8], "/": [1, 16], "/4": [1, 32], "/8": [1, 64], "2": [1, 4], "3/2": [3, 16] } as const;
+  const note = fc.constantFrom(...(Object.keys(LENGTHS) as (keyof typeof LENGTHS)[]));
+  const tuplet = fc.record({
+    p: fc.integer({ min: 2, max: 40 }), q: fc.integer({ min: 2, max: 40 }),
+    notes: fc.array(note, { minLength: 2, maxLength: 40 }), inside: fc.option(fc.tuple(note, note, note)),
+  });
+
+  // The engine rounds each note and makes up for it in the later ones: no single length of its is to be believed.
+  it.each([["", 1], ["[L:1/8=1/4]", 2], ["[L:1/8=1/16]", 0.5]] as const)("gives every note its exact fraction, however long the tuplet (%s)", (scaled, by) => {
+    fc.assert(fc.property(fc.array(tuplet, { minLength: 1, maxLength: 3 }), (tuplets) => {
+      const want: string[] = [];
+      let [abc, at] = ["", ZERO];
+      const put = (length: keyof typeof LENGTHS, scale: ReturnType<typeof ratio>) => {
+        const dur = mul(mul(ratio(...LENGTHS[length]), scale), by === 0.5 ? ratio(1, 2) : ratio(by));
+        abc += `c${length}`;
+        want.push(`${format(at)} for ${format(dur)}`);
+        at = add(at, dur);
+      };
+      for (const { p, q, notes, inside } of tuplets) {
+        const scale = ratio(q, p);
+        abc += `(${p}:${q}:${notes.length + (inside ? 3 : 0)}`;
+        put(notes[0]!, scale);
+        if (inside) abc += "(3:2:3";
+        for (const length of inside ?? []) put(length, mul(scale, ratio(2, 3)));
+        for (const length of notes.slice(1)) put(length, scale);
+        put("2", ratio(1));
+        abc += " ";
+      }
+      const { voices: [voice] } = readScore(`X:1\nM:none\nL:1/8\nK:C\n${scaled}${abc}|\n`);
+      expect(voice!.notes.map((n) => `${format(n.at)} for ${format(n.dur)}`)).toEqual(want);
+    }), { numRuns: 120 });
   });
 });

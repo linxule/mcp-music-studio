@@ -43,10 +43,8 @@ export interface InlineCap {
   max: number;
 }
 
-/** Sheet music: sized to the score, up to most of the screen. */
-export const SHEET_INLINE_CAP: InlineCap = { share: 0.7, min: 420, max: 860 };
-/** Strudel: a fixed stage; the code scrolls inside it. */
-export const STRUDEL_INLINE_CAP: InlineCap = { share: 0.55, min: 400, max: 640 };
+/** As tall as the music is, a score or a pattern, up to most of the screen. */
+export const INLINE_CAP: InlineCap = { share: 0.7, min: 420, max: 860 };
 
 function positive(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) && value > 0

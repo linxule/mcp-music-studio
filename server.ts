@@ -8,16 +8,11 @@ import { z } from "zod";
 import { injectTempoHeader } from "./src/music-logic.js";
 import { readInThread } from "./src/read-in-thread.js";
 import { playSheetMusicResult } from "./src/server-logic.js";
-import { smallPage, wholePage } from "./src/shared/standalone.js";
+import { PLAYERS, smallPage, wholePage } from "./src/shared/standalone.js";
 import { type StrudelGuideTopic } from "./src/strudel-guide.js";
 import { ABC_GUIDE_TOPICS, ABC_GUIDES } from "./src/abc-guide.js";
-import { generateStrudelPlayerHtml } from "./src/strudel-browser-fallback.js";
-// The disk-writing/browser-launching half now lives in its own module so the
-// two generators above stay node-free (the Worker imports them for /play, /score).
-import {
-  openPageInBrowser,
-  openStrudelInBrowser,
-} from "./src/open-in-browser.js";
+import { openPageInBrowser } from "./src/open-in-browser.js";
+import { STRUDEL_FILE } from "./src/generated/strudel-file.js";
 import { VERSION } from "./src/version.js";
 import {
   SHEET_RESOURCE_URI,
@@ -27,14 +22,14 @@ import {
   PLAY_SHEET_BASE_DESCRIPTION,
   PLAY_SHEET_EXT_APPS_SUFFIX,
   PLAY_SHEET_FALLBACK_SUFFIX,
+  answering,
+  outOfChat,
   playSheetInputSchema,
   PLAY_LIVE_BASE_DESCRIPTION,
   PLAY_LIVE_EXT_APPS_SUFFIX,
   PLAY_LIVE_FALLBACK_SUFFIX,
   playLiveInputSchema,
   buildPlayLiveResult,
-  PLAY_LIVE_PARSED,
-  PLAY_LIVE_PARSED_AND_HEARD,
   buildStrudelGuideResult,
   analyzeHarmonyInputSchema,
   buildAnalyzeHarmonyResult,
@@ -47,9 +42,11 @@ import {
   attachPlayLink,
   withViewId,
 } from "./src/shared/tool-defs.js";
-import { buildShareQueryUrl, toPlayShareArgs } from "./src/shared/share-url.js";
-import { staticCheckStrudel } from "./src/shared/strudel-static-check.js";
-import { attachSession, httpSessionBackend, registerSessionTools, type SessionBackend } from "./src/shared/session-tools.js";
+import { buildShareQueryUrl } from "./src/shared/share-url.js";
+import { toPlayShareArgs } from "./src/shared/visual-presets.js";
+import { bpmToCps } from "./src/shared/tempo.js";
+import { validateStrudelCode } from "./src/shared/strudel-validate.js";
+import { attachSession, checkedBy, httpSessionBackend, registerSessionTools, type SessionBackend } from "./src/shared/session-tools.js";
 import { DEFAULT_SHARE_ORIGIN } from "./src/shared/share-url.js";
 import { uploadShare } from "./src/shared/share-tool.js";
 
@@ -61,7 +58,7 @@ const DIST_DIR = import.meta.filename.endsWith(".ts")
 // Exported handlers (also used by the test suite)
 // =============================================================================
 
-export async function handlePlaySheetMusic(args: { abcNotation: string; instrument?: string; tempo?: number }): Promise<CallToolResult> {
+export async function handlePlaySheetMusic(args: { abcNotation: string; instrument?: string; style?: string; tempo?: number }): Promise<CallToolResult> {
   try {
     return playSheetMusicResult(args, await readInThread(injectTempoHeader(args.abcNotation, args)));
   } catch (error) {
@@ -78,16 +75,22 @@ export async function handleGetMusicGuide({
 }
 
 /**
- * A pattern is JavaScript that a model wrote. The server reads it, so that a mistake comes back with
- * its line, and never runs it: only the player does, inside the page of the chat.
+ * Evaluate the pattern before answering.
+ *
+ * The REPL widget is the feedback in an MCP-app host, but a terminal client
+ * gets only this text — so run the code headlessly and say what it does.
+ *
+ * "Run the code" means running what somebody else wrote, so it does not run
+ * here: src/sealed/seal.ts says where, and what that keeps out. It never throws
+ * and always answers. `validate: false` opts out for callers that only want the
+ * neutral receipt.
  */
 export async function handlePlayLivePattern(
-  args: { code: string; title?: string; visuals?: string; theme?: string },
-  /** Is there a player in the chat that reports back? */
-  heard = true,
+  args: { code: string; title?: string; bpm?: number; visuals?: string; theme?: string },
+  validate = true,
 ): Promise<CallToolResult> {
-  const error = staticCheckStrudel(args.code);
-  return buildPlayLiveResult(args, error ? { ok: false, error } : undefined, heard ? PLAY_LIVE_PARSED_AND_HEARD : PLAY_LIVE_PARSED);
+  const validation = validate ? await validateStrudelCode(args.code, args.bpm ? { tempo: { fixed: bpmToCps(args.bpm) } } : {}) : undefined;
+  return buildPlayLiveResult(args, validation);
 }
 
 export async function handleAnalyzeHarmony(
@@ -139,7 +142,6 @@ export function createServer(options?: ServerOptions): McpServer {
   // tools, all 22 guide resources, and all 6 UI resources/templates.
   registerSharedCapabilities(server, {
     createShare: uploadShare,
-    context7ApiKey: process.env.CONTEXT7_API_KEY,
     readAbc: readInThread,
     readSheetHtml: () => fs.readFile(path.join(DIST_DIR, "mcp-app.html"), "utf-8"),
     readStrudelHtml: () => fs.readFile(path.join(DIST_DIR, "strudel-app.html"), "utf-8"),
@@ -150,10 +152,7 @@ export function createServer(options?: ServerOptions): McpServer {
   const sessions =
     options?.sessionBackend ??
     httpSessionBackend((path, init) => fetch(`${DEFAULT_SHARE_ORIGIN}${path}`, init));
-  registerSessionTools(server, sessions, async (code) => {
-    const problem = staticCheckStrudel(code);
-    return problem ? { message: problem.message, line: problem.line, column: problem.column } : null;
-  });
+  registerSessionTools(server, sessions, checkedBy(validateStrudelCode));
 
   // Description is chosen once, deterministically, by the configured render mode.
   // In "auto" (default) the player renders inline for ext-apps clients; "html"/
@@ -205,6 +204,25 @@ export function createServer(options?: ServerOptions): McpServer {
     }
   };
 
+  /** An explicit --render-mode: the player in the answer, or saved and opened. If that fails, the answer says so. */
+  const asPage = async (result: CallToolResult, kind: keyof typeof PLAYERS, args: object): Promise<CallToolResult> => {
+    const text = result.content[0]?.type === "text" ? result.content[0].text : "";
+    try {
+      if (defaultRenderMode === "html") {
+        const uri = `music://player/${randomUUID()}.html`;
+        result.content = [{ type: "text", text }, { type: "resource", resource: { uri, mimeType: "text/html", text: smallPage(kind, args) } }];
+      } else {
+        const widget = await fs.readFile(path.join(DIST_DIR, PLAYERS[kind]), "utf-8");
+        const strudel = kind === "pattern" ? await fs.readFile(path.join(DIST_DIR, "engine", STRUDEL_FILE), "utf-8") : "";
+        const file = await openPageInBrowser(wholePage(widget, args, strudel), kind, outputDir);
+        result.content = [{ type: "text", text: `${text}\n\nMusic player saved to: file://${file}\n(Attempting to open it in your browser.)` }];
+      }
+    } catch (error) {
+      result.content.push({ type: "text", text: `\nThe player could not be made: ${(error as Error).message}` });
+    }
+    return result;
+  };
+
   // ---------------------------------------------------------------------------
   // Tool: play-sheet-music
   // ---------------------------------------------------------------------------
@@ -226,50 +244,7 @@ export function createServer(options?: ServerOptions): McpServer {
       );
     }
 
-    if (defaultRenderMode === "html") {
-      try {
-        const html = smallPage(args);
-        const text =
-          result.content[0]?.type === "text" ? result.content[0].text : "";
-        result.content = [
-          { type: "text", text },
-          {
-            type: "resource" as const,
-            resource: {
-              uri: `music://player/${randomUUID()}.html`,
-              mimeType: "text/html",
-              text: html,
-            },
-          },
-        ];
-      } catch (err) {
-        result.content.push({
-          type: "text",
-          text: `\nFailed to generate HTML player: ${(err as Error).message}`,
-        });
-      }
-    } else if (defaultRenderMode === "browser") {
-      try {
-        const widget = await fs.readFile(path.join(DIST_DIR, "mcp-app.html"), "utf-8");
-        const filepath = await openPageInBrowser(wholePage(widget, args), outputDir);
-        const fileUrl = `file://${filepath}`;
-        const text =
-          result.content[0]?.type === "text" ? result.content[0].text : "";
-        result.content = [
-          {
-            type: "text",
-            text: `${text}\n\nMusic player saved to: ${fileUrl}\n(Attempting to open it in your browser.)`,
-          },
-        ];
-      } catch (err) {
-        result.content.push({
-          type: "text",
-          text: `\nFailed to open browser: ${(err as Error).message}`,
-        });
-      }
-    }
-
-    return result;
+    return asPage(outOfChat(result), "score", args);
   };
 
   registerPlayTool(
@@ -279,10 +254,10 @@ export function createServer(options?: ServerOptions): McpServer {
       description:
         PLAY_SHEET_BASE_DESCRIPTION +
         (inlineMode ? PLAY_SHEET_EXT_APPS_SUFFIX : PLAY_SHEET_FALLBACK_SUFFIX),
-      inputSchema: playSheetInputSchema,
+      inputSchema: playSheetInputSchema.loose(),
       resourceUri: SHEET_RESOURCE_URI,
     },
-    playHandler as never,
+    answering(playSheetInputSchema, playHandler) as never,
   );
 
   // ===========================================================================
@@ -291,7 +266,7 @@ export function createServer(options?: ServerOptions): McpServer {
   const strudelPlayHandler = async (
     args: z.infer<typeof playLiveInputSchema>,
   ): Promise<CallToolResult> => {
-    const result = await handlePlayLivePattern(args, defaultRenderMode === "auto");
+    const result = await handlePlayLivePattern(args);
 
     if (defaultRenderMode === "auto") {
       // Broken Strudel still gets the link: it opens the same code in an
@@ -310,65 +285,14 @@ export function createServer(options?: ServerOptions): McpServer {
         : played;
     }
 
-    // The standalone page gets the SAME reduction the share link gets, so all
-    // three paths (widget, share URL, fallback page) agree on what was asked
-    // for: `visuals` is folded into the code by applyVisualPreset and `bpm` is
-    // clamped to the tool's range. `theme` is dropped here as it is everywhere
-    // else — it colours the widget's CodeMirror chrome, and the standalone page
-    // renders its own, with no theme switch to hand it to.
-    const shareArgs = toPlayShareArgs(args);
-    const playerOpts = {
-      code: shareArgs.code,
-      bpm: shareArgs.bpm,
-      autoplay: shareArgs.autoplay,
-      // The generator gained an optional `title`; spread so this compiles
-      // whether or not that option is present in the signature yet.
-      ...(shareArgs.title ? { title: shareArgs.title } : {}),
-    };
+    // Each try would open another page that cannot play.
+    if (result.isError) return result;
 
-    if (defaultRenderMode === "html") {
-      try {
-        const html = generateStrudelPlayerHtml(playerOpts);
-        const text =
-          result.content[0]?.type === "text" ? result.content[0].text : "";
-        result.content = [
-          { type: "text", text },
-          {
-            type: "resource" as const,
-            resource: {
-              uri: `music://strudel/${randomUUID()}.html`,
-              mimeType: "text/html",
-              text: html,
-            },
-          },
-        ];
-      } catch (err) {
-        result.content.push({
-          type: "text",
-          text: `\nFailed to generate Strudel HTML: ${(err as Error).message}`,
-        });
-      }
-    } else if (defaultRenderMode === "browser") {
-      try {
-        const filepath = await openStrudelInBrowser(playerOpts, outputDir);
-        const fileUrl = `file://${filepath}`;
-        const text =
-          result.content[0]?.type === "text" ? result.content[0].text : "";
-        result.content = [
-          {
-            type: "text",
-            text: `${text}\n\nStrudel player saved to: ${fileUrl}\n(Attempting to open it in your browser.)`,
-          },
-        ];
-      } catch (err) {
-        result.content.push({
-          type: "text",
-          text: `\nFailed to open browser: ${(err as Error).message}`,
-        });
-      }
-    }
-
-    return result;
+    // The same reduction the share link gets: `visuals` is folded into the code and `bpm`
+    // clamped. The page is the whole player, so it can also have its theme.
+    const piece = toPlayShareArgs(args);
+    const played = args.session ? await attachSession(outOfChat(result), sessions, DEFAULT_SHARE_ORIGIN, piece.code) : outOfChat(result);
+    return asPage(played, "pattern", { ...piece, ...(args.theme ? { theme: args.theme } : {}), session: played._meta?.session });
   };
 
   registerPlayTool(
@@ -378,10 +302,10 @@ export function createServer(options?: ServerOptions): McpServer {
       description:
         PLAY_LIVE_BASE_DESCRIPTION +
         (inlineMode ? PLAY_LIVE_EXT_APPS_SUFFIX : PLAY_LIVE_FALLBACK_SUFFIX),
-      inputSchema: playLiveInputSchema,
+      inputSchema: playLiveInputSchema.loose(),
       resourceUri: STRUDEL_RESOURCE_URI,
     },
-    strudelPlayHandler as never,
+    answering(playLiveInputSchema, strudelPlayHandler) as never,
   );
 
   return server;

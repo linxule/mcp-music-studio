@@ -16,6 +16,7 @@ import {
   resolveInvocationSettings,
 } from "../src/music-logic";
 import { ABC_GUIDES } from "../src/abc-guide";
+import { GM_FOLDERS } from "../src/sound/gm";
 
 const BASE_ABC = `X:1
 T:Test Tune
@@ -99,6 +100,15 @@ describe("INSTRUMENTS covers General MIDI", () => {
     expect([...programs].sort((a, b) => a - b)).toEqual(
       Array.from({ length: 128 }, (_, i) => i),
     );
+  });
+
+  it("gives every name the recordings of that instrument", () => {
+    const words = (name: string) => name.toLowerCase().replace(/[-()+]/g, "").split(/[ _]+/).filter(Boolean);
+    for (const [name, program] of Object.entries(INSTRUMENTS)) {
+      const [asked, played] = [words(name), words(GM_FOLDERS[program]!)];
+      expect(asked.filter((w) => !played.includes(w)), `${name} plays ${GM_FOLDERS[program]}`).toEqual([]);
+      expect(played.filter((w) => !asked.includes(w) && !/^\d$/.test(w)), `${name} plays ${GM_FOLDERS[program]}`).toEqual([]);
+    }
   });
 
   it("keeps the historical names (saved widget selections must not break)", () => {

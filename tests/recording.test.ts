@@ -2,8 +2,8 @@ import vm from "node:vm";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { bytesToBase64, bytesToBase64Async, timeSlicer } from "../src/bytes-to-base64";
+import { afterEach, beforeEach, describe, expect, it, vi, onTestFinished } from "vitest";
+import { base64ToBytes, bytesToBase64, bytesToBase64Async, timeSlicer } from "../src/bytes-to-base64";
 import {
   MAX_WAV_BASE64_CHARS,
   base64Length,
@@ -147,7 +147,23 @@ describe("WAV encoding, sizes & export policy (#32)", () => {
     expect(nativeRecordingType(recorded)).toEqual({ mimeType, extension });
   });
 
+  /** As in a browser that cannot do it itself. */
+  const withoutNative = () => {
+    const own = [[Uint8Array.prototype, "toBase64"], [Uint8Array, "fromBase64"]] as const, was = own.map(([on, name]) => Object.getOwnPropertyDescriptor(on, name));
+    for (const [on, name] of own) delete (on as unknown as Record<string, unknown>)[name];
+    return () => own.forEach(([on, name], i) => was[i] && Object.defineProperty(on, name, was[i]));
+  };
+  it("bytes come back from their text as they were, whoever makes it", () => {
+    const bytes = new Uint8Array(randomBytes(20_001)), theirs = [bytesToBase64(bytes), base64ToBytes(bytesToBase64(bytes))], back = withoutNative();
+    try {
+      expect([bytesToBase64(bytes), base64ToBytes(bytesToBase64(bytes))]).toEqual(theirs);
+      expect(theirs[1]).toEqual(bytes);
+    } finally { back(); }
+  });
+
   it("async encoders yield between slices and match sync output byte-for-byte", async () => {
+    const back = withoutNative();
+    onTestFinished(back);
     const yields = counter();
     const bytes = new Uint8Array(randomBytes(8190 * 3 + 1));
     expect(await bytesToBase64Async(bytes, yields.yieldFn)).toBe(bytesToBase64(bytes));
@@ -351,13 +367,6 @@ describe("video recording in the widget module", () => {
     return p;
   }
 
-  function button() {
-    return {
-      classList: { add: vi.fn(), remove: vi.fn(), toggle: vi.fn() },
-      setAttribute: vi.fn(), textContent: "", disabled: false,
-    } as unknown as HTMLButtonElement;
-  }
-
   async function videoHarness(opts: { session?: boolean; mime?: string } = {}) {
     const recording = await import("../src/strudel-app/recording");
     const state = await import("../src/strudel-app/state");
@@ -381,22 +390,17 @@ describe("video recording in the widget module", () => {
     let rafs: Array<() => void> = [];
     vi.stubGlobal("requestAnimationFrame", (fn: () => void) => { rafs.push(fn); return rafs.length; });
     vi.stubGlobal("cancelAnimationFrame", () => {});
-    vi.stubGlobal("window", {
-      devicePixelRatio: 2,
-      getAudioContext: () => ({ createMediaStreamDestination: () => dest }),
-      getSuperdoughAudioController: () => ({ output: { destinationGain: {} } }),
-    });
+    vi.stubGlobal("window", { devicePixelRatio: 2 });
     const hydra = { width: 640, height: 360 };
     const viz = { width: 1600, height: 900 };
     let hydraTicking = true;
     const downloadFile = vi.fn(async (_p: any, _o?: any) => ({}));
-    const recordBtn = button();
-    const videoBtn = button();
+    const changed = vi.fn();
     const setStatus = vi.fn();
     recording.initRecording({
-      app: { downloadFile } as any, recordBtn, videoBtn, downloadBtn: button(), setStatus,
-      showPlayingStatus: vi.fn(), replAudioContext: () => null,
-      ensureLimiter: vi.fn(), currentLimiter: () => limiter as any, recordingFileStem: () => "set",
+      app: { downloadFile } as any, changed, setStatus,
+      showPlayingStatus: vi.fn(), replAudioContext: () => ({ createMediaStreamDestination: () => dest }) as any,
+      output: () => limiter as any, recordingFileStem: () => "set",
       visualLayers: () => [hydra, viz] as any,
       stageFrame: () => ({ width: 800, height: 450, background: "rgb(1, 2, 3)" }),
       hydraTicking: () => hydraTicking,
@@ -407,7 +411,7 @@ describe("video recording in the widget module", () => {
     state.setCanDownload(true);
     const frame = () => { const r = rafs; rafs = []; r.forEach((f) => f()); };
     return {
-      recording, state, recorders, comp, ctx2d, draws, videoTrack, audioTrack, downloadFile, recordBtn, videoBtn, setStatus,
+      recording, state, recorders, dest, comp, ctx2d, draws, videoTrack, audioTrack, downloadFile, changed, setStatus,
       frame, setHydraTicking: (v: boolean) => { hydraTicking = v; },
     };
   }
@@ -420,8 +424,7 @@ describe("video recording in the widget module", () => {
     expect(rec.stream).toMatchObject({ tracks: [h.videoTrack, h.audioTrack] });
     expect(h.comp.captureStream).toHaveBeenCalledWith(30);
     expect([h.comp.width, h.comp.height]).toEqual([1280, 720]);
-    expect(h.videoBtn.textContent).toBe("Stop Rec");
-    expect(h.recordBtn.disabled).toBe(true);
+    expect(h.changed).toHaveBeenLastCalledWith({ recording: "video", seconds: 0, recorded: false });
     expect(h.setStatus).toHaveBeenLastCalledWith("Recording video...", "playing");
 
     h.draws.length = 0;
@@ -443,10 +446,10 @@ describe("video recording in the widget module", () => {
     const hAudio = await videoHarness();
     hAudio.recording.startRecording();
     expect(hAudio.recorders[0].options.videoBitsPerSecond).toBeUndefined();
-    expect(hAudio.recorders[0].stream).toBe((globalThis as any).window.getAudioContext().createMediaStreamDestination().stream);
+    expect(hAudio.recorders[0].stream).toBe(hAudio.dest.stream);
     expect(hAudio.comp.captureStream).not.toHaveBeenCalled();
-    expect(hAudio.recordBtn.textContent).toBe("Stop Rec");
-    expect(hAudio.videoBtn.disabled).toBe(true);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(hAudio.changed).toHaveBeenLastCalledWith({ recording: "audio", seconds: expect.closeTo(2, 1), recorded: false });
   });
 
   it("enforces 80 MB size cap and 5 min time cap without stopping audio tap", async () => {
@@ -456,7 +459,7 @@ describe("video recording in the widget module", () => {
     expect(hSize.state.isRecording).toBe(true);
     hSize.recorders[0].ondataavailable({ data: { size: 21 * 1024 * 1024 } as Blob });
     expect(hSize.state.isRecording).toBe(false);
-    expect(hSize.setStatus).toHaveBeenLastCalledWith("Recording stopped at the size limit — ready to download", "normal");
+    expect(hSize.setStatus).toHaveBeenLastCalledWith("Recording stopped at the size limit — ready to save", "normal");
 
     const hTime = await videoHarness();
     hTime.recording.startRecording("video");
@@ -464,8 +467,7 @@ describe("video recording in the widget module", () => {
     expect(hTime.state.isRecording).toBe(false);
     expect(hTime.videoTrack.stop).toHaveBeenCalled();
     expect(hTime.audioTrack.stop).not.toHaveBeenCalled();
-    expect(hTime.videoBtn.textContent).toBe("Rec video");
-    expect(hTime.recordBtn.disabled).toBe(false);
+    expect(hTime.changed).toHaveBeenLastCalledWith(expect.objectContaining({ recording: null }));
   });
 
   it("exports WebM with duration + session setlist, and MP4 without setlist outside session", async () => {

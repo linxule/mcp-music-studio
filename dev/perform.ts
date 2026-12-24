@@ -269,7 +269,7 @@ function pinStrudelViewport(): void {
   if (!doc.getElementById("perform-pin")) {
     const st = doc.createElement("style");
     st.id = "perform-pin";
-    st.textContent = "html, body { overflow: hidden !important; } .toolbar, header { flex-wrap: wrap; }";
+    st.textContent = "html, body { overflow: hidden !important; }";
     doc.head.appendChild(st);
   }
   win!.scrollTo(0, 0);
@@ -336,7 +336,7 @@ async function boot(): Promise<void> {
       const doc = $<HTMLIFrameElement>("strudel").contentDocument!;
       const rect = (sel: string) => { const e = doc.querySelector(sel); if (!e) return `${sel}: none`; const r = e.getBoundingClientRect(); return `${sel}: ${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}`; };
       const info = [`inner ${doc.defaultView!.innerWidth}x${doc.defaultView!.innerHeight} scrollW ${doc.documentElement.scrollWidth} scrollX ${doc.defaultView!.scrollX}`,
-        rect("body"), rect("header"), rect(".repl-section"), rect("#strudel-container"), rect(".cm-editor"), rect("#hydra-canvas"), rect("#test-canvas")].join(" | ");
+        rect("body"), rect(".over"), rect(".picture"), rect("#strudel-container"), rect(".cm-editor"), rect("#hydra-canvas"), rect("#test-canvas")].join(" | ");
       const el = $("caption"); el.querySelector(".s")!.textContent = info; el.querySelector(".t")!.textContent = "debug"; el.classList.add("on");
       (el.querySelector(".s") as HTMLElement).style.fontSize = "22px";
     }, 22000);

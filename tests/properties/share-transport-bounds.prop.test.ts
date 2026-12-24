@@ -65,7 +65,7 @@ describe("safeJsonForScript properties", () => {
 describe("share-url encoding & numeric clamping properties", () => {
   it("encodeShareParam / decodeShareParam round-trips arbitrary UTF-8 within SHARE_PARAM_MAX_BYTES", () => {
     fc.assert(
-      fc.property(fc.string({ maxLength: 500 }), (s) => {
+      fc.property(fc.string({ unit: "binary", maxLength: 500 }), (s) => {
         const enc = encodeShareParam(s);
         expect(enc).toMatch(/^[A-Za-z0-9_-]*$/);
         expect(decodeShareParam(enc)).toBe(s);
@@ -85,41 +85,28 @@ describe("share-url encoding & numeric clamping properties", () => {
   });
 
   it("clampShareNumber & URL param round-trips stay within SHARE_NUMBER_BOUNDS", () => {
-    const keys = Object.keys(SHARE_NUMBER_BOUNDS) as ShareNumberKey[];
-
-    fc.assert(
-      fc.property(
-        fc.constantFrom(...keys),
-        fc.oneof(
-          fc.double({ min: -1e6, max: 1e6, noNaN: true }),
-          fc.constant(Number.NaN),
-          fc.constant(Number.POSITIVE_INFINITY),
-          fc.constant(Number.NEGATIVE_INFINITY),
-        ),
-        (key, num) => {
-          const clamped = clampShareNumber(key, num);
-          if (!Number.isFinite(num)) {
-            expect(clamped).toBeUndefined();
-          } else {
-            const b = SHARE_NUMBER_BOUNDS[key];
-            const whole = "int" in b && b.int;
-            expect(clamped).toBeGreaterThanOrEqual(b.min);
-            expect(clamped).toBeLessThanOrEqual(b.max);
-            if (whole) expect(Number.isInteger(clamped)).toBe(true);
-            // …and it is the nearest value allowed.
-            const outside = Math.max(b.min - num, num - b.max, 0);
-            expect(Math.abs(clamped! - num)).toBeLessThanOrEqual(outside + (whole ? 0.5 : 0) + 1e-9);
-          }
-        },
-      ),
-      { numRuns: 200 },
-    );
+    for (const key of Object.keys(SHARE_NUMBER_BOUNDS) as ShareNumberKey[]) {
+      const b = SHARE_NUMBER_BOUNDS[key];
+      const whole = "int" in b && b.int;
+      // From one range below to one above, in sixteenths of the range.
+      for (const num of [-1e6, 1e6, ...Array.from({ length: 49 }, (_, i) => b.min + ((b.max - b.min) * (i - 16)) / 16)]) {
+        const clamped = clampShareNumber(key, num)!;
+        expect(clamped).toBeGreaterThanOrEqual(b.min);
+        expect(clamped).toBeLessThanOrEqual(b.max);
+        if (whole) expect(Number.isInteger(clamped)).toBe(true);
+        // …and it is the nearest value allowed. Halves go up.
+        const outside = Math.max(b.min - num, num - b.max, 0);
+        expect(Math.abs(clamped - num), `${key} ${num}`).toBeLessThanOrEqual(outside + (whole ? 0.5 : 0) + 1e-9);
+        if (whole && !outside && num % 1 === 0.5) expect(clamped).toBe(num + 0.5);
+      }
+      for (const nothing of [Number.NaN, Infinity, -Infinity]) expect(clampShareNumber(key, nothing)).toBeUndefined();
+    }
   });
 
   it("playSearchParams / parsePlaySearchParams and scoreSearchParams / parseScoreSearchParams round-trip", () => {
     fc.assert(
       fc.property(
-        fc.string({ minLength: 1, maxLength: 120 }),
+        fc.string({ unit: "binary", minLength: 1, maxLength: 120 }),
         fc.integer({ min: 40, max: 300 }),
         fc.integer({ min: 40, max: 240 }),
         fc.integer({ min: 0, max: 75 }),
@@ -158,8 +145,10 @@ describe("readBodyWithinLimit stream cancellation properties", () => {
     await fc.assert(
       fc.asyncProperty(
         fc.array(fc.uint8Array({ minLength: 1, maxLength: 32 }), { minLength: 1, maxLength: 12 }),
-        fc.integer({ min: 0, max: 200 }),
-        async (chunks, maxBytes) => {
+        // The limit falls where one chunk ends and the next begins, or a byte to either side.
+        fc.nat(12), fc.constantFrom(-1, 0, 1),
+        async (chunks, whole, off) => {
+          const maxBytes = Math.max(0, chunks.slice(0, whole).reduce((n, c) => n + c.byteLength, off));
           let pulls = 0;
           let cancelled = false;
           let idx = 0;
@@ -224,7 +213,8 @@ describe("cli-args flag equivalence properties", () => {
   it("parseCliOptions produces identical options for split, =, and joined flag spellings", () => {
     const modeArb = fc.constantFrom("auto", "html", "browser");
     const hostArb = fc.constantFrom("127.0.0.1", "localhost", "::1");
-    const dirArb = fc.stringMatching(/^\/?[a-zA-Z0-9][a-zA-Z0-9/_-]{1,19}$/);
+    // "/My Music" too. A name with " --" in it is the one thing that is not promised.
+    const dirArb = fc.stringMatching(/^\/?[a-zA-Z0-9][a-zA-Z0-9/_ -]{0,18}[a-zA-Z0-9]$/).filter((dir) => !dir.includes(" --"));
 
     fc.assert(
       fc.property(modeArb, hostArb, dirArb, fc.boolean(), (mode, host, dir, stdio) => {
@@ -266,21 +256,13 @@ describe("cli-args flag equivalence properties", () => {
 
 describe("bytesToBase64Async & planRecordingExport bounds", () => {
   it("bytesToBase64Async matches bytesToBase64 across arbitrary byte lengths and slice boundaries", async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        fc.integer({ min: 0, max: 18_000 }),
-        fc.integer({ min: 0, max: 255 }),
-        async (len, seed) => {
-          const bytes = new Uint8Array(len);
-          for (let i = 0; i < len; i++) bytes[i] = (seed + i * 31) & 0xff;
-          const syncOut = bytesToBase64(bytes);
-          const asyncOut = await bytesToBase64Async(bytes, async () => {});
-          expect(asyncOut).toBe(syncOut);
-          expect(base64Length(len)).toBe(syncOut.length);
-        },
-      ),
-      { numRuns: 60 },
-    );
+    // Up to three slices of 8,190 bytes, and a few bytes more or fewer.
+    for (const slices of [0, 1, 2, 3]) for (const more of [-3, -2, -1, 0, 1, 2, 3, 4000]) {
+      const bytes = Uint8Array.from({ length: Math.max(0, slices * 8190 + more) }, (_, i) => (i * 31) & 0xff);
+      const text = bytesToBase64(bytes);
+      expect(await bytesToBase64Async(bytes, async () => {}), `${bytes.length} bytes`).toBe(text);
+      expect(base64Length(bytes.length)).toBe(text.length);
+    }
   });
 
   it("planRecordingExport switches cleanly between wav and native at the exact 32 MiB base64 boundary", () => {

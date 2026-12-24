@@ -209,8 +209,10 @@ describe("the Strudel widget's wiring", () => {
   });
 
   it("evaluates only when permitted", () => {
-    expect(src).toMatch(
-      /const mayAutoplay = autoplay !== false && \(permit \? await permit : true\);\s*if \(superseded\(\)\) return;[\s\S]{0,200}?if \(mayAutoplay\) \{/,
-    );
+    expect(src).toMatch(/const mayAutoplay = autoplay !== false && \(permit \? await permit : true\);\s*if \(superseded\(\)\) return;/);
+    // One place begins to play without a press, and the permission stands before it.
+    const render = src.slice(src.indexOf("async function renderPattern("), src.indexOf('playBtn.addEventListener("click"'));
+    expect(render.match(/evaluate\((?!false)/g)).toHaveLength(1);
+    expect(render).toMatch(/if \(mayAutoplay && !early\) \{[^}]*evaluate\(true\);\s*\}/);
   });
 });

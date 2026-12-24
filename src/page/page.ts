@@ -28,37 +28,52 @@ const LINES = /^(stroke|box|b(th)?W|sl(th|tn)?W|sldW|sW|d[A-Z]?W)$/;
 interface Font {
   size: number;
   music: boolean;
+  /** The engine's face for whatever is not words to sing or to read: chord symbols and directions. */
   sans: boolean;
-  bold: boolean;
   italic: boolean;
+}
+/** How a text is set: a chord symbol in the mono face, everything else in the text face, a direction leaning. Nothing is bold: neither face is. */
+interface Face { kind: "chord" | "word" | null; size: number; italic: boolean }
+const CHORD = /^[A-G][#b♯♭]?(maj|min|m|dim|aug|sus|add|[\d()/+°ø-]|[A-G][#b♯♭]?)*$/;
+function faceOf(text: string, { sans, size, italic }: Font): Face {
+  if (!sans) return { kind: null, size, italic };
+  return CHORD.test(text.trim()) ? { kind: "chord", size: size * 0.875, italic: false } : { kind: "word", size: size * 1.08, italic: true };
 }
 
 /** `.f3{font:italic 12.0px text,serif}`, the only part of its style sheets we read. */
 function fontsIn(styles: string, fonts: Map<string, Font>): void {
   for (const [, name, words, size, family] of styles.matchAll(/\.(f\d+)\w*\{font:([a-z ]*?)([\d.]+)px ([^}]*)\}/g))
-    fonts.set(name!, { size: Number(size), music: /^music/.test(family!), sans: /sans/.test(family!), bold: /bold/.test(words!), italic: /italic|oblique/.test(words!) });
+    fonts.set(name!, { size: Number(size), music: /^music/.test(family!), sans: /sans/.test(family!), italic: /italic|oblique/.test(words!) });
 }
 
+/** Noteheads, accidentals and rests: what is a note, among all that is printed near it. */
+const isOfNote = (code: number) => (code >= 0xe0a0 && code <= 0xe0ff) || (code >= 0xe260 && code <= 0xe2ff) || (code >= 0xe4e0 && code <= 0xe4ff);
+const ofNotes = new WeakSet<Element>();
 /** A music symbol, its origin at (x, y). */
 function glyph(code: string, x: number, y: number, size: number): SVGElement | null {
-  const outline = GLYPHS[code.codePointAt(0)!.toString(16)]?.[1];
+  const point = code.codePointAt(0)!;
+  const outline = GLYPHS[point.toString(16)]?.[1];
   if (!outline) return null;
   const shape = document.createElementNS(SVG, "path");
+  if (isOfNote(point)) ofNotes.add(shape);
+  if (point >= 0xe520 && point <= 0xe54f) shape.setAttribute("class", "loud");
   shape.setAttribute("d", outline);
   shape.setAttribute("transform", `translate(${x.toFixed(1)},${y.toFixed(1)}) scale(${size / 1000})`);
   return shape;
 }
 const advance = (code: string, size: number) => ((GLYPHS[code.codePointAt(0)!.toString(16)]?.[0] ?? 0) * size) / 1000;
 
-/** As in page.css. */
-const SERIF = '"Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif';
-const SANS = "system-ui, sans-serif";
-
 let ruler: CanvasRenderingContext2D | null | undefined;
-function widthOf(text: string, font: Font): number {
+let families = { text: "", mono: "" };
+/** The faces page.css sets words in, asked of the page itself. */
+function readFamilies(): void {
+  const style = getComputedStyle(document.documentElement);
+  families = { text: style.getPropertyValue("--text") || "serif", mono: style.getPropertyValue("--mono") || "monospace" };
+}
+function widthOf(text: string, { kind, size, italic }: Face): number {
   ruler ??= document.createElement("canvas").getContext("2d");
-  if (!ruler) return text.length * font.size * 0.5;
-  ruler.font = `${font.italic ? "italic " : ""}${font.bold ? "bold " : ""}${font.size}px ${font.sans ? SANS : SERIF}`;
+  if (!ruler) return text.length * size * 0.5;
+  ruler.font = `${italic ? "italic " : ""}${size}px ${kind === "chord" ? families.mono : families.text}`;
   return ruler.measureText(text).width;
 }
 
@@ -70,17 +85,17 @@ export interface Page {
 }
 
 export function buildPage(markup: string[]): Page {
+  readFamilies();
   const fonts = new Map<string, Font>();
   const notes: Page["notes"] = new Map();
   /** Shapes the engine draws once and refers to by name, a staff for instance, sometimes from another line. */
   const named = new Map<string, Element>();
-  const plain: Font = { size: 16, music: false, sans: false, bold: false, italic: false };
+  const plain: Font = { size: 16, music: false, sans: false, italic: false };
 
   const fontOf = (from: Element, inherited: Font): Font => {
     const own = [...from.classList].map((c) => fonts.get(c)).find(Boolean) ?? inherited;
     const size = /font-size:([\d.]+)px/.exec(from.getAttribute("style") ?? "")?.[1];
-    const bold = /font-weight:bold/.test(from.getAttribute("style") ?? "");
-    return size || bold ? { ...own, ...(size ? { size: Number(size) } : {}), ...(bold ? { bold } : {}) } : own;
+    return size ? { ...own, size: Number(size) } : own;
   };
 
   const copyAttributes = (from: Element, to: SVGElement) => {
@@ -88,11 +103,10 @@ export function buildPage(markup: string[]): Page {
     const lines = [...from.classList].filter((c) => LINES.test(c));
     if (lines.length) to.setAttribute("class", lines.join(" "));
   };
-  const dress = (text: SVGElement, font: Font) => {
-    text.setAttribute("font-size", String(font.size));
-    if (font.sans) text.setAttribute("class", "sans");
-    if (font.bold) text.setAttribute("font-weight", "bold");
-    if (font.italic) text.setAttribute("font-style", "italic");
+  const dress = (text: SVGElement, { kind, size, italic }: Face) => {
+    text.setAttribute("font-size", String(+size.toFixed(2)));
+    if (kind) text.setAttribute("class", kind);
+    text.setAttribute("font-style", italic ? "italic" : "normal");
   };
 
   /** Symbols at the places listed: `<text x="1,2,3" y="4,5,6">abc</text>`. */
@@ -129,7 +143,7 @@ export function buildPage(markup: string[]): Page {
       }
     };
     gather(from, font);
-    const wide = pieces.map((p) => (p.font.music ? [...p.text].reduce((sum, c) => sum + advance(c, p.font.size), 0) : widthOf(p.text, p.font)));
+    const wide = pieces.map((p) => (p.font.music ? [...p.text].reduce((sum, c) => sum + advance(c, p.font.size), 0) : widthOf(p.text, faceOf(p.text, p.font))));
     const total = wide.reduce((a, b) => a + b, 0);
     const anchor = from.getAttribute("text-anchor");
     let x = parseFloat(from.getAttribute("x") ?? "0") - (anchor === "middle" ? total / 2 : anchor === "end" ? total : 0);
@@ -147,7 +161,7 @@ export function buildPage(markup: string[]): Page {
         const text = document.createElementNS(SVG, "text");
         text.setAttribute("x", x.toFixed(1));
         text.setAttribute("y", String(y));
-        dress(text, piece.font);
+        dress(text, faceOf(piece.text, piece.font));
         text.textContent = piece.text;
         to.append(text);
       }
@@ -184,7 +198,7 @@ export function buildPage(markup: string[]): Page {
         if ([...node.querySelectorAll("tspan")].some((t) => fontOf(t, font).music)) { mixture(node, to, font); continue; }
         const text = document.createElementNS(SVG, "text");
         copyAttributes(node, text);
-        dress(text, font);
+        dress(text, faceOf(node.textContent ?? "", font));
         words(node, text, font);
         to.append(text);
         continue;
@@ -208,7 +222,7 @@ export function buildPage(markup: string[]): Page {
       else if (node instanceof Element && node.localName === "tspan") {
         const span = document.createElementNS(SVG, "tspan");
         copyAttributes(node, span);
-        dress(span, fontOf(node, font));
+        dress(span, faceOf(node.textContent ?? "", fontOf(node, font)));
         words(node, span, fontOf(node, font));
         to.append(span);
       }
@@ -248,7 +262,8 @@ function keepIn(svg: SVGSVGElement): void {
     const x = Number(text.getAttribute("x"));
     const size = Number(text.getAttribute("font-size"));
     if (!Number.isFinite(left + x) || text.hasAttribute("transform") || text.querySelector("tspan")) continue;
-    let wide = scale * widthOf(text.textContent!, { size, music: false, sans: text.classList.contains("sans"), bold: text.hasAttribute("font-weight"), italic: text.hasAttribute("font-style") });
+    const kind = text.classList.contains("chord") ? "chord" : null;
+    let wide = scale * widthOf(text.textContent!, { kind, size, italic: text.getAttribute("font-style") === "italic" });
     if (wide > across) {
       text.setAttribute("font-size", ((size * across) / wide).toFixed(2));
       wide = across;
@@ -267,7 +282,7 @@ function claimHeads(svg: SVGSVGElement, notes: Page["notes"]): void {
     // A head's origin is its left edge.
     return { parts: notes.get(Number(box.dataset.note))!, x, head: x + Number(box.dataset.at) - 3.7, top: y - 1, bottom: y + h + 1 };
   });
-  const shapes = [...svg.querySelectorAll<SVGElement>(":scope > path[transform]")].flatMap((shape) => {
+  const shapes = [...svg.querySelectorAll<SVGElement>(":scope > path[transform]")].filter((shape) => ofNotes.has(shape)).flatMap((shape) => {
     const [, x, y] = /^translate\(([-\d.]+),([-\d.]+)\)/.exec(shape.getAttribute("transform")!) ?? [];
     return x ? [{ shape, x: Number(x), y: Number(y) }] : [];
   });

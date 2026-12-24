@@ -11,6 +11,7 @@
 //   (cd worker && bunx cf dev -- --port 8798)
 //   bun scripts/verify-share-score.mjs
 import {
+  localWorkerNoise,
   LEVEL_TAP,
   createReporter,
   engine,
@@ -90,7 +91,6 @@ for (let i = 0; i < 20 && !pressed; i++) {
 pressed ? ok("the press reached the widget's state (playPressed) — play-current-music opens to an agent") : fail("playPressed stayed false after ▶");
 
 // ---- MIDI download through this page's host ----
-await frame.click("#more-toggle");
 const midiButton = frame.locator("#save-midi");
 const [download] = await Promise.all([
   page.waitForEvent("download", { timeout: 15000 }).catch(() => null),
@@ -145,6 +145,6 @@ if (!stored?.url) {
   await pPage.close();
 }
 
-const real = errors.filter((e) => !/favicon|AudioContext was not allowed/i.test(e));
+const real = errors.filter((e) => !/favicon|AudioContext was not allowed/i.test(e) && !localWorkerNoise(e, ORIGIN));
 real.length ? fail(`console errors: ${real.slice(0, 3).join(" | ")}`) : ok("no console errors");
 await browser.close();

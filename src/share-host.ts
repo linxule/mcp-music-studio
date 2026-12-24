@@ -1,11 +1,8 @@
 // =============================================================================
 // The share page as an ext-apps HOST — the real widget, on a page we control
 //
-// Share links used to open a separate standalone page (src/strudel-browser-
-// fallback.ts) with play controls and little else: no stage, no Hydra layer,
-// no code view, no controls strip, no live session. The 2026-10-02 field test
-// also found that tilt and the microphone are blocked inside the chat's widget
-// frame but work on a top-level page.
+// The 2026-10-02 field test found that tilt and the microphone are blocked inside
+// the chat's widget frame but work on a top-level page.
 //
 // So this page hosts the SAME widget the MCP app renders (dist/strudel-app.html,
 // served by the Worker at /widget/strudel; for a score, dist/mcp-app.html at
@@ -24,9 +21,14 @@
 // page tools, never an iframe's (src/webmcp-relay.ts).
 // =============================================================================
 
+import "./marks/faces.css";
+import "./marks/marks.css";
+import "./share-host.css";
+import type { McpUiStyles } from "@modelcontextprotocol/ext-apps";
 import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { createWidgetToolRelay, findModelContext } from "./webmcp-relay";
 import { shareRelayAnnotations, shareRelayExclude } from "./share-relay-policy";
+import { saveFile } from "./alone";
 import { enterStageFullscreen, leaveStageFullscreen, stageIsFullscreen, VIEWPORT_FILL_CLASS } from "./share-fullscreen";
 
 interface ShareInit {
@@ -42,8 +44,6 @@ interface ShareInit {
   session?: { id: string; origin: string; rev?: number };
   /** Where the widget is served. */
   widget: string;
-  /** The standalone page, for browsers the full player doesn't suit. */
-  classic?: string;
   /** A watch page (`?watch`): the widget shows only its stage. */
   watch?: boolean;
 }
@@ -54,23 +54,9 @@ export const FRAME_ALLOW = "autoplay; microphone; accelerometer; gyroscope; magn
 const init = JSON.parse(document.getElementById("init-data")?.textContent ?? "{}") as ShareInit;
 const stage = document.getElementById("stage") as HTMLDivElement;
 const note = document.getElementById("note") as HTMLDivElement;
-const titleEl = document.getElementById("title") as HTMLHeadingElement;
-const classic = document.getElementById("classic") as HTMLAnchorElement;
 const isScore = init.kind === "score";
 
-if (init.title) {
-  titleEl.textContent = init.title;
-  document.title = `${init.title} — Music Studio`;
-} else if (init.session) {
-  titleEl.textContent = "Live session";
-} else if (isScore) {
-  titleEl.textContent = "Shared score";
-  document.title = "Music Studio — shared score";
-}
-if (init.classic) {
-  classic.href = init.classic;
-  classic.hidden = false;
-}
+document.title = `${init.title || (init.session ? "A live session" : isScore ? "A score" : "A pattern")}: Music Studio`;
 
 type DisplayMode = "inline" | "fullscreen";
 let displayMode: DisplayMode = "inline";
@@ -79,6 +65,8 @@ function hostContext() {
   const coarse = matchMedia("(pointer: coarse)").matches;
   return {
     theme: matchMedia("(prefers-color-scheme: light)").matches ? ("light" as const) : ("dark" as const),
+    // The player is printed on this page's paper.
+    styles: { variables: { "--color-background-primary": getComputedStyle(document.body).backgroundColor } as McpUiStyles },
     displayMode,
     availableDisplayModes: ["inline", "fullscreen"] as DisplayMode[],
     // A fixed container: the widget fills the frame (src/frame-size.ts).
@@ -88,28 +76,6 @@ function hostContext() {
     },
     platform: coarse ? ("mobile" as const) : ("web" as const),
   };
-}
-
-/** A data: blob from ui/download-file, saved the way a browser saves anything. */
-function saveResource(resource: { uri?: string; mimeType?: string; blob?: string; text?: string }): void {
-  const name = (resource.uri ?? "recording").split("/").pop() || "recording";
-  let blob: Blob;
-  if (typeof resource.blob === "string") {
-    const bin = atob(resource.blob);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    blob = new Blob([bytes], { type: resource.mimeType ?? "application/octet-stream" });
-  } else {
-    blob = new Blob([resource.text ?? ""], { type: resource.mimeType ?? "text/plain" });
-  }
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = decodeURIComponent(name);
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
 /**
@@ -147,9 +113,10 @@ async function mount(): Promise<void> {
       openLinks: {},
       downloadFile: {},
       logging: {},
-      // Reports have no model to go to here; accepted and dropped. No
-      // `message`: there is no chat to send to (Pass then just says so).
-      updateModelContext: { text: {} },
+      // Reports have no model to go to here. A pattern's are accepted all the same, since they
+      // say that Play was pressed; a score logs that, and need not listen to itself for nobody.
+      // No `message`: there is no chat to send to (Pass then just says so).
+      ...(isScore ? {} : { updateModelContext: { text: {} } }),
     },
     { hostContext: hostContext() },
   );
@@ -247,7 +214,7 @@ async function mount(): Promise<void> {
   bridge.onsizechange = () => {};
   bridge.ondownloadfile = async ({ contents }) => {
     for (const item of contents as Array<{ type: string; resource?: Record<string, string> }>) {
-      if (item.type === "resource" && item.resource) saveResource(item.resource);
+      if (item.type === "resource" && item.resource) saveFile(item.resource);
     }
     return {};
   };
@@ -282,6 +249,7 @@ async function mount(): Promise<void> {
     });
   });
   new ResizeObserver(() => bridge.setHostContext(hostContext())).observe(stage);
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => bridge.setHostContext(hostContext()));
 
   // The transport goes up before the frame navigates, so the widget's
   // initialize request can never arrive before our listener (dev/host.ts).
