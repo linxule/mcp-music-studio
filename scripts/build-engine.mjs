@@ -22,25 +22,39 @@ const COUNTER = `let turns = 0, most = Infinity;
 const turn = (many = 1) => { if ((turns += many) > most) throw new RangeError("This tune takes too long"); };
 /** From here on the engine has so many turns. */
 const allow = (many) => { turns = 0; most = many; };
+/** Letters weigh more: each may become something that is kept. */
+const weigh = (letters) => turn(letters * 100);
 const finds = (text, flags) => {
   const pattern = /[(*+?{\\\\[]/.test(text) ? /(?!)/ : new RegExp(text, flags);
   return { test(where) { where = String(where); turn((where.length * text.length) / 64); return pattern.test(where); } };
 };
 `;
+/** Where one letter of a tune can stand for many: every line read, macros, signs of one's own, and staves that are copied. */
+const WEIGHED = {
+  uncomment: "weigh(src?.length??0);", expand: "weigh(m.length*(1+Math.abs(b||0)/7));", parse_gchord: "weigh(type.length);",
+  get_staves: "weigh(voice_tb.length*10);", do_pscom: "weigh(text.length+(/^\\s*staffbreak/.test(text)?voice_tb.length*10:0));",
+};
 const LOOPS = new Set(["WhileStatement", "DoWhileStatement", "ForStatement", "ForInStatement", "ForOfStatement"]);
 
 export function counted(code) {
-  const TURN = "turn();", edits = [];
+  const TURN = "turn();", edits = [], names = new Map(), weighed = new Set();
   const walk = (node) => {
+    if (node.type === "AssignmentExpression" && node.left.property?.name && /Function/.test(node.right.type)) names.set(node.right, node.left.property.name);
     if (LOOPS.has(node.type) || (/Function/.test(node.type) && node.body.type === "BlockStatement")) {
-      const { body } = node;
-      if (body.type === "BlockStatement") edits.push([body.start + 1, body.start + 1, TURN]);
+      const { body } = node, name = node.id?.name ?? names.get(node), more = WEIGHED[name] ?? "";
+      if (more) weighed.add(name);
+      if (body.type === "BlockStatement") edits.push([body.start + 1, body.start + 1, TURN + more]);
       else edits.push([body.start, body.start, `{${TURN}`], [body.end, body.end, "}"]);
     }
     if (node.type === "NewExpression" && node.callee.name === "RegExp" && node.arguments[0].type === "Identifier") edits.push([node.start, node.callee.end, "finds"]);
     for (const value of Object.values(node)) for (const child of Array.isArray(value) ? value : [value]) if (typeof child?.type === "string") walk(child);
   };
+  // This would begin again at every place in a row of spaces.
+  const TRIMS = "src = src.replace(/\\s+$/, '')";
+  if (!code.includes(TRIMS)) throw new Error("The engine no longer cuts the end of a line as it did");
+  code = code.replaceAll(TRIMS, "src = src.trimEnd()");
   walk(parse(code, { ecmaVersion: "latest", sourceType: "module" }));
+  if (weighed.size !== Object.keys(WEIGHED).length) throw new Error(`Only ${[...weighed]} are weighed: look for the others`);
   let out = "", at = 0;
   for (const [from, to, text] of edits.sort(([a], [b]) => a - b)) {
     out += code.slice(at, from) + text;
@@ -60,7 +74,7 @@ export function buildEngine() {
   });
   const { code, patterns } = counted(`${parts.join("\n")}\n`);
   if (patterns !== 3) throw new Error(`The engine makes a pattern of the tune's words in ${patterns} places, and not in 3: look at them`);
-  const module = `// Built by scripts/build-engine.mjs from vendor/abc2svg, with a counter in every loop. Do not edit.\n${COUNTER}${code}export { Abc, abc2svg, allow };\n`;
+  const module = `// Built by scripts/build-engine.mjs from vendor/abc2svg, with a counter in every loop. Do not edit.\n${COUNTER}${code}export { Abc, abc2svg, allow, weigh };\n`;
   if (!existsSync(target) || readFileSync(target, "utf8") !== module) writeFileSync(target, module);
 }
 

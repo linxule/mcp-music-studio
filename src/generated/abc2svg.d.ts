@@ -131,3 +131,5 @@ export const abc2svg: { version: string; font_tb: unknown[]; font_st: Record<str
 
 /** From here on every loop of the engine together may take so many turns; then it throws. */
 export function allow(turns: number): void;
+/** What the engine is given to do with so many letters counts, too. */
+export function weigh(letters: number): void;

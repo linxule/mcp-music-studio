@@ -132,7 +132,7 @@ function nameOf({ pit, acc }: Written): string {
 /** A bar of a thousand beats, or of four and a half, is none that a band could play. */
 const metreOf = (written: { top: string; bot?: string }[] | undefined) => {
   const metre = written?.map((m) => (m.bot ? `${m.top}/${m.bot}` : m.top)).join("") || "none";
-  return /\d{4}|\./.test(metre) ? "none" : metre;
+  return written?.some((m) => /\d{3}|\./.test(m.top) || /\d{4}/.test(m.bot ?? "")) ? "none" : metre;
 };
 
 /** More than anybody writes, repeats and all. `Z99999999` is nine characters, and `|1-99` can stand after a page of notes. */
@@ -427,7 +427,7 @@ function read(abc: string, format?: string, onNarrow?: (times: number) => void):
       result.score.voices.find((v) => v.id === id)?.bars.filter((b) => b.span.start >= from && b.span.start < to).length ?? 0;
     for (const order of [voicesNamed(abc), []]) {
       const left = restWhereLeftOut(abc, barsIn, order), filled = left && pass([...edits, ...left.edits]);
-      if (!filled || compare(endsOf(filled.score)[0]!, ends[0]!) > 0) continue;
+      if (!left || !filled?.score.voices.length || compare(endsOf(filled.score)[0]!, ends[0]!) > 0) continue;
       result = { ...filled, score: { ...filled.score, rests: left.rests } };
       break;
     }

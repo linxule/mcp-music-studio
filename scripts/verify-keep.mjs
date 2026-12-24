@@ -528,7 +528,7 @@ const blip = await tab.evaluate(async () => {
   }
   return out;
 });
-check("a very short sound far over full scale stays under it, as one hears it and in a file, whether it has a level or not", blip.every((peak) => peak < -0.3 && peak > -6), `${blip.map((x) => x.toFixed(1)).join(", ")} dBTP`);
+check("a very short sound far over full scale stays under it, as one hears it, and in a file under -1 dBTP, whether it has a level or not", blip.every((peak, i) => peak < (i % 2 ? -1 : 0) && peak > -6), `${blip.map((x) => x.toFixed(1)).join(", ")} dBTP`);
 check("no problems", files_.problems.length === 0 && errors.length === 0, [...files_.problems, ...errors].join("; "));
 
 await browser.close();

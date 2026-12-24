@@ -113,8 +113,6 @@ function frame(abc: string): Edit[] {
  * finds nothing here (scripts/build-engine.mjs), so it is left out; one that merely names something is left alone.
  */
 const PICKS_BY_PATTERN = /^\s*(?:%%|I:)\s*(?:select|tune|voice)\b.*[(*+?{\\[]/;
-/** A macro, or a letter with a meaning of its own, that stands for a page of music each time it is there. */
-const HEAPED = /^\s*(?:%%\s*abc )?(?:[mU+]:|%%\s*user\b).{300}/;
 
 export function tidy(author: string): Edit[] {
   const abc = plain(author);
@@ -128,7 +126,7 @@ export function tidy(author: string): Edit[] {
     if (!line.trim() && at > starts && at < ends) edits.push({ at, remove: 0, insert: "%" });
     const indent = /^\s+(?=%%|[A-Za-z]:)/.exec(line);
     if (/^\s*K:/.test(line) && keyed++) edits.push({ at, remove: 0, insert: `I:${KEY_ENDS}\n` });
-    if (PICKS_BY_PATTERN.test(line) || HEAPED.test(line)) edits.push({ at, remove: 0, insert: "% " });
+    if (PICKS_BY_PATTERN.test(line)) edits.push({ at, remove: 0, insert: "% " });
     else if (indent) edits.push({ at, remove: indent[0].length, insert: "" });
     const [tempo, lead, said] = /^(\s*Q:)(.*)$/.exec(line) ?? [];
     const pace = tempo && mendedTempo(said!, unit);

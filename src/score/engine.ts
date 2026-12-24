@@ -10,7 +10,7 @@
  *   - a line too wide for the page is turned over where `lines.ts` says.
  */
 import { quoted } from "../shared/theirs.js";
-import { Abc, abc2svg, allow, type AbcFont, type AbcSymbol, type AbcSystem, type AbcVoice } from "../generated/abc2svg.js";
+import { Abc, abc2svg, allow, weigh, type AbcFont, type AbcSymbol, type AbcSystem, type AbcVoice } from "../generated/abc2svg.js";
 import { DRUM_NAMES } from "../sound/gm.js";
 import { turns, type Piece } from "./lines.js";
 import { KEY_ENDS } from "./source.js";
@@ -326,14 +326,14 @@ export const NARROW = 1.02;
 const UNWANTED = new Error("This page is not wanted");
 /** Steps above or below, and the width of a `y`: nothing that is music comes near. */
 const FARTHEST = 200, WIDEST = 5000;
+/** Slurs that begin on one note. */
+const MOST_SLURS = 20;
 /** Of all loops of the engine together. The pieces of the front page take 80,000, and 50,000 notes in forty voices 22 million. */
 const MOST_TURNS = 60e6;
 /** Those that follow a `&` included. */
 const MOST_VOICES = 500;
 /** With the repeats written out it may be as many again. More than that, and nobody waits for the page. */
 export const MOST_NOTES = 50_000;
-/** Letters in all directives together, and staves in all their systems. */
-const MOST_SAID = 500_000, MOST_STAVES = 20_000;
 class TooMany extends Error {}
 
 export const UNFINISHED_PAGE = "The page could not be finished";
@@ -361,9 +361,8 @@ const ADVICE: [message: RegExp, advice: string][] = [
 
 export function runEngine(written: string, listener: Listener): void {
   allow(MOST_TURNS);
-  // All engines share the lists of fonts, and each tune would leave a few in them.
-  abc2svg.font_tb.length = 0;
-  abc2svg.font_st = {};
+  // All engines share the lists of fonts and the shapes of long notes, and each tune would leave some in them.
+  Object.assign(abc2svg, { font_tb: [], font_st: {}, hdn: {} });
   const source = written.replaceAll(THEIRS, " ").replaceAll(OURS, " ");
   const directives: Directive[] = [];
   let times = new Map<AbcSymbol, Timed>();
@@ -417,11 +416,10 @@ export function runEngine(written: string, listener: Listener): void {
   const firstLabel = source.search(/^V:|\[V:/m);
   const header = source.search(/^K:/m);
   const directive = engine.do_pscom;
-  let said = 0, staves = 0;
   engine.do_pscom = function (text) {
     const [name, command, ...params] = text.trim().split(/\s+/);
     // One letter may stand for a whole directive (`U:`), and be there many times.
-    if ((said += text.length) > MOST_SAID || (/^\s*(?:score|staves|staffbreak)\b/.test(text) && (staves += this.get_voice_tb().length + 1) > MOST_STAVES)) throw new TooMany("This has more directives than can be read.");
+    weigh(text.length);
     // The first would call whatever the engine has under a name, and the second writes where all tunes read.
     if (name === "loadjs" || name === "chordalias") return;
     if (name === KEY_ENDS) {
@@ -492,6 +490,8 @@ export function runEngine(written: string, listener: Listener): void {
     }
     const parse = this.get_parse();
     if (parse.pq !== told) parse.pq = Object.assign(told, parse.pq);
+    // It takes them off its list one by one from the front, each time all that are left.
+    (parsed[1] as unknown[] | undefined)?.splice(MOST_SLURS);
     const symbol = read.apply(this, parsed);
     // A line is drawn for every step beside the staff, and paper is as wide as somebody asks for.
     for (const note of symbol?.notes ?? []) note.pit = Math.max(-FARTHEST, Math.min(note.pit, FARTHEST));

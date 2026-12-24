@@ -150,6 +150,22 @@ describe("a broken score", () => {
       });
     });
 
+  it("comes back when one letter stands for a page, in every voice and every time it is there", () => {
+    const [every, page] = [`${Array.from({ length: 400 }, (_, i) => i + 1).join()}`, "ab".repeat(15_000)];
+    for (const body of [`m:~n=~${"h".repeat(30_000)}\nK:C\nD~C${",".repeat(30_000)}|`, `U:T="^${page}"\nK:C\n${"TC".repeat(15_000)}|`, `U:T=[I:MIDI beat ${page}]\nK:C\n${"T".repeat(30_000)}C|`,
+      ...["| ", '"A"', "(3"].map((sign) => `K:C\nV:${every}\n${sign.repeat(20_000)}C|`), `K:C\nV:${every}\nC|\n${"w:a\n".repeat(15_000)}`, `K:C\n${Array.from({ length: 60 }, (_, i) => `[V:v${i}]C|`).join("")}${"[V:v1]C|".repeat(1000)}`])
+      soon(3000, () => readScore(`X:1\n${body}\n`), body.slice(0, 40));
+  });
+
+  it("is not what a long verse is, nor a voice that is left out", () => {
+    // Lyrics may go on in as many lines as they need, each as long as it is.
+    const verse = (n: number) => Array.from({ length: n }, () => "la").join(" "), notes = "CDEF|".repeat(70);
+    const score = readScore(`X:1\nM:4/4\nL:1/4\nK:C\n${notes}\nw:${verse(20)}\n+:${verse(260)}\n`);
+    expect(score.voices[0]!.notes.filter((n) => n.lyrics.length).length).toBe(280);
+    const some = Array.from({ length: 60 }, (_, i) => `[V:v${i}]C|`).join("");
+    for (const rounds of [1, 10, 200]) expect(() => readScore(`X:1\nK:C\n${some}${"[V:v1]C|".repeat(rounds)}\n`)).not.toThrow();
+  });
+
   it("is played in a moment too, whatever its metre is and what it asks of its band", () => {
     const metres = ["M:9999999/4", "M:9999999/8", "M:4/4.5/8", "M:1000/1"], patterns = [`%%MIDI gchord ${"c".repeat(30_000)}`, "%%MIDI drumbars 1.5\n%%MIDI drum d 36 90", "%%MIDI drumbars 0\n%%MIDI drum dz/0d 36 38 90 70", "%%MIDI gchord f0c0", `%%MIDI gchord f${"9".repeat(400)}`];
     for (const head of [...metres, ...patterns]) for (const style of ["rock", undefined] as const)
