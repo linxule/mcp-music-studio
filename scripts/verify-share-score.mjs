@@ -67,6 +67,16 @@ ui.title === "Score check" ? ok("the share's title reached the widget") : fail(`
 ui.midi && ui.wav ? ok("WAV and MIDI offered (this host implements downloads)") : fail(`downloads hidden: ${JSON.stringify(ui)}`);
 !ui.send ? ok("no 'Send to chat' (there is no chat here)") : fail("send-to-chat shown");
 
+// It fills the window and goes back to the page: whoever was sent a link has no chat.
+{
+  const word = () => frame.textContent("#fullscreen"), after = async (want) => { for (let i = 0; i < 50 && (await word()) !== want; i++) await sleep(100); return word(); };
+  await frame.click("#fullscreen");
+  const full = await after("Back to the page");
+  await frame.click("#fullscreen");
+  const back = await after("Fill the window");
+  full === "Back to the page" && back === "Fill the window" ? ok("the way out of the full window names the page, and not a chat") : fail(`the full window's words: "${full}", then "${back}"`);
+}
+
 await sleep(2500);
 const before = await frame.evaluate(() => globalThis.__peak ?? 0);
 before < 0.01 ? ok(`silent until ▶ (peak ${before.toFixed(3)}, status "${ui.status}")`) : fail(`sound before ▶: ${before}`);

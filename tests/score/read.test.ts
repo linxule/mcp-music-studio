@@ -99,6 +99,41 @@ describe("reading any tune", () => {
   });
 });
 
+/** For every line of every voice, whether its last bar is missing. */
+function* everyMissing(voices: number, lines: number): Generator<number[][]> {
+  for (let all = 0; all < 2 ** (voices * lines); all++) yield Array.from({ length: voices }, (_, v) => Array.from({ length: lines }, (_, l) => (all >> (v * lines + l)) & 1));
+}
+
+/** For every line of every voice, how many bars it has: two, one, or none, where the voice is left out. */
+function* everyLine(voices: number, lines: number): Generator<number[][]> {
+  for (let all = 0; all < 3 ** (voices * lines); all++) yield Array.from({ length: voices }, (_, v) => Array.from({ length: lines }, (_, l) => Math.floor(all / 3 ** (v * lines + l)) % 3));
+}
+
+describe("a blank line", () => {
+  const A = "[V:1]CDEF|GABc|\n", B = "[V:2]C,4|E,4|\n";
+  it("between voices, lines or words ends nothing, whatever stands in it", () => {
+    const whole = heard(A + B + A + B, 1);
+    expect(whole).toHaveLength(4);
+    for (const gap of ["\n", "  \n", "\n\n", "\n% the left hand\n", "\r\n"]) for (const body of [A + gap + B + A + B, A + B + gap + A + B, gap + A + B + A + gap + B, A + B + A + B + gap])
+      expect(heard(body, 1), JSON.stringify(body)).toEqual(whole);
+    expect(readScore(`${HEAD}CDEF|\n\nw: la la la la\nGABc|\n`).voices[0]!.bars).toHaveLength(2);
+  });
+
+  it("before another tune, a remark or anything else that is no music ends the tune", () => {
+    const words = ["Played by ear, in the kitchen.", "Form: A | B | A, played twice.", "Chords: Am | F | C | G", "| Voice | Instrument |\n|---|---|\n| A | flute |", "**A** | *slow* |"];
+    const fields = [..."ABCDFGHNOSZms"].map((field) => `${field}: written for a friend`); // those have their place above the music only
+    for (const after of ["X:2\nT:Other\nM:4/4\nL:1/4\nK:C\nC4|\n", "% done\n\nX:2\nK:C\nC4|\n", ...[...words, ...fields].map((text) => `${text}\n`)]) {
+      const { voices, problems } = readScore(`${HEAD}CDEF|\n\n${after}`);
+      expect([voices.map((v) => v.bars.length), problems], after).toEqual([[1], []]);
+    }
+  });
+
+  it("before bars with everything on them ends nothing", () => {
+    for (const bars of ['"Am7"!trill!C2 +accent+D2|"^dolce, with love"E4|', "[M:4/4][r:the left hand]uC vD Tz x|{ga}F4|", "[CEG]2 (3DEF G/A/|~B2 y c'2- % again\nc'4|"])
+      expect(readScore(`${HEAD}CDEF|\n\n${bars}\n`).voices[0]!.bars, bars).toHaveLength(3);
+  });
+});
+
 describe("a voice left out of a system", () => {
   it("rests there, and comes back in time", () => {
     expect(heard("V:1\nCDEF|\nV:2\nC,4|\nV:1\nGABc|\nV:1\ncBAG|\nV:2\nE,4|\n", 1)).toEqual([["48", 0], ["52", 2]]);
@@ -111,6 +146,40 @@ describe("a voice left out of a system", () => {
       expect(readScore(HEAD + body).rests).toEqual([]);
     }
   });
+
+  // Whoever writes a voice as a block forgets a bar as easily as anybody.
+  it("never makes a piece longer than its longest voice, however the voices are laid out and whatever bars are missing", () => {
+    let short = 0;
+    for (const voices of [2, 3]) for (const lines of [2, 3]) for (const blocks of [true, false]) for (const missing of everyMissing(voices, lines)) {
+      const line = (v: number, l: number) => `[V:${v + 1}]${"CDEF|".repeat(2 - (missing[v]![l] ?? 0))}\n`;
+      const order = Array.from({ length: voices * lines }, (_, i) => (blocks ? [Math.floor(i / lines), i % lines] : [i % voices, Math.floor(i / voices)]) as [number, number]);
+      const written = missing.map((of) => of.reduce((bars, gone) => bars - gone, 2 * lines)), score = readScore(HEAD + order.map(([v, l]) => line(v, l)).join(""));
+      const ends = score.voices.map((v) => toNumber(add(v.bars.at(-1)!.at, v.bars.at(-1)!.length)));
+      expect(ends, order.map(([v, l]) => line(v, l)).join("")).toEqual(written);
+      expect(score.rests).toEqual([]);
+      if (new Set(written).size > 1) short++;
+    }
+    expect(short).toBeGreaterThan(100);
+  });
+
+  it("rests as long as the others play, and every line begins where the one before it ends, also when some lack a bar", () => {
+    const PLAYED = ["CDEF|", "DEFG|", "EFGA|"], FIRST = ["60", "62", "64"], MADE = 2;
+    let runs = 0;
+    for (const voices of [2, 3]) for (let lead = 0; lead < voices; lead++) for (const states of everyLine(voices, PLAYED.length)) {
+      // One of them plays all of it: without that, nobody could say from the page who came too late.
+      if (states[lead]!.some((bars) => bars < MADE)) continue;
+      const body = PLAYED.map((bar, l) => states.map((of, v) => (of[l] ? `[V:${v + 1}]${bar.repeat(of[l]!)}\n` : "")).join("")).join("");
+      const abc = HEAD.replace("K:", `${states.map((_, v) => `V:${v + 1}\n`).join("")}K:`) + body, score = readScore(abc);
+      states.forEach((of, v) => {
+        let at = 0;
+        const expected = of.flatMap((bars, l) => { const from = at; at += bars || MADE; return bars ? [[FIRST[l]!, from]] : []; });
+        const notes = score.voices.find((it) => it.id === String(v + 1))?.notes ?? [];
+        expect(FIRST.flatMap((_, l) => { const start = PLAYED[l]!, first = notes.find((n) => n.pitches.length && abc.startsWith(start, n.id)); return first ? [[FIRST[l]!, toNumber(first.at)]] : []; }), `voice ${v + 1} of\n${body}`).toEqual(expected);
+      });
+      runs++;
+    }
+    expect(runs).toBeGreaterThan(2000);
+  }, 60_000);
 
   it("is not invented when the bars would still not add up", () => {
     const score = readScore(`${HEAD}V:1\nCDEF|GABc|\nV:2\nC,4|\n`);

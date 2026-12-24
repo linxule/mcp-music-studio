@@ -193,8 +193,20 @@ for (const width of [900, 390]) {
   for (let t = 0; t < 4000 && lanes !== 4; t += 100) { await sleep(100); lanes = await w.evaluate(() => globalThis.__player.view.state.values.find((v) => v?.strips)?.strips.length); }
   check(lanes === 4 && !(await now()).mistake, `it has a lane of its own, and the others play on ${on}`, `${lanes} lanes, ${(await now()).mistake}`);
 
+  /** What the band shows as sounding: players, names, and vermilion dots of the picture. */
+  const sounding = () => w.evaluate(() => {
+    const c = document.querySelector(".stage-picture"), d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+    let red = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200 && d[i] > 120 && d[i] - d[i + 2] > 60 && d[i] - d[i + 1] > 40) red++;
+    return { players: document.querySelector(".stage").stage.state.players.filter((p) => p.sounds.length).length, names: document.querySelectorAll(".stage-name.lit").length, red };
+  });
+  let most = { players: 0, names: 0, red: 0 };
+  for (let t = 0; t < 6000 && !(most.players && most.names && most.red > 50); t += 100) { const s = await sounding(); most = { players: Math.max(most.players, s.players), names: Math.max(most.names, s.names), red: Math.max(most.red, s.red) }; await sleep(100); }
   await press("#play-btn");
   is = await until((s) => !s.playing);
+  await sleep(1500);
+  const quiet = await sounding();
+  check(most.players && most.names && most.red > 50 && !quiet.players && !quiet.names && quiet.red < 30, `what sounds is red in the band, and after Pause nothing is ${on}`, JSON.stringify([most, quiet]));
   await sleep(1500);
   const loud = async (ms) => { await w.evaluate(() => { globalThis.__peak = 0; }); await sleep(ms); return w.evaluate(() => globalThis.__peak); };
   /** Listens until it is so: on a busy machine the sound is behind the clock on the wall. */

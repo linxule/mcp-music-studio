@@ -412,6 +412,23 @@ async function renderSessionPage(env: Env, url: URL, id: string): Promise<Respon
   );
 }
 
+/** The page about privacy is our paper and our letters without a script. */
+const PAPER_CSP = "default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
+/** What somebody sees whose link has no piece behind it: why, and the way to the front page. */
+function noPiece(why: string, status: number): Response {
+  const page = privacyHtml.replace(/<title>[^<]*/, "<title>Music Studio").replace(/<main[^]*<\/main>/, `<main class="prose">
+<h1>Music Studio</h1>
+<p>${why}</p>
+<p><a href="/">Go to the front page</a></p>
+</main>`);
+  return new Response(page, {
+    status,
+    headers: { "content-type": "text/html; charset=utf-8", "x-robots-tag": "noindex", "x-content-type-options": "nosniff", "content-security-policy": PAPER_CSP },
+  });
+}
+const damagedLink = (err: unknown) => noPiece("This link is damaged: please ask whoever sent it to send it again.", err instanceof ShareParamError ? err.status : 400);
+
+/** For whoever posts a piece: plain words. */
 function shareError(err: unknown): Response {
   const status = err instanceof ShareParamError ? err.status : 400;
   const message =
@@ -1337,7 +1354,7 @@ export default {
       return new Response(privacyHtml, { headers: {
         "content-type": "text/html; charset=utf-8",
         "x-content-type-options": "nosniff",
-        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+        "content-security-policy": PAPER_CSP,
       } });
     }
 
@@ -1366,7 +1383,7 @@ export default {
     // GET /s/<id> — a live session's second screen: the full player, joined.
     if (url.pathname.startsWith("/s/")) {
       const id = url.pathname.slice(3);
-      if (!SESSION_ID_RE.test(id)) return shareError(new ShareParamError("Not a session id.", 400));
+      if (!SESSION_ID_RE.test(id)) return damagedLink(new ShareParamError("Not a session id.", 400));
       return renderSessionPage(env, url, id);
     }
 
@@ -1377,7 +1394,7 @@ export default {
           args: parsePlaySearchParams(url.searchParams),
         }, url);
       } catch (err) {
-        return shareError(err);
+        return damagedLink(err);
       }
     }
 
@@ -1389,7 +1406,7 @@ export default {
           args: parseScoreSearchParams(url.searchParams),
         }, url);
       } catch (err) {
-        return shareError(err);
+        return damagedLink(err);
       }
     }
 
@@ -1397,7 +1414,7 @@ export default {
     if (url.pathname.startsWith("/p/")) {
       const id = url.pathname.slice(3);
       if (!isValidShareId(id)) {
-        return shareError(new ShareParamError("Not a share id.", 400));
+        return damagedLink(new ShareParamError("Not a share id.", 400));
       }
       if (!env.DOCS_CACHE) {
         return new Response("Share storage unavailable.", { status: 503 });
@@ -1405,17 +1422,14 @@ export default {
       const stored = await env.DOCS_CACHE.get(shareKvKey(id));
       if (stored === null) {
         // Either never stored, or the 30-day TTL expired.
-        return new Response("This share link has expired.", {
-          status: 404,
-          headers: { "content-type": "text/plain; charset=utf-8" },
-        });
+        return noPiece("This link has expired: please ask whoever sent it for a new one.", 404);
       }
       try {
         // Re-validated on the way out: KV holds what we wrote, but a payload
         // that reaches a page generator should never be trusted on provenance.
         return renderSharePayload(coerceSharePayload(JSON.parse(stored)), url);
       } catch (err) {
-        return shareError(err);
+        return damagedLink(err);
       }
     }
 
@@ -1568,6 +1582,7 @@ export default {
 > Open-source MCP music studio (AGPL-3.0-or-later): ABC sheet-music composition and Strudel live coding in interactive ext-apps widgets, with harmony analysis, live jam sessions, and explicit 30-day share links.
 
 - Endpoint (Streamable HTTP, no sign-in): ${url.origin}/mcp
+- To add it to yourself, as \`music-studio\`, for all of the user's projects: ask them whether they want the hosted server (the endpoint above; nothing to install) or one on their own computer (\`npx -y mcp-music-studio --stdio\`; Node 20.11 or newer)
 - Server Card (SEP-2127): ${url.origin}/.well-known/mcp/server-card.json
 - Privacy policy: ${url.origin}/privacy
 - Source & licenses: ${SOURCE_URL}

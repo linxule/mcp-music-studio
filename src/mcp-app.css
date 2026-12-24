@@ -102,7 +102,7 @@ html {
 .notation.bars .whole-text { font: inherit; }
 .written .system { padding-bottom: 30px; }
 .written .mistake { margin-left: 0; }
-.cell { position: absolute; bottom: 0; min-width: 8px; min-height: 30px; margin: 0; padding: 6px 0; overflow: hidden; text-overflow: ellipsis; color: var(--quiet); font: 400 12px/18px var(--mono); white-space: pre; cursor: text; }
+.cell { position: absolute; bottom: 0; min-width: 8px; border: 0 solid transparent; min-height: 30px; margin: 0; padding: 6px 0; overflow: hidden; text-overflow: ellipsis; color: var(--quiet); font: 400 12px/18px var(--mono); white-space: pre; cursor: text; }
 .cell.here { z-index: 1; overflow: visible; background: var(--ground); color: var(--ink); }
 .cell.line { position: relative; color: var(--ink); }
 .caret { position: absolute; top: 7px; width: 1px; height: 16px; background: var(--ink); pointer-events: none; animation: caret 1.1s steps(1) infinite; }

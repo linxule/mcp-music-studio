@@ -117,10 +117,13 @@ const PICKS_BY_PATTERN = /^\s*(?:%%|I:)\s*(?:select|tune|voice)\b.*[(*+?{\\[]/;
 export function tidy(author: string): Edit[] {
   const abc = plain(author);
   const edits = frame(abc);
+  const starts = abc.search(/\S/), ends = endOfTune(abc, Math.max(0, starts));
   let keyed = 0;
   let unit: [number, number] = [1, 8];
   let at = 0;
   for (const line of abc.split("\n")) {
+    // A blank line would end the tune: as a remark it does not.
+    if (!line.trim() && at > starts && at < ends) edits.push({ at, remove: 0, insert: "%" });
     const indent = /^\s+(?=%%|[A-Za-z]:)/.exec(line);
     if (/^\s*K:/.test(line) && keyed++) edits.push({ at, remove: 0, insert: `I:${KEY_ENDS}\n` });
     if (PICKS_BY_PATTERN.test(line)) edits.push({ at, remove: 0, insert: "% " });
@@ -173,13 +176,28 @@ interface Part {
   to: number;
 }
 
-/** The tune body: after the first `K:` line, up to the blank line that ends the tune. */
+/** What goes on with a tune: a field that may stand between bars, a directive, or bars. Words may have a bar line between them too, and letters that are no notes. */
+const goesOn = (line: string) =>
+  /^\s*(?:\[?[IKLMPQRTUVWrw]:|%%)/.test(line) || (line.includes("|") && !/[h-tw]/.test(line.replace(/"[^"]*"|![^!]*!|\+[^+]*\+|\[[A-Za-z]:[^\]]*\]|%.*$/g, "")));
+
+/**
+ * Where the tune ends: at a blank line. But whoever leaves a line free between two voices has ended nothing, so
+ * it has to be followed by something else than music.
+ */
+function endOfTune(abc: string, from: number): number {
+  for (const { index } of abc.slice(from).matchAll(/\n(?=[ \t]*(?:\n|$))/g)) {
+    const next = abc.slice(from + index).split("\n").find((line) => line.trim() && !/^\s*%(?!%)/.test(line));
+    if (!next || !goesOn(next)) return from + index;
+  }
+  return abc.length;
+}
+
+/** The tune body: after the first `K:` line, to the end of the tune. */
 function body(abc: string): { from: number; to: number } {
   const key = /^K:.*$/m.exec(abc);
   if (!key) return { from: 0, to: 0 };
   const from = key.index + key[0].length;
-  const blank = abc.slice(from).search(/\n[ \t]*(?:\n|$)/);
-  return { from, to: blank < 0 ? abc.length : from + blank };
+  return { from, to: endOfTune(abc, from) };
 }
 
 /** The stretches of the tune body that each `V:` label opens. */
@@ -189,23 +207,29 @@ function parts(abc: string): Part[] {
   return labels.map((m, i) => ({ voice: m[1] ?? m[2]!, from: m.index + m[0].length, to: labels[i + 1]?.index ?? to }));
 }
 
-/** The systems of the page: a voice that comes round again starts a new one. */
-function systems(all: readonly Part[]): Map<string, Part>[] {
+/** The systems of the page: a voice that comes round again starts a new one, and so does one that belongs above the last, where they have an order. */
+function systems(all: readonly Part[], order: readonly string[]): Map<string, Part>[] {
   const out: Map<string, Part>[] = [];
+  let last = "";
   for (const part of all) {
-    if (!out.length || out.at(-1)!.has(part.voice)) out.push(new Map());
+    if (!out.length || out.at(-1)!.has(part.voice) || order.indexOf(part.voice) < order.indexOf(last)) out.push(new Map());
     out.at(-1)!.set(part.voice, part);
+    last = part.voice;
   }
   return out;
 }
 
+/** The voices in the order in which the text first names them, above the music or in it. */
+export const voicesNamed = (abc: string): string[] => [...new Set([...abc.matchAll(/^V:[ \t]*([^\s%]+)|\[V:[ \t]*([^\s\]]+)/gm)].map((m) => m[1] ?? m[2]!))];
+
 /**
  * A voice left out of a system is silent there, as on any printed page. The parser
  * would instead play what the voice has next, one system early. `barsIn` counts the
- * bars a voice has between two offsets. Null when no voice is left out.
+ * bars a voice has between two offsets, and `order` is that of the voices on the page,
+ * if it is kept. Null when no voice is left out.
  */
-export function restWhereLeftOut(abc: string, barsIn: (voice: string, from: number, to: number) => number): { edits: Edit[]; rests: { voice: string; bars: number }[] } | null {
-  const page = systems(parts(abc));
+export function restWhereLeftOut(abc: string, barsIn: (voice: string, from: number, to: number) => number, order: readonly string[]): { edits: Edit[]; rests: { voice: string; bars: number }[] } | null {
+  const page = systems(parts(abc), order);
   const voices = new Set(page.flatMap((s) => [...s.keys()]));
   const edits: Edit[] = [];
   const rests: { voice: string; bars: number }[] = [];

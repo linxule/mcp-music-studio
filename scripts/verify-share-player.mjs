@@ -56,6 +56,16 @@ ui.editor && ui.stage && ui.viz ? ok("the real widget: editor, Stage and Visuals
 ui.code.includes("setcps(0.5)") && ui.code.includes("fader('vol'") ? ok("code arrived with the 120 bpm tempo applied") : fail(`code: ${ui.code}`);
 ui.wav && !ui.download ? ok("a sound file is offered (this host implements downloads), and no recording to save") : fail(`saving: ${JSON.stringify(ui)}`);
 !ui.send ? ok("no 'Send to chat' (there is no chat here)") : fail("send-to-chat shown");
+
+// It fills the window and goes back to the page: whoever was sent a link has no chat.
+{
+  const word = () => frame.textContent("#fullscreen-btn"), after = async (want) => { for (let i = 0; i < 50 && (await word()) !== want; i++) await sleep(100); return word(); };
+  await frame.click("#fullscreen-btn");
+  const full = await after("Back to the page");
+  await frame.click("#fullscreen-btn");
+  const back = await after("Fill the window");
+  full === "Back to the page" && back === "Fill the window" ? ok("the way out of the full window names the page, and not a chat") : fail(`the full window's words: "${full}", then "${back}"`);
+}
 await sleep(2500);
 const before = await frame.evaluate(() => globalThis.__peak ?? 0);
 before < 0.01 ? ok(`silent until Play (peak ${before.toFixed(3)}, status "${ui.status}")`) : fail(`sound before Play: ${before}`);

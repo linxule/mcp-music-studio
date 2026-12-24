@@ -178,6 +178,14 @@ describe("the band", () => {
     expect(players.map((p) => [p.label, p.figure, p.parts.length])).toEqual([["drums", "drums", 2], ["piano", "grand", 2], ["flute", "flute", 1], ["flute", "flute", 1]]);
     expect(players[0]!.notes.slice(0, 3)).toMatchObject([{ pitch: 36, start: 0, end: 0.5 }, { pitch: 42, start: 0, end: 0.25 }, { pitch: 42, start: 0.25 }]);
   });
+  it("calls whoever has a line to themselves as the line is called, and those who share one by what they play", async () => {
+    const called = async (code: string, page = 0) => { const { reading } = await run(code), band = new Band(); for (let k = 0; k < page; k++) band.players(reading.page(k * 4).lanes, 2); return band.players(reading.page(page * 4).lanes, 2).map((p) => p.label); };
+    expect(await called(`stack(s("bd*4").bank("punch"), note("c3 e3 g3 b3").s("piano"))`)).toEqual(["drums", "piano"]);
+    expect(await called(`all: stack(s("bd*4"), note("c3").s("piano"), note("c2").s("gm_acoustic_bass"))`)).toEqual(expect.arrayContaining(["drums", "piano", "bass"]));
+    expect(await called(`tune: note("c5 e5").s("gm_flute")\nbeat: s("bd*4, hh*8")`)).toEqual(["tune", "beat"]);
+    // The second of them comes in later.
+    expect(await called(`$: note("c5 e5").s("<piano piano piano piano gm_flute>")`, 1)).toEqual(["piano", "flute"]);
+  });
   it("stands there while it rests, as wide as it has been", async () => {
     const { reading } = await run(`$: note("<c4 e4 g4 b4 c6 ~ ~ ~ ~ ~ ~ ~>").s("piano")`), band = new Band();
     band.players(reading.page(0).lanes, 2);

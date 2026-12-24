@@ -66,6 +66,8 @@ dl > div { display: grid; grid-template-columns: 11em minmax(0, 1fr) auto; align
 /* What a maker calls a work may have an address in it, and that is as long as it is. */
 dd { margin: 0; overflow-wrap: anywhere; }
 code { font: 400 14px/1.6 var(--mono); overflow-wrap: anywhere; }
+.prompt { display: block; margin-top: 8px; white-space: pre-line; }
+.prompt code { display: inline-block; }
 dd small { display: block; color: var(--quiet); font-size: 15px; }
 .credits > dl > div { grid-template-columns: 11em minmax(0, 1fr); }
 .credits dt { font-style: italic; }

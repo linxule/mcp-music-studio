@@ -347,6 +347,9 @@ export function convertAbcToStrudel(args: AbcToStrudelArgs, score: Score): AbcTo
 
   const dropped = new Set<string>();
   const parts = voices.flatMap((voice, i) => ((only ? i === only - 1 : sounds(voice)) ? [lineOf(score, voice, i + 1, dropped)] : []));
+  // They go round together: whoever is done before the others rests until they are.
+  const most = Math.max(...parts.map(({ bars }) => bars.length));
+  for (const part of parts) for (const of of [part.bars, part.chords, part.voicings, part.basses]) while (of.length < most) of.push("~");
   const lead = parts[0]!, harmony = parts.find(({ chords }) => chords.some((c) => c !== "~"));
   // One bar is one cycle, so the speed comes from the bar's length in quarter notes.
   const { num, den } = metre(voices[lead.n - 1]!.bars[0]!.signature), quarters = (num * 4) / den;

@@ -343,6 +343,12 @@ c B A G | F E D C |
       expect(bass.text).toContain("filled with rests");
     });
 
+    it("lets a voice that is done early rest until the others are, so that they go round together", () => {
+      const all = ok(`X:1\nM:4/4\nL:1/4\nK:C\n[V:1]"C"CDEF|"G"GABc|cBAG|\n[V:2]C,4|G,4|\n`);
+      expect(all.code).toContain("<[c3] [g3] ~>");
+      expect(all.code).toMatch(/chord\("<C G \S+>"\)/);
+    });
+
     it("matches by V: id, not by position within the system", () => {
       // The second system's only voice sits at slot 0, where V:2 used to look.
       const bass = ok(TWO_SYSTEMS, { voice: 2 });

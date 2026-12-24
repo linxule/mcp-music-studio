@@ -85,7 +85,7 @@ function checkDrift(score: Score, out: Finding[]): void {
     if (lead.bars.length - skip !== voice.bars.length && !equal(end(lead), end(voice)))
       out.push({
         kind: "ending", voice: v,
-        message: `${name(score, v)}has ${voice.bars.length} bars and ${name(score, 0).replace(/, $/, "")} has ${lead.bars.length}, so they do not end together.`,
+        message: `${name(score, v).replace(/, $/, "")} has ${voice.bars.length} bars and ${name(score, 0).replace(/, $/, "")} has ${lead.bars.length}, so they do not end together.`,
       });
   });
 }

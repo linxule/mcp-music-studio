@@ -10,18 +10,20 @@ Ask for music in a chat, and a band comes to play it. You see who plays, you can
 
 [Watch the film, with sound](https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4). The instruments and their sounds are the player's own. For the film we chose the seats and moved the camera ourselves.
 
-Music Studio is an MCP server. MCP is a standard way to give an AI assistant extra tools; you need a chat app that supports it, such as Claude. In Claude, claude.ai and other apps that support MCP Apps, the player appears in the chat. In Claude Code and other terminal apps, you get a link that opens the player in your browser; for a longer piece, the AI asks first, because that link stores the piece online.
+Music Studio is an MCP server. MCP is a standard way to give an AI assistant extra tools, so any agent or chat app that supports it can play: Claude, Codex, Antigravity, Cursor and many others. In Claude, claude.ai and other apps that support MCP Apps, the player appears in the chat. In a terminal, such as Codex CLI or Claude Code, you get a link that opens the player in your browser; for a longer piece, the AI asks first, because that link stores the piece online.
 
 ## Quick start
 
-Add this URL as a remote MCP server. There is nothing to install.
+Send this to your agent. Codex, Antigravity, Claude Code and others ask which one you want, and set it up themselves.
 
-```
-https://music-studio.linxule.com/mcp
+```text
+Add the Music Studio MCP server to yourself, for all my projects. Ask me first which one I want:
+- hosted, nothing to install: https://music-studio.linxule.com/mcp
+- on my computer, needs Node 20.11+, and only this one runs live code to check it before I hear it: npx -y mcp-music-studio --stdio (in a terminal, add --render-mode browser)
+Then play me a slow waltz for strings. If I have to restart you first, tell me what to say to you afterwards.
 ```
 
-- **Claude and claude.ai:** open Settings, then Connectors, add a custom connector, and paste the URL.
-- **Claude Code:** run `claude mcp add --transport http music-studio https://music-studio.linxule.com/mcp`
+In a chat app you add it yourself. In Claude and claude.ai, open Settings, then Connectors, add a custom connector, and paste `https://music-studio.linxule.com/mcp`.
 
 Then ask for music in your own words, for example:
 
@@ -69,13 +71,13 @@ Parameters, prompts and the players' own tools: [tools and prompts](https://gith
 
 ## Run it on your computer
 
-The hosted URL needs no setup. To run the server on your computer instead, use npm:
+When your agent asks, choose "on my computer". To add it by hand, give your app this command:
 
 ```bash
-claude mcp add music-studio -- npx -y mcp-music-studio --stdio
+npx -y mcp-music-studio --stdio
 ```
 
-The player still gets its instruments and the Strudel editor from the web. Setup for Claude Desktop, Codex, Gemini CLI, VS Code, Cursor, Windsurf and others, plus render modes and HTTP mode: [install and client setup](https://github.com/linxule/mcp-music-studio/blob/main/docs/install.md).
+The player still gets its instruments and the Strudel editor from the web. Setup by hand for Claude Code, Claude Desktop, Codex, Antigravity, VS Code, Cursor and others, plus render modes and HTTP mode: [install and client setup](https://github.com/linxule/mcp-music-studio/blob/main/docs/install.md).
 
 ## More
 

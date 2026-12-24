@@ -104,7 +104,7 @@ export function buildControls(places: { status: HTMLElement; last: HTMLElement }
   const end = press("End the session", "end-btn", "Claude can no longer change this player. The music goes on here.");
   const watch = press("", "stage-btn");
   const figure = press("", "viz-btn");
-  const fullscreen = either("fullscreen-btn", "The whole window", ["Fill the window", "Back to the chat"]);
+  const fullscreen = either("fullscreen-btn", "The whole window", ["Fill the window", () => (now.chat ? "Back to the chat" : "Back to the page")]);
   const source = el("a", { id: "source-link", className: "press", text: "source and licences", attrs: { href: SOURCE_URL } });
   const line = el("summary"), full = el("ul"), made = el("details", { id: "sounds-made", className: "mono" }, line, full);
   places.last.replaceChildren(

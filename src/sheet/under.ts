@@ -15,7 +15,8 @@ import type { SheetView } from "./view.js";
 /** This part of the bars may be cut short until somebody is in them. */
 const CUT_SHORT = 1 / 8;
 
-interface Shown { cell: Cell; el: HTMLElement; row: HTMLElement; left: number; room: number }
+/** `room` is for its letters. `wide` is all that a press may hit: as far as the next bar. */
+interface Shown { cell: Cell; el: HTMLElement; row: HTMLElement; left: number; room: number; wide: number }
 
 export class UnderBars {
   private abc = "";
@@ -55,12 +56,13 @@ export class UnderBars {
     if (!places || !cells.length || new Set(cells.map((c) => c.voice)).size > 1) return false;
     this.abc = score.abc;
     this.at.sheet.classList.add("written");
-    for (const { bar, row, left, room } of places) {
+    for (const [i, { bar, row, left, room }] of places.entries()) {
       const cell = cells.find((c) => c.bar === bar);
       if (!cell) continue;
       const text = el("pre", { className: "cell" });
       row.append(text);
-      this.shown.push({ cell, el: text, row, left, room });
+      const next = places[i + 1];
+      this.shown.push({ cell, el: text, row, left, room, wide: next?.row === row ? next.left - left : room });
     }
     this.moved();
     return this.shown.filter(({ el: text }) => text.scrollWidth > text.clientWidth + 1).length <= this.shown.length * CUT_SHORT;
@@ -87,13 +89,16 @@ export class UnderBars {
     this.live = this.shown.map(({ cell }) => ({ ...cell, start: now(cell.start, false), end: now(cell.end, true) }));
     const here = document.activeElement === this.at.editor, place = placeOf(value, this.live, to);
     const inBar = "cell" in place ? this.live.indexOf(place.cell) : -1;
-    this.shown.forEach(({ el: text, left, room, row }, i) => {
+    this.shown.forEach(({ el: text, left, room, wide, row }, i) => {
       const cell = this.live[i]!, active = here && i === inBar;
       say(text, value.slice(cell.start, active && "beyond" in place && place.beyond ? place.beyond.end : cell.end));
       text.classList.toggle("here", active);
       // Spaces before the first note stand before it here too.
       const from = left - spaces(text) * letter(text);
-      text.style.maxWidth = active ? "" : `${room + left - from}px`;
+      // Whoever presses beside the letters means this bar as well.
+      text.style.minWidth = `${wide + left - from}px`;
+      text.style.maxWidth = active ? "" : `${wide + left - from}px`;
+      text.style.borderRightWidth = `${wide - room}px`;
       text.style.left = `${active ? Math.max(0, Math.min(from, row.clientWidth - text.offsetWidth)) : from}px`;
     });
     // What is pressed stays on the page meanwhile, or the browser makes no click of it.

@@ -1,17 +1,44 @@
 # Install and client setup
 
-The hosted server needs no installation: add `https://music-studio.linxule.com/mcp` to your app as a remote MCP server.
+The shortest way is to let your agent do it. Send it this:
+
+```text
+Add the Music Studio MCP server to yourself, for all my projects. Ask me first which one I want:
+- hosted, nothing to install: https://music-studio.linxule.com/mcp
+- on my computer, needs Node 20.11+, and only this one runs live code to check it before I hear it: npx -y mcp-music-studio --stdio (in a terminal, add --render-mode browser)
+Then play me a slow waltz for strings. If I have to restart you first, tell me what to say to you afterwards.
+```
+
+The rest of this page is for doing it by hand. The hosted server is `https://music-studio.linxule.com/mcp`; it needs no installation and no account.
 
 You can also run the server on your own computer, with Node 20.11 or newer. Then the AI is told more about each pattern before it answers, and every piece can open in your browser by itself. It is not for working offline: the recorded instruments and most other sounds come from the web.
 
 ## In a terminal
 
+The hosted server:
+
 ```bash
 # Claude Code
-claude mcp add music-studio -- npx -y mcp-music-studio --stdio
+claude mcp add --transport http --scope user music-studio https://music-studio.linxule.com/mcp
+
+# Codex CLI
+codex mcp add music-studio --url https://music-studio.linxule.com/mcp
+
+# Antigravity CLI
+agy mcp add music-studio https://music-studio.linxule.com/mcp
+```
+
+The server on your computer:
+
+```bash
+# Claude Code
+claude mcp add --scope user music-studio -- npx -y mcp-music-studio --stdio
 
 # Codex CLI
 codex mcp add music-studio -- npx -y mcp-music-studio --stdio
+
+# Antigravity CLI
+agy mcp add music-studio -- npx -y mcp-music-studio --stdio
 
 # Gemini CLI (here the two dashes stand after npx)
 gemini mcp add music-studio npx -- -y mcp-music-studio --stdio
@@ -20,7 +47,7 @@ gemini mcp add music-studio npx -- -y mcp-music-studio --stdio
 opencode mcp add music-studio -- npx -y mcp-music-studio --stdio
 ```
 
-A terminal cannot show the player. Add `--render-mode browser` to the end of the line, and each piece opens in your browser as soon as it is written. Without it you get a link for a short piece; for a longer one, the AI asks first, because that link stores the piece online.
+A terminal cannot show the player. Add `--render-mode browser` to the end of a line for your computer, and each piece opens in your browser as soon as it is written. Without it you get a link for a short piece; for a longer one, the AI asks first, because that link stores the piece online.
 
 ## In an app
 

@@ -230,7 +230,8 @@ check(await f().evaluate(() => performance.getEntriesByType("resource").some((r)
 /** An instrument is chosen where it is drawn: under it. The first voice's menu is #instrument-select. */
 const menuOf = (voice) => f().locator(`[data-who="voice ${voice}"] select`);
 await f().selectOption("#instrument-select", "Flute");
-check(await until(() => f().evaluate(() => performance.getEntriesByType("resource").some((r) => /flute-mp3/.test(r.name))), 5000), "a new instrument is fetched at once");
+// From our recordings, or from the bank where our Worker has none.
+check(await until(() => f().evaluate(() => performance.getEntriesByType("resource").some((r) => /flute-(sus|mp3)/.test(r.name))), 5000), "a new instrument is fetched at once");
 check(await isPlaying(), "…and the music goes on");
 await press("play");
 await playing(false);
@@ -505,7 +506,7 @@ await f().click('.part[data-part="voice 2"]');
 check(!/true/.test(await grey()), "…until it is heard again");
 check((await menuOf(2).inputValue()) === "Cello" && (await f().inputValue("#instrument-select")) === "Violin", "under every instrument stands what it is", await menuOf(2).inputValue());
 await menuOf(2).selectOption("Bassoon");
-check(await until(() => f().evaluate(() => performance.getEntriesByType("resource").some((r) => /bassoon-mp3/.test(r.name))), 5000), "…where another can be chosen");
+check(await until(() => f().evaluate(() => performance.getEntriesByType("resource").some((r) => /bassoon-(sus|mp3)/.test(r.name))), 5000), "…where another can be chosen");
 await sleep(300);
 check((await menuOf(1).inputValue()) === "Violin", "…for them alone", await menuOf(1).inputValue());
 await f().focus(".stage");
@@ -976,6 +977,28 @@ await page.selectOption("#frame-width", { index: 0 });
     const from = document.querySelector(".stage-room").getBoundingClientRect().bottom, to = document.querySelector(".foot").getBoundingClientRect().top;
     return x.top < from - 1 || x.bottom > to + 1 ? `the caret at ${x.top} is not between ${from} and ${to}` : "";
   });
+  // A press beside the letters is meant for that bar too: a bar is much wider than what one writes for it.
+  const missed = [];
+  for (let n = 0; n < 8; n++) {
+    await cells.nth(n).evaluate((cell) => cell.scrollIntoView({ block: "center", behavior: "instant" }));
+    for (let last = NaN, now = 0; last !== now; await sleep(120)) [last, now] = [now, await f().evaluate(() => document.querySelector(".main").scrollTop)]; // it stands still
+    const beside = await cells.nth(n).evaluate((cell) => {
+      const row = cell.closest(".system"), next = [...row.querySelectorAll(".cell")].find((other) => other.getBoundingClientRect().left > cell.getBoundingClientRect().left), letters = document.createRange();
+      letters.selectNodeContents(cell.firstChild);
+      const [from, to] = [letters.getBoundingClientRect().right, next ? next.getBoundingClientRect().left : row.getBoundingClientRect().right];
+      const bar = document.querySelector(".main").getBoundingClientRect().right - 20; // the scrollbar lies over the page there
+      return { x: Math.min(from + (to - from) * 0.8, bar), y: cell.getBoundingClientRect().top + 15, room: to - from, beside: Math.min(from + (to - from) * 0.8, bar) > from };
+    });
+    const frameAt = await page.locator("#widget-frame").boundingBox();
+    await page.mouse.click(frameAt.x + beside.x, frameAt.y + beside.y);
+    const at = await f().evaluate((n) => {
+      const cell = document.querySelectorAll(".cell:not(.line)")[n], e = document.getElementById("abc-editor");
+      return [document.querySelector(".caret")?.parentElement === cell, e.selectionStart === e.selectionEnd && e.value.slice(0, e.selectionEnd).endsWith(cell.firstChild.data)];
+    }, n);
+    if (beside.room < 10 || !beside.beside || !at.every(Boolean)) missed.push(`bar ${n + 1}, ${Math.round(beside.room)} px beside it: ${at}`);
+  }
+  check(!missed.length, "a press beside the letters of a bar puts the caret at their end", missed.join("; "));
+
   const text = () => f().inputValue("#abc-editor");
   const into = async (n, part) => { const b = await cells.nth(n).boundingBox(); await page.mouse.click(b.x + b.width * part, b.y + b.height / 2); };
   await into(2, 0.99);

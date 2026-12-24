@@ -130,11 +130,11 @@ export interface Either {
   el: HTMLButtonElement;
   show(on: boolean): void;
 }
-/** The words say what a press does now. `label` names the thing itself for a screen reader, whose user hears "pressed" or "not pressed" with it. */
-export function either(id: string, label: string, [turnOn, turnOff]: readonly [turnOn: string, turnOff: string], title = ""): Either {
+/** The words say what a press does now, and may depend on where this is. `label` names the thing itself for a screen reader, whose user hears "pressed" or "not pressed" with it. */
+export function either(id: string, label: string, [turnOn, turnOff]: readonly [turnOn: string, turnOff: string | (() => string)], title = ""): Either {
   const button = press(turnOn, id, title);
   button.setAttribute("aria-label", label);
-  return { el: button, show(on) { button.textContent = on ? turnOff : turnOn; button.setAttribute("aria-pressed", String(on)); } };
+  return { el: button, show(on) { button.textContent = !on ? turnOn : typeof turnOff === "string" ? turnOff : turnOff(); button.setAttribute("aria-pressed", String(on)); } };
 }
 
 export function playMark(id = "play"): { el: HTMLButtonElement; show(playing: boolean, loading?: boolean): void } {

@@ -64,7 +64,7 @@ export class BandFigure {
         if (cycle !== null && !this.running) this.run++;
         this.running = cycle !== null;
         if (cycle !== null) [this.at, this.begun] = [cycle, true];
-        return { t: this.at * this.length, running: cycle !== null, begun: this.begun };
+        return { t: this.at * this.length, running: cycle !== null, begun: this.begun, dark: true };
       },
       noteOn: (program, pitch, velocity = PLAIN, whose?: string) => this.down.press(`${whose} ${program} ${pitch}`, () => {
         const [player, like] = this.whoPlays(program, pitch, whose) ?? [];

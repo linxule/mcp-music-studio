@@ -154,7 +154,7 @@ const tooFaint = () => {
   }
   return faint;
 };
-for (const path of ["/", "/listen", "/privacy", new URL(pieces[0].href).pathname + new URL(pieces[0].href).search])
+for (const path of ["/", "/listen", "/privacy", "/play?c=%25%25%25", new URL(pieces[0].href).pathname + new URL(pieces[0].href).search])
   for (const colorScheme of ["light", "dark"])
     for (const width of [390, 1200]) {
       const { context: other, page: seen } = await open(path, { viewport: { width, height: 800 }, colorScheme });

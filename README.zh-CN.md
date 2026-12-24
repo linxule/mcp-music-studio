@@ -10,18 +10,20 @@
 
 [观看短片（有声音）](https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4)。乐器和它们的声音就是播放器里的。为了拍片，座位由我们安排，镜头也由我们移动。
 
-Music Studio 是一个 MCP 服务器。MCP 是给 AI 助手添加额外工具的标准方式，你需要一个支持它的聊天应用，比如 Claude。在 Claude、claude.ai 和其他支持 MCP Apps 的应用里，播放器会直接出现在对话中；在 Claude Code 等终端应用里，你会得到一个链接，在浏览器里打开播放器；作品较长时，AI 会先问你，因为这样的链接要把作品存到网上。
+Music Studio 是一个 MCP 服务器。MCP 是给 AI 助手添加额外工具的标准方式，所以凡是支持它的智能体和聊天应用都能演奏：Claude、Codex、Antigravity、Cursor 等等。在 Claude、claude.ai 和其他支持 MCP Apps 的应用里，播放器会直接出现在对话中；在终端里，比如 Codex CLI 或 Claude Code，你会得到一个链接，在浏览器里打开播放器；作品较长时，AI 会先问你，因为这样的链接要把作品存到网上。
 
 ## 快速开始
 
-把这个 URL 添加为远程 MCP 服务器，无需安装任何东西。
+把这段话发给你的智能体。Codex、Antigravity、Claude Code 等会先问你想用哪一种，然后自己完成设置。
 
-```
-https://music-studio.linxule.com/mcp
+```text
+请为你自己接入 Music Studio 这个 MCP 服务器，在我的所有项目里都能用。先问我要哪一种：
+- 托管版，无需安装： https://music-studio.linxule.com/mcp
+- 在我自己的电脑上运行，需要 Node 20.11 或更新版本，只有这一种会在我听到之前先运行一遍现场编程的代码，检查有没有问题： npx -y mcp-music-studio --stdio （在终端里请加上 --render-mode browser）
+然后给我来一首舒缓的弦乐圆舞曲。如果得先重启你，就告诉我重启后该对你说什么。
 ```
 
-- **Claude 和 claude.ai：** 打开设置，进入 Connectors，添加一个自定义连接器，粘贴这个 URL。
-- **Claude Code：** 运行 `claude mcp add --transport http music-studio https://music-studio.linxule.com/mcp`
+在聊天应用里，需要你自己添加。在 Claude 和 claude.ai 里，打开设置，进入 Connectors，添加一个自定义连接器，粘贴 `https://music-studio.linxule.com/mcp`。
 
 然后用你自己的话点音乐就行，比如：
 
@@ -69,13 +71,13 @@ https://music-studio.linxule.com/mcp
 
 ## 在自己的电脑上运行
 
-托管的 URL 无需任何配置。如果想在本地运行服务器，可以用 npm：
+智能体问你时，选择“在我自己的电脑上运行”。如果想手动添加，把这条命令填进你的应用：
 
 ```bash
-claude mcp add music-studio -- npx -y mcp-music-studio --stdio
+npx -y mcp-music-studio --stdio
 ```
 
-播放器仍会从网上获取乐器和 Strudel 编辑器。Claude Desktop、Codex、Gemini CLI、VS Code、Cursor、Windsurf 等客户端的配置方法，以及渲染模式和 HTTP 模式：[安装与客户端配置](https://github.com/linxule/mcp-music-studio/blob/main/docs/install.md)（英文）。
+播放器仍会从网上获取乐器和 Strudel 编辑器。Claude Code、Claude Desktop、Codex、Antigravity、VS Code、Cursor 等客户端的手动配置方法，以及渲染模式和 HTTP 模式：[安装与客户端配置](https://github.com/linxule/mcp-music-studio/blob/main/docs/install.md)（英文）。
 
 ## 更多
 

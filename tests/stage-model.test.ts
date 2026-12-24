@@ -178,6 +178,8 @@ describe("before anything has sounded", () => {
     ["it plays", { t: 0, running: true, begun: true }, false],
     ["it is paused, so that the fingers can be seen", { t: 12, running: false, begun: true }, false],
     ["it has gone back to the beginning", { t: 0, running: false, begun: true }, true],
+    ["a pattern is paused, whose code and lanes are dark then", { t: 12, running: false, begun: true, dark: true }, true],
+    ["a pattern plays", { t: 12, running: true, begun: true, dark: true }, false],
   ])("the Stage is dark, and only then: %s", (_, position, dark) => expect(waiting(position)).toBe(dark));
 });
 

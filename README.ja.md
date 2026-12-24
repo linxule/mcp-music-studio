@@ -10,18 +10,20 @@
 
 [映像を見る（音声あり）](https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4)。楽器とその音は、プレイヤーのものです。映像のために、席の配置とカメラの動きは私たちが決めました。
 
-Music Studio は MCP サーバーです。MCP は、AIアシスタントにツールを足すための標準です。Claude など、対応したチャットアプリが必要です。Claude、claude.ai、そのほか MCP Apps に対応したアプリでは、プレイヤーがチャット内に表示されます。Claude Code やそのほかのターミナルアプリでは、ブラウザでプレイヤーを開くリンクが届きます。長い作品のリンクは作品をオンラインに保存するので、AI が先に確認します。
+Music Studio は MCP サーバーです。MCP は、AIアシスタントにツールを足すための標準です。Claude、Codex、Antigravity、Cursor など、対応したエージェントやチャットアプリならどれでも演奏できます。Claude、claude.ai、そのほか MCP Apps に対応したアプリでは、プレイヤーがチャット内に表示されます。Codex CLI や Claude Code などのターミナルでは、ブラウザでプレイヤーを開くリンクが届きます。長い作品のリンクは作品をオンラインに保存するので、AI が先に確認します。
 
 ## 使いはじめる
 
-この URL をリモート MCP サーバーとして追加してください。インストールは不要です。
+次の文を、お使いのエージェントに送ってください。Codex、Antigravity、Claude Code などは、どちらを使うか尋ねてから、自分で設定します。
 
-```
-https://music-studio.linxule.com/mcp
+```text
+Music Studio の MCP サーバーを追加して、私のすべてのプロジェクトで使えるようにしてください。先に、どちらを使うか私に聞いてください。
+- ホスト版、インストール不要: https://music-studio.linxule.com/mcp
+- 自分のコンピュータで動かす。Node 20.11 以降が必要。ライブコードを先に実行して確かめてから聴かせてくれるのは、こちらだけ: npx -y mcp-music-studio --stdio (ターミナルでは --render-mode browser を付ける)
+そのあと、弦楽器のゆったりしたワルツを一曲演奏してください。先に再起動が必要なら、再起動のあとに何と言えばよいか教えてください。
 ```
 
-- **Claude と claude.ai:** Settings（設定）を開き、Connectors（コネクタ）からカスタムコネクタを追加して、URL を貼り付けます。
-- **Claude Code:** `claude mcp add --transport http music-studio https://music-studio.linxule.com/mcp` を実行します。
+チャットアプリでは、自分で追加します。Claude と claude.ai では、Settings（設定）を開き、Connectors（コネクタ）からカスタムコネクタを追加して、`https://music-studio.linxule.com/mcp` を貼り付けます。
 
 あとは、自分の言葉で音楽をお願いするだけです。たとえば：
 
@@ -69,13 +71,13 @@ https://music-studio.linxule.com/mcp
 
 ## 自分のコンピュータで動かす
 
-ホスト済みの URL はセットアップ不要です。サーバーをローカルで動かす場合は、npm を使います。
+エージェントに聞かれたら、「自分のコンピュータで動かす」を選んでください。手動で追加する場合は、アプリに次のコマンドを設定します。
 
 ```bash
-claude mcp add music-studio -- npx -y mcp-music-studio --stdio
+npx -y mcp-music-studio --stdio
 ```
 
-プレイヤーは、楽器と Strudel のエディタをウェブから取得します。Claude Desktop、Codex、Gemini CLI、VS Code、Cursor、Windsurf などの設定、レンダーモード、HTTP モード：[インストールとクライアント設定](https://github.com/linxule/mcp-music-studio/blob/main/docs/install.md)（英語）。
+プレイヤーは、楽器と Strudel のエディタをウェブから取得します。Claude Code、Claude Desktop、Codex、Antigravity、VS Code、Cursor などの手動設定、レンダーモード、HTTP モード：[インストールとクライアント設定](https://github.com/linxule/mcp-music-studio/blob/main/docs/install.md)（英語）。
 
 ## その他
 

@@ -39,9 +39,12 @@
     <section id="connect" class="connect" aria-labelledby="connect-title">
       <h2 id="connect-title">Put it in your chat</h2>
       <dl>
-        <div><dt>Claude</dt><dd><code id="address">https://music-studio.linxule.com/mcp</code><small>Settings, Connectors, Add custom connector. No account needed.</small></dd><dd><button type="button" class="press" data-copy="address">copy</button></dd></div>
-        <div><dt>Claude Code</dt><dd><code id="cc">claude mcp add --transport http music-studio https://music-studio.linxule.com/mcp</code></dd><dd><button type="button" class="press" data-copy="cc">copy</button></dd></div>
-        <div><dt>On your own computer</dt><dd><code id="npx">npx -y mcp-music-studio</code></dd><dd><button type="button" class="press" data-copy="npx">copy</button></dd></div>
+        <div><dt>Any agent</dt><dd><small>Send it this. Codex, Antigravity, Claude Code and others ask which one you want, and set it up themselves.</small><span id="prompt" class="prompt">Add the Music Studio MCP server to yourself, for all my projects. Ask me first which one I want:
+- hosted, nothing to install: <code>https://music-studio.linxule.com/mcp</code>
+- on my computer, needs Node 20.11+, and only this one runs live code to check it before I hear it: <code>npx -y mcp-music-studio --stdio</code> (in a terminal, add <code>--render-mode browser</code>)
+Then play me a slow waltz for strings. If I have to restart you first, tell me what to say to you afterwards.</span></dd><dd><button type="button" class="press" data-copy="prompt">copy</button></dd></div>
+        <div><dt>A chat app</dt><dd><code id="address">https://music-studio.linxule.com/mcp</code><small>In Claude: Settings, Connectors, Add custom connector. No account needed.</small></dd><dd><button type="button" class="press" data-copy="address">copy</button></dd></div>
+        <div><dt>On your own computer</dt><dd><code id="npx">npx -y mcp-music-studio --stdio</code></dd><dd><button type="button" class="press" data-copy="npx">copy</button></dd></div>
       </dl>
     </section>
   </main>

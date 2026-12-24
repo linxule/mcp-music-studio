@@ -10,7 +10,7 @@ import { NARROW, TYPE, UNFINISHED_PAGE, runEngine, units, type Parsed } from "./
 import { paceIn } from "./metre.js";
 import { programNamed } from "./named.js";
 import { ZERO, add, compare, equal, format, ratio, toNumber, type Ratio } from "./ratio.js";
-import { applyEdits, tidy, restWhereLeftOut, withoutSlurs, type Edit, type Source } from "./source.js";
+import { applyEdits, tidy, restWhereLeftOut, voicesNamed, withoutSlurs, type Edit, type Source } from "./source.js";
 import { howMuch, signIn } from "./unroll.js";
 import { DRUMS } from "../sound/gm.js";
 
@@ -382,11 +382,8 @@ const lengthOf = (voice: ScoreVoice): Ratio => {
   const last = voice.bars.at(-1);
   return last ? add(last.at, last.length) : ZERO;
 };
-/** Do the voices end together? */
-const together = (score: Score) => {
-  const ends = score.voices.filter((v) => v.over === null).map(lengthOf);
-  return ends.every((end) => equal(end, ends[0]!));
-};
+/** When the voices end, the last of them first. */
+const endsOf = (score: Score) => score.voices.filter((v) => v.over === null).map(lengthOf).sort((a, b) => compare(b, a));
 
 /**
  * The receipt: the notes on the page are the notes in the Score, each of them once,
@@ -418,13 +415,18 @@ function read(abc: string, format?: string, onNarrow?: (times: number) => void):
   };
   const edits = tidy(abc);
   let result = pass(edits);
-  if (!together(result.score)) {
-    // A voice may have been left out of part of the page. Read again with its rests.
+  const ends = endsOf(result.score);
+  if (ends.some((end) => !equal(end, ends[0]!))) {
+    // A voice may have been left out of part of the page. Read again with its rests. Nobody ends later then than the one
+    // that had the most: if so, they are written one after the other, and one has a bar too few.
     const barsIn = (id: string, from: number, to: number) =>
       result.score.voices.find((v) => v.id === id)?.bars.filter((b) => b.span.start >= from && b.span.start < to).length ?? 0;
-    const left = restWhereLeftOut(abc, barsIn);
-    const filled = left && pass([...edits, ...left.edits]);
-    if (filled && together(filled.score)) result = { ...filled, score: { ...filled.score, rests: left.rests } };
+    for (const order of [voicesNamed(abc), []]) {
+      const left = restWhereLeftOut(abc, barsIn, order), filled = left && pass([...edits, ...left.edits]);
+      if (!filled || compare(endsOf(filled.score)[0]!, ends[0]!) > 0) continue;
+      result = { ...filled, score: { ...filled.score, rests: left.rests } };
+      break;
+    }
   }
   if (result.score.problems.some((p) => p.message.startsWith(UNFINISHED_PAGE))) {
     // Most of its failures are slurs that end somewhere odd.

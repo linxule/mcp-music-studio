@@ -302,7 +302,7 @@ function parseNumber(
 
 function requiredPayload(q: URLSearchParams, key: string): string {
   const raw = q.get(key);
-  if (raw === null) {
+  if (!raw) {
     throw new ShareParamError(`Missing required query parameter "${key}".`, 400);
   }
   return decodeShareParam(raw);

@@ -39,13 +39,15 @@ export class Band {
     const notes = new Map<string, Player["notes"]>();
     let each = 0;
     for (const lane of lanes) {
+      // Several may share a line: then its name is nobody's.
+      const shared = new Set(lane.sounds.flatMap((n) => playedBy(lane, n)?.id ?? [])).size > 1;
       for (const n of lane.sounds) {
         const who = playedBy(lane, n);
         if (!who) continue;
         const { id, word, program, figure, pitch } = who, [low, high] = program === DRUMS || !lane.range ? [pitch, pitch] : lane.range.map(Math.round) as [number, number];
         const p = this.known.get(id) ?? { id, program, label: lane.name, named: true, figure, low, high, longest: 0, parts: [], seat: seatOf(n.sound, n.controls) };
         if (!p.parts.includes(lane.id)) p.parts.push(lane.id);
-        if (p.parts.length > 1) p.label = program === DRUMS ? "drums" : word;
+        if (shared || p.parts.length > 1) p.label = program === DRUMS ? "drums" : word;
         [p.low, p.high] = [Math.min(p.low, low), Math.max(p.high, high)];
         this.known.set(id, p);
         this.voices.set(`${id} ${program === DRUMS ? pitch : ""}`, n);

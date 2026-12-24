@@ -231,8 +231,20 @@ describe("GET /play", () => {
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
   });
 
-  it("400s on a malformed base64url payload", async () => {
-    const res = await get("/play?c=not%20base64%21");
+  it.each(["/play?c=%%%", "/play?c=", "/play?c=not%20base64%21", "/play?bpm=120", "/score?a=", "/score?a=%2F%2Fbad", "/p/NOT-AN-ID"])("a damaged link says so on a page of ours, and leads home: %s", async (link) => {
+    const res = await get(link), page = await res.text();
+    expect(res.status).toBe(400);
+    expect(res.headers.get("content-type")).toContain("text/html");
+    expect(res.headers.get("x-robots-tag")).toContain("noindex");
+    expect(page).toContain("data-paper");
+    expect(page).toContain("This link is damaged: please ask whoever sent it to send it again.");
+    expect(page).toMatch(/<a [^>]*href="\/"/);
+    expect(page).not.toMatch(/<script|Privacy|__SHARE_INIT__/);
+    expect(res.headers.get("content-security-policy")).toContain("default-src 'none'");
+  });
+
+  it("whoever posts a piece still gets plain words, and not a page", async () => {
+    const res = await get("/share", { method: "POST", body: "nope" }, { DOCS_CACHE: fakeKv().binding });
     expect(res.status).toBe(400);
     expect(res.headers.get("content-type")).toContain("text/plain");
   });
@@ -334,7 +346,9 @@ describe("GET /p/<id>", () => {
       DOCS_CACHE: fakeKv().binding,
     });
     expect(res.status).toBe(404);
-    expect(await res.text()).toContain("expired");
+    const page = await res.text();
+    expect(page).toContain("This link has expired: please ask whoever sent it for a new one.");
+    expect(page).toMatch(/<a [^>]*href="\/"/);
   });
 
   it.each([

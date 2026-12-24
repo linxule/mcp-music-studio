@@ -71,7 +71,7 @@ export function buildControls(places: { sentence: HTMLElement; status: HTMLEleme
   const ask = press("ask about it", "ask-selection-btn", "Send this passage to the chat with a question");
   const letGo = press("let go", "let-go");
   const stage = either("stage-toggle", "The instruments", ["Show the instruments", "Hide the instruments"]);
-  const fullscreen = either("fullscreen", "The whole window", ["Fill the window", "Back to the chat"]);
+  const fullscreen = either("fullscreen", "The whole window", ["Fill the window", () => (about.chat ? "Back to the chat" : "Back to the page")]);
   const room = either("room", "Room", ["turn the echo on", "turn the echo off"], "Notes ring out as in a room, or stop dead");
   const sound = choice("soundfont-select", "Sound", (Object.keys(SOUNDFONTS) as (keyof typeof SOUNDFONTS)[]).map((name) => [name, SOUNDFONTS[name].label, SOUND_WORDS[name]] as const));
   const source = el("a", { id: "source-link", className: "press", text: "source and licences", attrs: { href: SOURCE_URL } });

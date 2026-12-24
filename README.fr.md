@@ -10,18 +10,20 @@ Demandez de la musique dans un chat, et un groupe vient la jouer. Vous voyez qui
 
 [Voir le film, avec le son](https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4). Les instruments et leurs sons sont ceux du lecteur. Pour le film, nous avons choisi les places et déplacé la caméra nous-mêmes.
 
-Music Studio est un serveur MCP. MCP est un protocole standard permettant d'ajouter des outils à un assistant IA ; vous avez besoin d'une application de chat compatible, comme Claude. Dans Claude, claude.ai et les autres applications prenant en charge MCP Apps, le lecteur s'affiche dans le chat. Dans Claude Code et les autres applications en ligne de commande, vous obtenez un lien qui ouvre le lecteur dans votre navigateur ; pour un morceau plus long, l'IA demande d'abord votre accord, car ce lien enregistre le morceau en ligne.
+Music Studio est un serveur MCP. MCP est un protocole standard permettant d'ajouter des outils à un assistant IA ; tout agent et toute application de chat compatibles peuvent donc jouer : Claude, Codex, Antigravity, Cursor et bien d'autres. Dans Claude, claude.ai et les autres applications prenant en charge MCP Apps, le lecteur s'affiche dans le chat. Dans un terminal, par exemple avec Codex CLI ou Claude Code, vous obtenez un lien qui ouvre le lecteur dans votre navigateur ; pour un morceau plus long, l'IA demande d'abord votre accord, car ce lien enregistre le morceau en ligne.
 
 ## Démarrage rapide
 
-Ajoutez cette URL comme serveur MCP distant. Il n'y a rien à installer.
+Envoyez ceci à votre agent. Codex, Antigravity, Claude Code et d'autres vous demandent quelle version vous voulez, puis s'occupent de la configuration.
 
-```
-https://music-studio.linxule.com/mcp
+```text
+Ajoute le serveur MCP Music Studio à ta configuration, pour tous mes projets. Demande-moi d'abord lequel je veux :
+- hébergé, rien à installer : https://music-studio.linxule.com/mcp
+- sur mon ordinateur, avec Node 20.11 ou plus récent ; c'est le seul à exécuter le code de live coding pour le vérifier avant que je l'entende : npx -y mcp-music-studio --stdio (dans un terminal, ajoute --render-mode browser)
+Ensuite, joue-moi une valse lente pour cordes. Si je dois d'abord te redémarrer, dis-moi ce que je devrai te dire après.
 ```
 
-- **Claude et claude.ai :** ouvrez Paramètres, puis Connecteurs, ajoutez un connecteur personnalisé et collez l'URL.
-- **Claude Code :** lancez `claude mcp add --transport http music-studio https://music-studio.linxule.com/mcp`
+Dans une application de chat, vous ajoutez le serveur vous-même. Dans Claude et claude.ai, ouvrez Paramètres, puis Connecteurs, ajoutez un connecteur personnalisé et collez `https://music-studio.linxule.com/mcp`.
 
 Demandez ensuite de la musique avec vos propres mots, par exemple :
 
@@ -69,13 +71,13 @@ Paramètres, prompts et outils intégrés aux lecteurs : [outils et prompts](htt
 
 ## Lancer le serveur en local
 
-L'URL hébergée ne demande aucune configuration. Pour exécuter le serveur en local, utilisez npm :
+Quand votre agent vous pose la question, choisissez « sur mon ordinateur ». Pour l'ajouter à la main, donnez cette commande à votre application :
 
 ```bash
-claude mcp add music-studio -- npx -y mcp-music-studio --stdio
+npx -y mcp-music-studio --stdio
 ```
 
-Le lecteur va toujours chercher ses instruments et l'éditeur Strudel sur le web. Configuration pour Claude Desktop, Codex, Gemini CLI, VS Code, Cursor, Windsurf et autres environnements, modes de rendu et mode HTTP : [installation et configuration client](https://github.com/linxule/mcp-music-studio/blob/main/docs/install.md) (en anglais).
+Le lecteur va toujours chercher ses instruments et l'éditeur Strudel sur le web. Configuration manuelle pour Claude Code, Claude Desktop, Codex, Antigravity, VS Code, Cursor et autres environnements, modes de rendu et mode HTTP : [installation et configuration client](https://github.com/linxule/mcp-music-studio/blob/main/docs/install.md) (en anglais).
 
 ## En savoir plus
 

@@ -211,10 +211,10 @@ export function playersFrom(sounds: readonly Sound[], silent: (voice: number) =>
 }
 
 /** Where the music is. `begun`: this piece has been heard, whether or not it is playing now. */
-export interface Position { t: number; running: boolean; begun: boolean }
+export interface Position { t: number; running: boolean; begun: boolean; /** Paused, nothing is lit: so it is with the code and the lanes of a pattern, which the band stands over. */ dark?: boolean }
 
-/** Nothing has sounded yet, or the music is back at its beginning. Paused anywhere else, it stands on the notes it stopped at. */
-export const waiting = ({ t, running, begun }: Position) => !running && !(begun && t > 0);
+/** Nothing has sounded yet, or the music is back at its beginning. Paused anywhere else, a score stands on the notes it stopped at. */
+export const waiting = ({ t, running, begun, dark = false }: Position) => !running && (dark || !(begun && t > 0));
 
 /** A note lights for at least this long, so a staccato drum hit is seen. */
 export const MIN_LIT_SECONDS = 0.09;
