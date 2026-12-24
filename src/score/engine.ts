@@ -16,6 +16,12 @@ import { turns, type Piece } from "./lines.js";
 import { KEY_ENDS } from "./source.js";
 import { ZERO, add, approximate, mul, ratio, toNumber, type Ratio } from "./ratio.js";
 
+/**
+ * The engine keeps voices, maps and much else under the names they have in the tune. Whatever these are, nothing of it may stay
+ * on what every object has: other people's tunes are read in the same process.
+ */
+for (const name of Object.getOwnPropertyNames(Object.prototype)) Object.preventExtensions(Object(({} as Record<string, unknown>)[name]));
+
 /** The engine's units per whole note. */
 const WHOLE = 1536;
 /** Times are written back to this fraction of a unit, so sums and differences stay exact in a double. */
@@ -316,6 +322,11 @@ function* linked(symbol: AbcSymbol | undefined): Generator<AbcSymbol> {
 export const NARROW = 1.02;
 /** Thrown to leave a page that is going to be. Left to cut the lines itself, the engine loses notes, and on some words it never comes back. */
 const UNWANTED = new Error("This page is not wanted");
+/** With each voice, those that follow a `&` included, every note of the others takes longer. */
+const MOST_VOICES = 500;
+/** Steps above or below, and the width of a `y`: nothing that is music comes near. */
+const FARTHEST = 200, WIDEST = 5000;
+const TOO_MANY = new Error(`This is more than ${MOST_VOICES} voices, which is as much as can be read.`);
 
 export const UNFINISHED_PAGE = "The page could not be finished";
 
@@ -454,12 +465,21 @@ export function runEngine(written: string, listener: Listener): void {
 
   // What follows a `&` begins as a copy of its voice, with the sharp that is tied over the bar line there.
   const read = engine.new_note;
-  let known = 0;
+  let known = 0, seen = "";
   engine.new_note = function (...parsed) {
-    for (const voices = this.get_voice_tb(); known < voices.length; known++) if (voices[known]!.second) voices[known]!.acc_tie = null;
-    const parse = this.get_parse();
+    for (const voices = this.get_voice_tb(); known < voices.length; known++) {
+      if (known >= MOST_VOICES) throw TOO_MANY;
+      if (voices[known]!.second) voices[known]!.acc_tie = null;
+    }
+    const parse = this.get_parse(), { line } = parse;
+    // The engine halves a length until it is odd. One of many figures comes to nothing on the way, and is never odd.
+    if (line.buffer !== seen) seen = line.buffer = line.buffer.replace(/(?<=[A-Ga-gxz\]/^_][,']*)\d{8,}/g, (long: string) => "9999999".padStart(long.length, "0"));
     if (parse.pq !== told) parse.pq = Object.assign(told, parse.pq);
-    return read.apply(this, parsed);
+    const symbol = read.apply(this, parsed);
+    // A line is drawn for every step beside the staff, and paper is as wide as somebody asks for.
+    for (const note of symbol?.notes ?? []) note.pit = Math.max(-FARTHEST, Math.min(note.pit, FARTHEST));
+    if (symbol?.width) symbol.width = Math.min(symbol.width, WIDEST);
+    return symbol;
   };
   // A tempo that several voices write is one. The engine knows it by its time; but the notes of a tuplet have their full
   // length until it closes, and then the clock goes back, so that another tempo can come at the time of one before it.
@@ -485,6 +505,7 @@ export function runEngine(written: string, listener: Listener): void {
     engine.tosvg("score", source);
   } catch (error) {
     if (error === UNWANTED) return;
+    if (error === TOO_MANY) return listener.onProblem(TOO_MANY.message, true);
     // The engine has bugs of its own. If it fails in layout, what was read before then stands.
     listener.onProblem(parsed ? `${UNFINISHED_PAGE}: something in the notation trips the engraver.` : "The notation could not be read: something in it trips the parser.", !parsed);
     console.debug("abc2svg:", error);

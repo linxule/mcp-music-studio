@@ -67,6 +67,46 @@ describe("a broken score", () => {
       }
   });
 
+  it("cannot change the sign of a directive, so that the next one is not known", () => {
+    const long = `${"a".repeat(60)}b`;
+    for (const change of ["%%ss-pref $", "I:ss-pref $", " %%abcm2ps $", "%%\tss-pref   $%"]) for (const word of ["select", "tune", "voice"])
+      soon(500, () => readScore(`${change}\n%$${word} (a+)+$\nX:1\nT:${long}\nK:C\nV:1 name="${long}"\nCDEF|\n`), `${change} ${word}`);
+    for (const gap of ["\u2028", "\r", "\u00a0"]) soon(500, () => readScore(`%%select${gap}(a+)+$\nX:1\nT:${long}\nK:C\nCDEF|\n`), JSON.stringify(gap));
+  });
+
+  it("comes back, whatever number stands where", () => {
+    const numbers = ["99999999", String(2 ** 28), String(2 ** 35), "1" + "0".repeat(30), "9".repeat(400), "0".repeat(50)];
+    const places = ["C#", "C/#", "z#", "x#", "Z#", "[CE]#", "[C#E]", "{g#}C", "C#>D", "C,,#", "(#CDE", "(3:#:3CDE", "(3:2:#CDE", "[M:#/4]zC", "[M:4/#]zC", "[L:1/#]C", "[L:#]C", "[Q:1/4=#]C", "[Q:#/4=1]C", "y#C", "|:C|[1-# D:|", "[K:C octave=#]C"];
+    const lines = ["M:#/4", "L:#/1", "L:1/#", "Q:1/4=#", "m:~n=C#", "%%transpose #", "%%scale #", "%%barsperstaff #", "%%MIDI program #", "%%MIDI drum d #", "%%MIDI gchord f#", "V:1 stafflines=#", "V:1 octave=#"];
+    for (const n of numbers) {
+      for (const place of places) soon(500, () => read(`X:1\nL:1/4\nK:C\n${place.replace("#", n)}|\n`), `${place} ${n.slice(0, 12)}`);
+      for (const line of lines) soon(500, () => read(`X:1\n${line.replace("#", n)}\nK:C\n"Am"~C2 z|\n`), `${line} ${n.slice(0, 12)}`);
+    }
+    // What is only text stays as it is written.
+    expect(readScore('X:1\nT:12345678901\nL:1/4\nK:C\n"^12345678901"C4|\n')).toMatchObject({ title: "12345678901", voices: [{ notes: [{ text: ["12345678901"] }] }] });
+  });
+
+  it("comes back, whatever is in it thousands of times", () => {
+    for (const heap of ["\n", " \n", "%\n", "&C", "&z", "C&", "(", ")-", " ", "[V:1]C", "V:1\n", "\"Am\"", "!p!", "{g}", "\\"])
+      for (const [before, after] of [["K:C\nC|\n", "D|\n"], ["T:a", "b\nK:C\nC|\n"], ["K:C\nC|\nw:a", "b\n"]] as const)
+        soon(1500, () => checkScore(readScore(`X:1\nL:1/4\n${before}${heap.repeat(20_000 / heap.length)}${after}`)), `${JSON.stringify(heap)} after ${JSON.stringify(before)}`);
+    const { voices, problems } = readScore(`X:1\nL:1/4\nK:C\n${"C&".repeat(600)}C|\n`);
+    expect([voices, problems.map((p) => p.message).join()]).toEqual([[], expect.stringMatching(/more than 500 voices/)]);
+  });
+
+  it("leaves nothing behind for the next one, whatever its names are", () => {
+    const names = [...Object.getOwnPropertyNames(Object.prototype), "prototype", "length", "push"], words = ["map", "voicemap", "voice", "tune", "deco", "MIDI", "staves", "score", "textfont", "titlefont", "setfont-1", "writefields", "infoname", "user", "lock"];
+    const everybody = [Object.prototype, Array.prototype, Function.prototype, String.prototype, Object, Array, String, ...Object.values(Object.getOwnPropertyDescriptors(Object.prototype)).flatMap((d) => (typeof d.value === "function" ? [d.value as object] : []))];
+    const all = () => everybody.map((it) => Reflect.ownKeys(it).map(String).join()).join("\n"), plain = () => JSON.stringify(readScore('X:1\nM:4/4\nL:1/4\nK:C\nV:1\nC D !p!E "Am"F |\nw:la la la la\n'), (_, v: unknown) => (typeof v === "bigint" ? String(v) : v));
+    const before = all(), same = plain();
+    for (const name of [...names, "\\u005f_proto__"]) {
+      const lines = [...words.flatMap((word) => [`%%${word} ${name} C D`, `%%${word} C ${name} D`]), ...[..."ABCDFGHIMNOPQRSTUVWZmrsw"].flatMap((field) => [`${field}:${name} ${name}=1`, `${field}:C=${name}`]), `K:C ${name}=2 map=${name}`];
+      for (const line of lines) { read(`X:1\nT:t\n${line}\nK:C\nV:1\nC !${name}!D|\n`); read(`X:1\nT:t\nK:C\nC|\n${line}\n!${name}(!C D!${name})!|\n`); }
+      expect(all(), name).toBe(before);
+    }
+    expect(plain()).toBe(same);
+  });
+
   it("is refused, and quickly, if it asks for more music than anyone writes", () => {
     // The last two are small on the page: 99 times through 8,000 notes, and through 500 short sections.
     for (const abc of ["Z99999999|", "Z9999|".repeat(5000), "C|".repeat(12_000), `|:${"CDEF".repeat(2000)}|[1-99 C4:|]`, "|:C|[1-99 C4:|]\n".repeat(500), `|:${"Z99|".repeat(20)}|[1-99 C4:|]`]) {

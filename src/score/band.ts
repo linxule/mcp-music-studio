@@ -107,9 +107,12 @@ function hitsOf(steps: string): Hit[] {
   return hits;
 }
 
+/** A length as it is written, or what it is without one. Nothing has none at all, or more than anybody would write. */
+const long = (written: string | undefined, otherwise: number) => Math.min(Number(written) || otherwise, 9999);
+
 /** `%%MIDI gchord`: f bass, c chord, b both, z rest, G to K and g to k single notes; a number lengthens. It fills the bar. */
 function fromGchord(pattern: string): Hit[] {
-  const tokens = [...pattern.matchAll(/([a-zA-Z])(\d*)/g)].map((m) => ({ what: m[1]!, length: Number(m[2] || 1) }));
+  const tokens = [...pattern.matchAll(/([a-zA-Z])(\d*)/g)].map((m) => ({ what: m[1]!, length: long(m[2], 1) }));
   const total = tokens.reduce((sum, t) => sum + t.length, 0);
   let at = 0;
   return tokens.flatMap(({ what, length }) => {
@@ -122,7 +125,7 @@ function fromGchord(pattern: string): Hit[] {
 /** `%%MIDI drum d2zd/ 36 38 90 70`: the hits, then a drum for each, then a loudness for each. */
 function fromDrumLine([pattern = "", ...numbers]: string[], bars: number): (Hit & { drum: number; volume: number })[] {
   const tokens = [...pattern.matchAll(/([dz])(\d*)(\/?)(\d*)/g)].map((m) => ({
-    plays: m[1] === "d", length: ratio(Number(m[2] || 1), m[3] ? Number(m[4] || 2) : 1),
+    plays: m[1] === "d", length: ratio(long(m[2], 1), m[3] ? long(m[4], 2) : 1),
   }));
   const count = tokens.filter((t) => t.plays).length;
   if (!count || numbers.length !== 2 * count) return [];

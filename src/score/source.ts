@@ -112,7 +112,9 @@ function frame(abc: string): Edit[] {
  * A pattern with repeats in it can be made to run for hours, and ABC arrives in links;
  * one that merely names something is left alone.
  */
-const PICKS_BY_PATTERN = /^\s*(?:%%|I:)\s*(?:select|tune|voice)\b.*[(*+?{\\[]/;
+const PICKS_BY_PATTERN = /^\s*(?:%%|I:)\s*(?:select|tune|voice)\b.*[(*+?{\\[]/s;
+/** Another sign than `%%` for the lines after it: nobody needs one, and the line above would not know them. */
+const OTHER_SIGN = /^\s*(?:%%|I:)\s*(?:ss-pref|abcm2ps)\b/;
 
 export function tidy(author: string): Edit[] {
   const abc = plain(author);
@@ -126,7 +128,7 @@ export function tidy(author: string): Edit[] {
     if (!line.trim() && at > starts && at < ends) edits.push({ at, remove: 0, insert: "%" });
     const indent = /^\s+(?=%%|[A-Za-z]:)/.exec(line);
     if (/^\s*K:/.test(line) && keyed++) edits.push({ at, remove: 0, insert: `I:${KEY_ENDS}\n` });
-    if (PICKS_BY_PATTERN.test(line)) edits.push({ at, remove: 0, insert: "% " });
+    if (PICKS_BY_PATTERN.test(line) || OTHER_SIGN.test(line)) edits.push({ at, remove: 0, insert: "% " });
     else if (indent) edits.push({ at, remove: indent[0].length, insert: "" });
     const [tempo, lead, said] = /^(\s*Q:)(.*)$/.exec(line) ?? [];
     const pace = tempo && mendedTempo(said!, unit);
@@ -185,11 +187,19 @@ const goesOn = (line: string) =>
  * it has to be followed by something else than music.
  */
 function endOfTune(abc: string, from: number): number {
-  for (const { index } of abc.slice(from).matchAll(/\n(?=[ \t]*(?:\n|$))/g)) {
-    const next = abc.slice(from + index).split("\n").find((line) => line.trim() && !/^\s*%(?!%)/.test(line));
-    if (!next || !goesOn(next)) return from + index;
+  /** The first of the free lines since the last that says something. */
+  let free: number | null = null, at = from;
+  for (const line of abc.slice(from).split("\n")) {
+    if (at > from) {
+      if (/^[ \t]*$/.test(line)) free ??= at - 1;
+      else if (free !== null && line.trim() && !/^\s*%(?!%)/.test(line)) {
+        if (!goesOn(line)) return free;
+        free = null;
+      }
+    }
+    at += line.length + 1;
   }
-  return abc.length;
+  return free ?? abc.length;
 }
 
 /** The tune body: after the first `K:` line, to the end of the tune. */

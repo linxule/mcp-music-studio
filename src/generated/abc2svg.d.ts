@@ -30,6 +30,8 @@ export interface AbcSymbol {
   in_tuplet?: boolean;
   v?: number;
   /** `acc`: the accidental written in front of it. 1 sharp, -1 flat, 3 natural. */
+  /** Of a `y`, a free space. */
+  width?: number;
   notes?: { pit: number; acc?: number | number[]; midi: number; tie_ty?: number; a_dd?: { name: string }[] }[];
   a_dd?: { name: string }[];
   a_gch?: { type: string; text: string }[];
@@ -110,7 +112,7 @@ export class Abc {
   /** Width and height of words in the font that is set. */
   strwh(text: string): [number, number];
   /** `pq`: when each tempo was that is on the page already, by its mark. */
-  get_parse(): { istart: number; pq?: Record<string, number> };
+  get_parse(): { istart: number; line: { buffer: string }; pq?: Record<string, number> };
   get_tsfirst(): AbcSymbol | undefined;
   /** The width between the margins. */
   get_lwidth(): number;
