@@ -10,6 +10,7 @@
 
 import { oneLine, quoted, several, theirs } from "./theirs.js";
 import { GM_PROGRAM_SOUNDS } from "./gm-sounds.js";
+import { MAX_SOURCE_CHARS } from "./input-bounds.js";
 import { DRUMS } from "../sound/gm.js";
 import { notATune } from "../score/check.js";
 import { ZERO, add, equal, ratio, sub, toNumber, type Ratio } from "../score/ratio.js";
@@ -109,10 +110,13 @@ interface Slot {
 const gcd = (a: bigint, b: bigint): bigint => (b ? gcd(b, a % b) : a);
 const total = (slots: readonly Slot[]) => slots.reduce((sum, s) => add(sum, s.dur), ZERO);
 
+/** The finest division of a whole note in a pattern. */
+const FINEST = 2n ** 40n;
 /** `C4 D2 E2` in 4/4 becomes `c4@2 d4 e4`: each step weighted by the largest length that divides them all. */
 function weighted(slots: readonly Slot[]): string {
-  const common = slots.reduce((d, s) => (d * s.dur.d) / gcd(d, s.dur.d), 1n);
-  const lengths = slots.map((s) => (s.dur.n * common) / s.dur.d);
+  const common = slots.reduce((d, s) => (d > FINEST ? d : (d * s.dur.d) / gcd(d, s.dur.d)), 1n);
+  // Lengths that have nothing in common would need numbers as long as the tune.
+  const lengths = slots.map((s) => (common > FINEST ? BigInt(Math.max(1, Math.round(toNumber(s.dur) * Number(FINEST)))) : (s.dur.n * common) / s.dur.d));
   const unit = lengths.reduce(gcd);
   return slots.map((s, i) => (lengths[i]! === unit ? s.text : `${s.text}@${lengths[i]! / unit}`)).join(" ");
 }
@@ -386,6 +390,8 @@ export function convertAbcToStrudel(args: AbcToStrudelArgs, score: Score): AbcTo
     lines.push(`stack(${[...names, ...beside.map((it) => it.name)].join(", ")})`);
   } else lines.push(beside.length ? `stack(\n  ${[written(lead), ...beside.map((it) => it.line)].join(",\n  ")}\n)` : written(lead));
   const code = lines.join("\n");
+  if (code.length > MAX_SOURCE_CHARS)
+    return { ok: false, error: `As a pattern this is ${code.length.toLocaleString("en")} characters long, and play-live-pattern takes ${MAX_SOURCE_CHARS.toLocaleString("en")}. ${parts.length > 1 ? "Convert one voice with `voice`, or" : "Convert"} a part of the tune.` };
 
   const which = parts.length > 1 ? `${parts.length === voices.length ? `all ${parts.length}` : `${parts.length} of ${voices.length}`} voices` : `voice ${lead.n} of ${voices.length}`;
   const header =

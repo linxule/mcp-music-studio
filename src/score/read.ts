@@ -129,8 +129,11 @@ function nameOf({ pit, acc }: Written): string {
   const mark = acc === 1 ? "^" : acc === -1 ? "_" : acc === 3 ? "=" : "";
   return mark + (octave > 0 ? letterOf(pit).toLowerCase() + "'".repeat(octave - 1) : letterOf(pit) + ",".repeat(-octave));
 }
-const metreOf = (written: { top: string; bot?: string }[] | undefined) =>
-  written?.map((m) => (m.bot ? `${m.top}/${m.bot}` : m.top)).join("") || "none";
+/** A bar of a thousand beats, or of four and a half, is none that a band could play. */
+const metreOf = (written: { top: string; bot?: string }[] | undefined) => {
+  const metre = written?.map((m) => (m.bot ? `${m.top}/${m.bot}` : m.top)).join("") || "none";
+  return /\d{4}|\./.test(metre) ? "none" : metre;
+};
 
 /** More than anybody writes, repeats and all. `Z99999999` is nine characters, and `|1-99` can stand after a page of notes. */
 const MOST_BARS = 5_000;
@@ -151,7 +154,7 @@ function typedFor({ text, origin }: Source, past: number, from: number, end: num
   return /\[V:|\nV:/.test(withoutWords(text.slice(start, end))) ? {} : { text: { start: origin(start), end: origin(end) } };
 }
 
-function readVoice(voice: Parsed["voices"][number], player: typeof voice, index: number, { times, directives }: Parsed, source: Source, tooLong: () => void) {
+function readVoice(voice: Parsed["voices"][number], player: typeof voice, index: number, { times, directives }: Parsed, source: Source, tooLong: () => void, room: { notes: number }) {
   const out: ScoreVoice = { id: voice.id, name: voice.nm ?? "", over: null, plays: [], bars: [], notes: [] };
   const tempo: Score["tempo"] = [];
   const programs = directives.filter((d) => d.command === "program" && (d.voice === null || d.voice === player.id))
@@ -242,7 +245,7 @@ function readVoice(voice: Parsed["voices"][number], player: typeof voice, index:
       last = s.iend;
       // `Z4` is one symbol and four bars.
       const bars = s.type === TYPE.MREST ? Math.max(1, s.nmeas ?? 1) : 1;
-      if (out.bars.length + bars > MOST_BARS) {
+      if (out.bars.length + bars > MOST_BARS || (room.notes -= bars) < 0) {
         tooLong();
         break;
       }
@@ -309,12 +312,13 @@ function parse(abc: string, edits: Edit[], format = "", page?: string[], drawn?:
     },
     onParsed(parsed) {
       let within = true;
+      const room = { notes: MOST_NOTES };
       // What follows a `&` is a voice of its own to the engine. Whoever plays the line it is over plays it too.
       const player = (voice: Parsed["voices"][number]): typeof voice => {
         const over = parsed.voices.find((v) => v.voice_down === voice);
         return over ? player(over) : voice;
       };
-      const read = parsed.voices.map((v, i) => readVoice(v, player(v), i, parsed, source, () => { within = false; }));
+      const read = parsed.voices.map((v, i) => readVoice(v, player(v), i, parsed, source, () => { within = false; }, room));
       const tempo: Score["tempo"] = [];
       let bare: string | undefined; // Words with no number of their own, at the place of the last one
       for (const next of read.flatMap((r) => r.tempo).sort((a, b) => compare(a.at, b.at))) {

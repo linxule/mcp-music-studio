@@ -126,7 +126,8 @@ export class Abc {
   out_sxsy(x: number, between: string, y: number): void;
   ah(height: number): number;
 }
-export const abc2svg: { version: string; [name: string]: unknown };
+/** What all engines share. */
+export const abc2svg: { version: string; font_tb: unknown[]; font_st: Record<string, number>; [name: string]: unknown };
 
 /** From here on every loop of the engine together may take so many turns; then it throws. */
 export function allow(turns: number): void;

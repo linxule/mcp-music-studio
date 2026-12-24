@@ -150,6 +150,15 @@ describe("a broken score", () => {
       });
     });
 
+  it("is played in a moment too, whatever its metre is and what it asks of its band", () => {
+    const metres = ["M:9999999/4", "M:9999999/8", "M:4/4.5/8", "M:1000/1"], patterns = [`%%MIDI gchord ${"c".repeat(30_000)}`, "%%MIDI drumbars 1.5\n%%MIDI drum d 36 90", "%%MIDI drumbars 0\n%%MIDI drum dz/0d 36 38 90 70", "%%MIDI gchord f0c0", `%%MIDI gchord f${"9".repeat(400)}`];
+    for (const head of [...metres, ...patterns]) for (const style of ["rock", undefined] as const)
+      soon(3000, () => soundsOf(arrange(readScore(`X:1\nL:1/4\n${head}\nK:C\n"C"${"C|".repeat(2000)}\n`), { ...(style ? { style } : {}), countIn: 1 })), `${head.slice(0, 40)} ${style}`);
+    // Whoever adds an ornament to everything is played without, once there are more strokes than anybody hears.
+    const graces = soon(3000, () => soundsOf(arrange(readScore(`X:1\nK:C\n|:{${"g".repeat(20_000)}}C${":".repeat(98)}|\n`))));
+    expect(graces.length).toBeLessThan(400_000);
+  });
+
   it("keeps its music when a tuplet is never finished, in one voice or two", () => {
     expect(read("X:1\nL:1/8\nK:C\nV:1\n(3CD|\nV:2\nCDEF|\n").notes).toEqual([2, 4]);
     expect(read("X:1\nL:1/8\nK:C\n(5::3AB&B|\n").notes).toEqual([2, 1]);

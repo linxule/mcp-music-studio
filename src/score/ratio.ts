@@ -9,12 +9,17 @@ const gcd = (a: bigint, b: bigint): bigint => {
   return a < 0n ? -a : a;
 };
 
+/** The finest division of a whole note that is kept exactly. */
+const FINEST = 2n ** 256n;
+
 export function ratio(n: bigint | number, d: bigint | number = 1n): Ratio {
   let num = BigInt(n);
   let den = BigInt(d);
   if (den === 0n) throw new RangeError("ratio with a zero denominator");
   if (den < 0n) [num, den] = [-num, -den];
   const g = gcd(num, den) || 1n;
+  // Lengths that have nothing in common grow with every note. No music comes near.
+  if (den / g > FINEST) return approximate(Number(num / (den >> 64n)) / 2 ** 64);
   return { n: num / g, d: den / g };
 }
 

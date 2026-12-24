@@ -10,7 +10,7 @@
  *   - a line too wide for the page is turned over where `lines.ts` says.
  */
 import { quoted } from "../shared/theirs.js";
-import { Abc, allow, type AbcFont, type AbcSymbol, type AbcSystem, type AbcVoice } from "../generated/abc2svg.js";
+import { Abc, abc2svg, allow, type AbcFont, type AbcSymbol, type AbcSystem, type AbcVoice } from "../generated/abc2svg.js";
 import { DRUM_NAMES } from "../sound/gm.js";
 import { turns, type Piece } from "./lines.js";
 import { KEY_ENDS } from "./source.js";
@@ -69,6 +69,8 @@ export const units = (x: number): Ratio => (Number.isInteger(x) ? ratio(x, WHOLE
 const onGrid = (r: Ratio): number => Math.round(toNumber(r) * WHOLE * GRID) / GRID;
 
 const ONE = ratio(1);
+/** Tuplets in tuplets. */
+const DEEPEST = 9;
 /** Two times of the engine's are the same. */
 const EXACT = 1e-3;
 const counts = (s: AbcSymbol): boolean => s.type === TYPE.NOTE || s.type === TYPE.REST;
@@ -83,7 +85,7 @@ function whole(first: AbcSymbol): { longer: Ratio; tuplets: number } {
   const open: { left: number; scale: number }[] = [];
   let [written, length, tuplets] = [0, 0, 0];
   for (let s: AbcSymbol | undefined = first; s; s = s.next) {
-    for (const t of s.tp ?? []) open.push({ left: t.ro, scale: t.q / t.p }), tuplets++;
+    for (const t of (s.tp ?? []).slice(-DEEPEST)) open.push({ left: t.ro, scale: t.q / t.p }), tuplets++;
     if (!counts(s)) continue;
     written += open.reduce((d, t) => d * t.scale, s.dur_orig ?? 0);
     length += s.dur ?? 0;
@@ -113,7 +115,7 @@ function timeVoices(voices: AbcVoice[]): Map<AbcSymbol, Timed> {
       else if (!open.length && !exact.has(time)) exact.set(time, at);
       if (!open.length) rounding = EXACT;
       if (s.tp && !open.length) ({ longer, tuplets: rounding } = whole(s));
-      for (const t of s.tp ?? []) open.push({ left: t.ro, scale: ratio(t.q, t.p) });
+      for (const t of (s.tp ?? []).slice(-DEEPEST)) open.push({ left: t.ro, scale: ratio(t.q, t.p) });
       // The last note of an unfinished tuplet has no length at all; it gets the one it was written with.
       const asWritten = Number.isFinite(s.dur_orig) ? s.dur_orig : undefined;
       const lost = s.dur !== undefined && !Number.isFinite(s.dur);
@@ -330,6 +332,8 @@ const MOST_TURNS = 60e6;
 const MOST_VOICES = 500;
 /** With the repeats written out it may be as many again. More than that, and nobody waits for the page. */
 export const MOST_NOTES = 50_000;
+/** Letters in all directives together, and staves in all their systems. */
+const MOST_SAID = 500_000, MOST_STAVES = 20_000;
 class TooMany extends Error {}
 
 export const UNFINISHED_PAGE = "The page could not be finished";
@@ -357,6 +361,9 @@ const ADVICE: [message: RegExp, advice: string][] = [
 
 export function runEngine(written: string, listener: Listener): void {
   allow(MOST_TURNS);
+  // All engines share the lists of fonts, and each tune would leave a few in them.
+  abc2svg.font_tb.length = 0;
+  abc2svg.font_st = {};
   const source = written.replaceAll(THEIRS, " ").replaceAll(OURS, " ");
   const directives: Directive[] = [];
   let times = new Map<AbcSymbol, Timed>();
@@ -410,10 +417,13 @@ export function runEngine(written: string, listener: Listener): void {
   const firstLabel = source.search(/^V:|\[V:/m);
   const header = source.search(/^K:/m);
   const directive = engine.do_pscom;
+  let said = 0, staves = 0;
   engine.do_pscom = function (text) {
     const [name, command, ...params] = text.trim().split(/\s+/);
-    // It would call whatever the engine has under that name.
-    if (name === "loadjs") return;
+    // One letter may stand for a whole directive (`U:`), and be there many times.
+    if ((said += text.length) > MOST_SAID || (/^\s*(?:score|staves|staffbreak)\b/.test(text) && (staves += this.get_voice_tb().length + 1) > MOST_STAVES)) throw new TooMany("This has more directives than can be read.");
+    // The first would call whatever the engine has under a name, and the second writes where all tunes read.
+    if (name === "loadjs" || name === "chordalias") return;
     if (name === KEY_ENDS) {
       const { acc, ckey } = this.get_curvoice() ?? {};
       acc?.forEach((sharps, pitch) => { if (sharps === ckey?.k_map?.[pitch % 7]) delete acc[pitch]; });
@@ -515,7 +525,7 @@ export function runEngine(written: string, listener: Listener): void {
   };
 
   try {
-    engine.tosvg("score", source);
+    engine.tosvg("score", source.endsWith("\n") ? source : `${source}\n`); // without it `%%tune` on the last line begins again at the first
   } catch (error) {
     if (error === UNWANTED) return;
     if (error instanceof TooMany) return listener.onProblem(error.message, true);

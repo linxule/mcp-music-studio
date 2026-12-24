@@ -83,7 +83,7 @@ function mendedTempo(said: string, [n, d]: [number, number]): string | null {
   if (/^\s*("[^"]*"\s*)?((\d+\/\d+\s+)*\d+\/\d+\s*=\s*\d+(\.\d+)?\s*)?("[^"]*"\s*)?$/.test(text)) return null;
   const words = text.match(/"[^"]*"/g) ?? [];
   const bare = text.replace(/"[^"]*"/g, " ");
-  const pace = (/=\D*(\d+(?:\.\d+)?)/.exec(bare) ?? /(?<![\d/])(\d{2,3}(?:\.\d+)?)(?![\d/])/.exec(bare))?.[1];
+  const pace = (/=[^\d=]*(\d+(?:\.\d+)?)/.exec(bare) ?? /(?<![\d/])(\d{2,3}(?:\.\d+)?)(?![\d/])/.exec(bare))?.[1];
   if (!pace) return null;
   const [, sign, dot] = new RegExp(`(${Object.keys(NOTE_SIGNS).join("|")})\\s*(\\.?)`, "u").exec(bare) ?? [];
   const [top, bottom] = (sign ? NOTE_SIGNS[sign]! : /\d+\/\d+/.exec(bare)?.[0] ?? "1/4").split("/").map(Number) as [number, number];
@@ -113,6 +113,8 @@ function frame(abc: string): Edit[] {
  * finds nothing here (scripts/build-engine.mjs), so it is left out; one that merely names something is left alone.
  */
 const PICKS_BY_PATTERN = /^\s*(?:%%|I:)\s*(?:select|tune|voice)\b.*[(*+?{\\[]/;
+/** A macro, or a letter with a meaning of its own, that stands for a page of music each time it is there. */
+const HEAPED = /^\s*(?:%%\s*abc )?(?:[mU+]:|%%\s*user\b).{300}/;
 
 export function tidy(author: string): Edit[] {
   const abc = plain(author);
@@ -126,7 +128,7 @@ export function tidy(author: string): Edit[] {
     if (!line.trim() && at > starts && at < ends) edits.push({ at, remove: 0, insert: "%" });
     const indent = /^\s+(?=%%|[A-Za-z]:)/.exec(line);
     if (/^\s*K:/.test(line) && keyed++) edits.push({ at, remove: 0, insert: `I:${KEY_ENDS}\n` });
-    if (PICKS_BY_PATTERN.test(line)) edits.push({ at, remove: 0, insert: "% " });
+    if (PICKS_BY_PATTERN.test(line) || HEAPED.test(line)) edits.push({ at, remove: 0, insert: "% " });
     else if (indent) edits.push({ at, remove: indent[0].length, insert: "" });
     const [tempo, lead, said] = /^(\s*Q:)(.*)$/.exec(line) ?? [];
     const pace = tempo && mendedTempo(said!, unit);
@@ -238,16 +240,17 @@ export const voicesNamed = (abc: string): string[] => [...new Set([...abc.matchA
  */
 export function restWhereLeftOut(abc: string, barsIn: (voice: string, from: number, to: number) => number, order: readonly string[]): { edits: Edit[]; rests: { voice: string; bars: number }[] } | null {
   const page = systems(parts(abc), order);
+  const longest = page.map((system) => Math.max(...[...system.values()].map((p) => barsIn(p.voice, p.from, p.to))));
   const voices = new Set(page.flatMap((s) => [...s.keys()]));
   const edits: Edit[] = [];
   const rests: { voice: string; bars: number }[] = [];
   for (const voice of voices) {
     let missing = 0;
     let total = 0;
-    for (const system of page) {
+    for (const [i, system] of page.entries()) {
       const part = system.get(voice);
       if (!part) {
-        missing += Math.max(...[...system.values()].map((p) => barsIn(p.voice, p.from, p.to)));
+        missing += longest[i]!;
         continue;
       }
       if (missing) edits.push({ at: firstMusic(abc, part), remove: 0, insert: `Z${missing}|` });

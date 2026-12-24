@@ -916,4 +916,12 @@ describe("the first mid-bar chord stays where it was written (Codex #15)", () =>
     const result = ok('X:1\nT:t\nM:4/4\nL:1/4\nK:C\n"G7"C D E F|');
     expect(result.chords).toEqual(["G7"]);
   });
+
+  it("is never longer than a pattern may be, and says what to do then", () => {
+    const long = `X:1\nM:4/4\nL:1/8\nK:C\n${"CDEF GABc|".repeat(3000)}`, result = convertAbcToStrudel({ abcNotation: long }, readScore(long));
+    expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/characters long, and play-live-pattern takes 65,536\. Convert a part of the tune/) });
+    // Lengths that have nothing in common are written nearly as they are, in a few figures each.
+    const odd = `X:1\nL:1/1\nK:C\n${[1031, 1033, 1039, 1049, 1051, 1061, 1063, 1069, 1087].map((n) => `C99/${n}`).join("")}|\n`, near = convertAbcToStrudel({ abcNotation: odd }, readScore(odd));
+    expect(near.ok && near.code.length).toBeLessThan(400);
+  });
 });

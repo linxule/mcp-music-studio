@@ -41,8 +41,8 @@ const TRILL = 0.075;
 const CUT = 0.05;
 /** Seconds of trilling or bowing after which anyone would stop. */
 const TIRED = 60;
-/** After this many sounds in one voice, trills and tremolos are played as plain notes. */
-const MOST_SOUNDS = 100_000;
+/** After this many sounds, trills, tremolos and grace notes are left out. */
+const MOST_SOUNDS = 300_000;
 
 interface Stroke {
   at: number;
@@ -102,11 +102,11 @@ export function levelAt(points: PlannedVoice["loudness"], t: number): number {
 }
 
 export function soundsOf(performance: Performance): Sound[] {
+  let count = 0;
   const sounds = performance.voices.flatMap((voice, v) => {
     const level = (t: number) => amplitude(levelAt(voice.loudness, t) - UNMARKED);
-    let count = 0;
     return voice.notes.flatMap((note) => {
-      const strokes = strokesOf(count < MOST_SOUNDS ? note : { ...note, tremolo: false, ornament: null });
+      const strokes = strokesOf(count < MOST_SOUNDS ? note : { ...note, tremolo: false, ornament: null, grace: [] });
       count += strokes.length * note.pitches.length;
       return strokes.flatMap((stroke, i) => {
         const at = note.start + stroke.at;

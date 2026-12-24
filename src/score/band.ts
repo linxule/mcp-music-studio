@@ -107,12 +107,14 @@ function hitsOf(steps: string): Hit[] {
   return hits;
 }
 
+/** Of a pattern for one bar, and of all that somebody in the band plays. */
+const MOST_SIGNS = 200, MOST_STRUCK = 100_000;
 /** A length as it is written, or what it is without one. Nothing has none at all, or more than anybody would write. */
 const long = (written: string | undefined, otherwise: number) => Math.min(Number(written) || otherwise, 9999);
 
 /** `%%MIDI gchord`: f bass, c chord, b both, z rest, G to K and g to k single notes; a number lengthens. It fills the bar. */
 function fromGchord(pattern: string): Hit[] {
-  const tokens = [...pattern.matchAll(/([a-zA-Z])(\d*)/g)].map((m) => ({ what: m[1]!, length: long(m[2], 1) }));
+  const tokens = [...pattern.slice(0, MOST_SIGNS).matchAll(/([a-zA-Z])(\d*)/g)].map((m) => ({ what: m[1]!, length: long(m[2], 1) }));
   const total = tokens.reduce((sum, t) => sum + t.length, 0);
   let at = 0;
   return tokens.flatMap(({ what, length }) => {
@@ -124,7 +126,7 @@ function fromGchord(pattern: string): Hit[] {
 
 /** `%%MIDI drum d2zd/ 36 38 90 70`: the hits, then a drum for each, then a loudness for each. */
 function fromDrumLine([pattern = "", ...numbers]: string[], bars: number): (Hit & { drum: number; volume: number })[] {
-  const tokens = [...pattern.matchAll(/([dz])(\d*)(\/?)(\d*)/g)].map((m) => ({
+  const tokens = [...pattern.slice(0, MOST_SIGNS).matchAll(/([dz])(\d*)(\/?)(\d*)/g)].map((m) => ({
     plays: m[1] === "d", length: ratio(long(m[2], 1), m[3] ? long(m[4], 2) : 1),
   }));
   const count = tokens.filter((t) => t.plays).length;
@@ -334,7 +336,7 @@ export function withBand(score: Score, name?: StyleName, count = 0): Score {
 
   const parts = { bass: [] as ScoreNote[], chords: [] as ScoreNote[], drums: [] as ScoreNote[] };
   const strike = (part: keyof typeof parts, bar: number, at: Ratio, dur: Ratio, pitches: number[], program: number, volume: number) =>
-    void parts[part].push(sounded({ voice: score.voices.length + Object.keys(parts).indexOf(part), bar, at, dur, pitches, program, volume }));
+    void (parts[part].length < MOST_STRUCK && parts[part].push(sounded({ voice: score.voices.length + Object.keys(parts).indexOf(part), bar, at, dur, pitches, program, volume })));
 
   const symbols = chart?.notes.filter((note) => note.chord) ?? [];
   let nextSymbol = 0;
@@ -359,7 +361,7 @@ export function withBand(score: Score, name?: StyleName, count = 0): Score {
     const line = told(bar.at, "drum");
     if (!pickup && told(bar.at, "drumon", "drumoff")?.command !== "drumoff") {
       if (line) {
-        const bars = Math.max(1, number(bar.at, "drumbars", 1));
+        const bars = Math.max(1, Math.min(Math.round(number(bar.at, "drumbars", 1)) || 1, 99));
         const turn = drumsSince++ % bars;
         for (const hit of fromDrumLine(line.params, bars)) {
           const from = sub(hit.from, ratio(turn));
