@@ -63,6 +63,7 @@ describe("…and still names every optional module", () => {
     ["controls the user plays", /faders/, "'interactive'"],
     ["sensors", /tilt and mic/, "'interactive'"],
     ["controls the AI draws", /grids you draw/, "'interactive'"],
+    ["the listener's own sounds", /own sounds.*mine.*my_\*/, "'sounds'"],
     ["complete pieces", /complete pieces/, "'gallery'"],
     ["live sessions", /live sessions/, "session: true"],
     ["sharing", /share/, "create-share-link"],

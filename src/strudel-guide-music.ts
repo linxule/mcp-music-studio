@@ -202,7 +202,25 @@ VCSL, instruments from the whole world, free to use:
 Many play an octave above what you write: all winds here but the didgeridoo, everything plucked but harp, balafon,
 kalimba, vibraphone, handchimes, wineglass, kawai, pipeorgan_quiet and organ_full; clavisynth two. The drums and the small ones are recorded far too quietly. darbuka, cajon and shaker_large take a gain of 2 beside a
 kick; for conga, bongo, cowbell, woodblock, tambourine, cabasa and guiro take the kit hands, where they are at their level. marimba, glockenspiel and timpani are heard only with .bank("studio").
-They ring to their own end unless you set .clip(1) or .release(.2).`,
+They ring to their own end unless you set .clip(1) or .release(.2).
+
+## Your own sounds (mine, my_*)
+The listener can load a file, record a few seconds from the microphone, or turn a score of ours into a sound.
+It stays on their device and is kept there. The first is called mine; each one after that takes my_<title>
+("Kitchen door.wav" becomes my_kitchen_door). Use them in s() like any other sound, with no .bank():
+
+s("mine")                                               // one hit per bar
+s("my_door ~ mine ~")                                   // several own sounds together
+s("mine").slice(4, "0 2 1 3")                           // rearrange four cuts (.splice() keeps them in tempo)
+s("mine").slice([0, .25, .52, .78], "0 2 1 3")          // or at detected cut points
+note("c3 e3 g3").s("mine")                              // when the sound has a detected pitch
+
+On another device, or without that sound loaded, a plain knock or tone stands in so the rhythm and tune are
+still heard. To carry a short recording inside the code itself so the piece works anywhere, including strudel.cc,
+put a samples() line with a data URI before the pattern (the player can write this line for you):
+
+samples({ mine: 'data:audio/wav;base64,...' })          // drum or one-shot
+samples({ mine: { c4: 'data:audio/wav;base64,...' } })  // pitched, keyed by its root note`,
 
   effects: String.raw`# Sound shaping and effects
 
