@@ -9,6 +9,7 @@ import { inSpace } from "../src/stage/hold";
 import { axesOf, framed, moved, placed, type Shot } from "../src/stage/ink/space";
 import { cross, dot, scale, sub, type Vec3 } from "../src/stage/solids";
 import { wordsOf, write } from "../src/stage/words";
+import { range } from "./helpers/stage-harness";
 
 const pan = steelpan(), [MID, , OPEN] = pan.rim!, TOWARD = cross(OPEN, [1, 0, 0]);
 /** It is tipped. As it would be level, from the middle of its rim: to the player's right, toward them, and up. */
@@ -16,7 +17,6 @@ const level = (p: readonly number[]): Vec3 => { const v = sub(p as Vec3, MID); r
 /** Where a note is, seen from above: how far from the middle, and how many degrees round from whoever plays to their right. */
 const placeOf = (p: number, on = pan) => { const [x, y] = level(on.parts.find((q) => q.key === `k${p}`)!.decals[0]!.o); return { x, y, r: Math.hypot(x, y), deg: (Math.atan2(x, y) * 180) / Math.PI }; };
 const apart = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
-const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
 describe("a steel pan", () => {
   it("has C nearest to whoever plays, G at their right, and round each ring a fifth from note to note", () => {
@@ -63,9 +63,9 @@ describe("a steel pan", () => {
     const over = (p: readonly number[]) => { const [x, y, z] = level(p), r = Math.hypot(x, y); return r < R ? z - (bottom + ball - Math.sqrt(ball * ball - r * r)) : r < 29.5 ? z : 99; };
     const note = (pitch: number, start: number) => ({ pitch, start, end: start + 0.4, loud: 0.8, volume: 1 }) as unknown as StageNote;
     for (const a of range(60, 88)) for (const b of range(60, a - 1)) {
-      const sticks = new Sticks(pan, [note(a, 0), note(b, 0), note(b, 0.5), note(a, 0.75), note(b, 1)], steelpans.struck!), [left, right] = sticks.at(0) as [{ tip: readonly number[] }, { tip: readonly number[] }];
-      expect(left.tip[0]! - right.tip[0]!, `${a} and ${b}`).toBeLessThan(0.1);
-      for (const p of [a, b]) expect(Math.min(...[left, right].map(({ tip }) => Math.hypot(level(tip)[0] - placeOf(p).x, level(tip)[1] - placeOf(p).y))), `${p}`).toBeLessThan(1);
+      const sticks = new Sticks(pan, [note(a, 0), note(b, 0), note(b, 0.5), note(a, 0.75), note(b, 1)], steelpans.struck!), [left, right] = sticks.at(0);
+      expect(left!.tip[0] - right!.tip[0], `${a} and ${b}`).toBeLessThan(0.1);
+      for (const p of [a, b]) expect(Math.min(...[left!, right!].map(({ tip }) => Math.hypot(level(tip)[0] - placeOf(p).x, level(tip)[1] - placeOf(p).y))), `${p}`).toBeLessThan(1);
       for (let t = -0.2; t < 1.4; t += 0.05) for (const { tip, along } of sticks.at(t)) for (let l = 0; l < 19; l += 2) expect(over([0, 1, 2].map((k) => tip[k]! + along[k]! * l)), `${a} and ${b} at ${t.toFixed(2)}, ${l} cm up`).toBeGreaterThan(0.4);
     }
   });

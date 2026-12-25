@@ -7,9 +7,10 @@ import type { Palette } from "../src/stage/ink/ink";
 import { INKS } from "../src/stage/ink/mesh";
 import { PlainRenderer } from "../src/stage/ink/raster";
 import { Scene } from "../src/stage/scene";
-import { sub, type Vec3 } from "../src/stage/solids";
+import { sub } from "../src/stage/solids";
 import { playersFrom } from "../src/stage/stage-model";
 import { cornersOf } from "./helpers/corners";
+import { middle, range } from "./helpers/stage-harness";
 
 /** Dots across, and up: the instrument fills them. */
 const SIZE = 280;
@@ -27,7 +28,7 @@ function unseen(program: number, notes: readonly number[], others: readonly numb
   const players = playersFrom([...notes.map((pitch, i) => sound(i, 0, program, pitch, i)), ...others.map((program, i) => sound(900 + i, 1 + i, program, 62, 0))]);
   const scene = new Scene(players, 1.8), camera = new Camera(scene.seats, players, 17 + 6 * (scene.rows - 1)), seat = scene.seats.find((s) => s.player.id === players[0]!.id)!, { thing } = seat;
   camera.aspect = 1.8;
-  const { eye } = shotOf(camera.view(0, false)), hull = cornersOf(seat), at = [0, 1, 2].map((k) => hull.reduce((sum, p) => sum + p[k]!, 0) / hull.length) as unknown as Vec3;
+  const { eye } = shotOf(camera.view(0, false)), hull = cornersOf(seat), at = middle(hull);
   const shot = { eye, at, lens: Math.max(...hull.map((p) => Math.hypot(...sub(p, at)))) / Math.hypot(...sub(eye, at)) };
   const renderer = new PlainRenderer(canvas() as unknown as HTMLCanvasElement), light = renderer.light.bind(renderer), pose = renderer.pose.bind(renderer);
   renderer.most = SIZE * SIZE; renderer.show([scene.things[thing]!]);
@@ -44,9 +45,9 @@ describe("every usual note is seen from afar", () => {
   const seen = new Set<string>();
   it.each(INSTRUMENTS.map((i) => [i.kind, i.programs] as const))("%s", (_, programs) => {
     for (const [program, [low, high]] of Object.entries(programs)) {
-      const range = Array.from({ length: high - low + 1 }, (_, i) => low + i);
+      const usual = range(low, high);
       // Every note there is, and only the white ones: a kalimba is another one then.
-      for (const notes of [range, range.filter((p) => ![1, 3, 6, 8, 10].includes(p % 12))]) {
+      for (const notes of [usual, usual.filter((p) => ![1, 3, 6, 8, 10].includes(p % 12))]) {
         const what = `${keyOf(playersFrom(notes.map((pitch, id) => ({ id, voice: 0, program: Number(program), pitch, at: id, hold: 1, release: 0.1, gain: 1, fades: 1 })))[0]!)} ${low} ${high}`;
         if (!seen.has(what)) for (const others of [[], [40, 0]]) expect(unseen(Number(program), notes, others), `program ${program}${others.length ? " in a trio" : " alone"}`).toEqual([]);
         seen.add(what);

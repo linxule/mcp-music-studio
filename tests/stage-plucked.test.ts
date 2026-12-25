@@ -57,7 +57,7 @@ describe("the banjo", () => {
 
 it("strings that all begin at the nut are stopped as before", () => {
   const guitar = [40, 45, 50, 55, 59, 64];
-  for (const chord of [[48, 52, 55], [40], [64, 67, 72], [43, 47, 50, 55, 59, 67], [76]]) expect(assignStops(chord, guitar, 12, [])).toEqual(assignStops(chord, guitar, 12));
+  for (const chord of [[48, 52, 55], [40], [64, 67, 72], [43, 47, 50, 55, 59, 67], [76]]) expect(assignStops(chord, guitar, 12, { from: [] })).toEqual(assignStops(chord, guitar, 12));
 });
 
 describe("the shamisen", () => {

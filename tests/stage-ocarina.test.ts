@@ -4,9 +4,9 @@ import { fingeringFor } from "../src/stage/fingerings";
 import type { Figure } from "../src/stage/figures/common";
 import { OCARINAS, OCARINA_HOLES, ocarina, ocarinaFor } from "../src/stage/figures/ocarina";
 import { SHAKUHACHIS, shakuhachi, shakuhachiFor } from "../src/stage/figures/shakuhachi";
+import { middle } from "./helpers/stage-harness";
 
 const keysOf = (fig: Figure) => [...new Set(fig.parts.flatMap((p) => p.key ?? []))];
-const middle = (fig: Figure, key: string) => { const { min, max } = fig.parts.find((p) => p.key === key)!.box; return [0, 1, 2].map((i) => (min[i]! + max[i]!) / 2) as [number, number, number]; };
 
 describe("an ocarina", () => {
   it("is the smallest that goes down far enough, and all of them are fingered alike", () => {

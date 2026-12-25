@@ -1,8 +1,7 @@
 /** The solids that the Stage's figures are made of (src/stage/solids.ts). */
 import { describe, expect, it } from "vitest";
-import { box, cylinder, decal, dot, lathe, madeWithin, part, prism, rod, type Vec3 } from "../src/stage/solids";
-
-const centre = (pts: readonly Vec3[]): Vec3 => [0, 1, 2].map((k) => pts.reduce((sum, p) => sum + p[k]!, 0) / pts.length) as unknown as Vec3;
+import { box, cylinder, decal, dot, lathe, madeWithin, part, prism, rod } from "../src/stage/solids";
+import { middle as centre } from "./helpers/stage-harness";
 
 describe("solids", () => {
   const outward = (faces: ReturnType<typeof box>) => {

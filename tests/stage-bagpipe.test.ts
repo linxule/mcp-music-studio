@@ -6,12 +6,11 @@ import { soundsOf, type Sound } from "../src/score/sounds";
 import { bagpipes } from "../src/stage/figures/bagpipe";
 import { shanais } from "../src/stage/figures/shanai";
 import { figureOf, instrumentOf } from "../src/stage/instruments";
-import type { Renderer } from "../src/stage/ink/ink";
 import { Scene } from "../src/stage/scene";
-import { dot, type Part, type Vec3 } from "../src/stage/solids";
+import { dot, type Vec3 } from "../src/stage/solids";
 import { playersFrom } from "../src/stage/stage-model";
+import { lit, middle } from "./helpers/stage-harness";
 
-const middle = ({ box }: Part): Vec3 => [0, 1, 2].map((k) => (box.min[k]! + box.max[k]!) / 2) as unknown as Vec3;
 const far = (a: Vec3, b: Vec3) => Math.hypot(...a.map((v, k) => v - b[k]!));
 
 describe("the bagpipe", () => {
@@ -60,8 +59,7 @@ describe("the bagpipe", () => {
   it("sounds its drones along with the tune, though nobody blows a chord", () => {
     const sounds = (program: number, ...pitches: number[]) => {
       const notes = pitches.map((pitch): Sound => ({ id: pitch, voice: 0, program, pitch, at: 0, hold: 2, release: 0.2, gain: 1, fades: 1 })), scene = new Scene(playersFrom(notes), 2);
-      scene.show({ dpr: 1, foot: 0, pose() {}, light() {} } as unknown as Renderer, 1);
-      return [...scene.seats[0]!.struck.keys()].sort().join(" ");
+      return lit(scene, 1).sort().join(" ");
     };
     expect(sounds(109, 45, 57, 73, 76)).toBe("1 2 4 5 6 T bass blow tenor");
     expect(sounds(111, 62, 66, 69)).toBe("1 1h 2 2h blow");

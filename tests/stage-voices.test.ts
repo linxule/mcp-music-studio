@@ -11,6 +11,7 @@ import { pick } from "../src/stage/pick";
 import { Scene } from "../src/stage/scene";
 import { inSpace } from "../src/stage/hold";
 import { playersFrom } from "../src/stage/stage-model";
+import { range } from "./helpers/stage-harness";
 
 /** The New Harvard Dictionary of Music, and what the lowest line of their clef is: E4 in the treble, an octave below for a tenor, G2 in the bass. */
 const VOICES = { B: ["E2", "C4", "G2"], R: ["G2", "E4", "G2"], T: ["B2", "G4", "E3"], A: ["F3", "D5", "E4"], M: ["A3", "F5", "E4"], S: ["C4", "A5", "E4"] } as const;
@@ -22,7 +23,7 @@ const chord = (pitches: readonly number[], program = 52) => playersFrom(pitches.
 
 describe("the notes on a singer's desk", () => {
   it.each(Object.entries(VOICES).flatMap(([voice, range]) => [-5, 0, 6].map((fifths) => [voice, fifths, range] as const)))("%s: from its lowest note to its highest, each on its line, with %i sharps in the key", (voice, fifths, [low, high, first]) => {
-    const f = singers(voice, fifths), notes = Array.from({ length: pitch(high) - pitch(low) + 1 }, (_, i) => pitch(low) + i);
+    const f = singers(voice, fifths), notes = range(pitch(low), pitch(high));
     const page = f.parts.filter((p) => p.mat === "paper"), heads = new Map(f.parts.filter((p) => p.mat === "cell").map((p) => [f.pitchOf(p.key!)!, p.decals[0]!.o]));
     expect([...heads.keys()].sort((a, b) => a - b)).toEqual(notes);
     // The staves, each by its lines: how far a head is above the lowest, along the page, in halves of a space.
@@ -92,7 +93,7 @@ it.each([["one", line([60, 72], 53)], ["women", chord([60, 64, 67])], ["men", ch
 });
 
 it("a voice that a keyboard makes is played on its keys", () => {
-  const f = vocoder(48, 72);
+  const f = vocoder(48, 72, 48, 72);
   for (let p = 48; p <= 72; p++) expect(f.light([p])).toEqual([`k${p}`]);
   expect(figureOf(line([60], 54)).figure.kind).toBe("keys");
 });

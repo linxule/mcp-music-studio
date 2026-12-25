@@ -5,8 +5,19 @@
 import { describe, expect, it } from "vitest";
 import { GALLERY_IDS, STRUDEL_GALLERY, galleryIndex } from "../src/strudel-gallery";
 import { STRUDEL_STYLES } from "../src/strudel-styles";
-import { validateStrudelInProcess } from "../src/shared/strudel-validate-core";
+import { validateStrudelInProcess, type StrudelValidation } from "../src/shared/strudel-validate-core";
 import { evalStrudel, queryHaps, setupStrudel } from "../src/shared/strudel-eval";
+
+const validated = new Map<string, Promise<StrudelValidation>>();
+function validateCached(id: string, code: string): Promise<StrudelValidation> {
+  const key = `${id}\0${code}`;
+  let pending = validated.get(key);
+  if (!pending) {
+    pending = validateStrudelInProcess(code, { timeoutMs: 20_000 });
+    validated.set(key, pending);
+  }
+  return pending;
+}
 
 /** Hand-built plumbing the stage runtime replaced (cycle/onFrame/onTap/say). */
 const REPLACED_PLUMBING = [
@@ -21,7 +32,7 @@ describe("gallery pieces", () => {
   it.each(STRUDEL_GALLERY.map((p) => [p.id, p] as const))(
     "%s evaluates, sounds, and its callbacks run",
     async (_id, piece) => {
-      const result = await validateStrudelInProcess(piece.code, { timeoutMs: 8000 });
+      const result = await validateCached(piece.id, piece.code);
       expect(result.error, piece.id).toBeUndefined();
       expect(result.ok).toBe(true);
       expect(result.eventsPerCycle).toBeGreaterThan(0);
@@ -62,10 +73,10 @@ describe("gallery pieces", () => {
 
   /** Two Decks is a mixer with both decks open: two kicks and two basses are there for somebody to take one away. */
   const MEANT: Record<string, RegExp> = { "two-decks": /two basses in one place|two kicks fall together|a phone or a laptop cannot play it/ };
-  it.each([...STRUDEL_GALLERY, ...STRUDEL_STYLES].map(({ id, code }) => [id, code]))("our own reader finds nothing likely to go wrong in %s", async (id, code) => {
-    const { reading = "" } = await validateStrudelInProcess(code!, { timeoutMs: 20_000 }), lines = reading.split("\n"), from = lines.indexOf("Likely to go wrong when somebody listens:");
+  it.each([...STRUDEL_GALLERY, ...STRUDEL_STYLES].map(({ id, code }) => [id, code] as const))("our own reader finds nothing likely to go wrong in %s", async (id, code) => {
+    const { reading = "" } = await validateCached(id, code), lines = reading.split("\n"), from = lines.indexOf("Likely to go wrong when somebody listens:");
     const found = from < 0 ? [] : lines.slice(from + 1, lines.indexOf("Who plays:"));
-    expect(found.filter((line) => !MEANT[id!]?.test(line))).toEqual([]);
+    expect(found.filter((line) => !MEANT[id]?.test(line))).toEqual([]);
   });
 
   // A single-quoted mask string is NOT parsed as mini-notation in every

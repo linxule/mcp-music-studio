@@ -12,12 +12,12 @@ import { Scene } from "../src/stage/scene";
 import { add, scale, type Part, type Vec3 } from "../src/stage/solids";
 import { playersFrom } from "../src/stage/stage-model";
 import { Sticks, type StickAt } from "../src/stage/sticks";
+import { middle, range } from "./helpers/stage-harness";
 
 const player = (program: number, pitches: readonly number[]) => playersFrom(pitches.map((pitch, i): Sound => ({ id: i, voice: 0, program, pitch, at: 1 + i, hold: 0.5, release: 0.1, gain: 1, fades: 1 })))[0]!;
 /** The stick that is on something when the first note sounds. */
 const stroke = (program: number, ...pitches: number[]) => { const p = player(program, pitches); return new Sticks(figureOf(p).figure, p.notes, instrumentOf(p).struck).at(1).find((s) => Math.abs(s.lift) < 1e-9); };
 const kit = drumKit(true), of = (key: string, figure: Figure = kit) => figure.parts.filter((p) => p.key === key);
-const middle = ({ box: { min, max } }: Part) => [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2] as const;
 
 /** Is `p` in something solid? */
 function within({ faces, box: { min, max } }: Part, p: Vec3): boolean {
@@ -35,12 +35,12 @@ const along = ({ tip, along }: StickAt, from = 0, to = 40) => Array.from({ lengt
 
 describe("a drum kit", () => {
   it("has a piece for every note that it lights, and each can be pressed", () => {
-    for (let p = KIT[0]; p <= KIT[1]; p++) for (const key of kit.light([p])) expect(kit.parts.some((part) => part.key === key || part.limb === key), `${p} ${key}`).toBe(true);
+    for (const p of range(...KIT)) for (const key of kit.light([p])) expect(kit.parts.some((part) => part.key === key || part.limb === key), `${p} ${key}`).toBe(true);
     for (const key of new Set(kit.parts.flatMap((p) => p.key ?? []))) expect(kit.light([kit.pitchOf(key)!]), key).toContain(key);
   });
 
   it("has a place for every drum, also for what is on no kit, and a stick or a foot goes there, but for a shaker, which moves by itself", () => {
-    for (let p = KIT[0]; p <= KIT[1]; p++) {
+    for (const p of range(...KIT)) {
       const [piece] = kit.light([p]), name = `${p} ${DRUM_NAMES[p - 35] ?? ""}`;
       expect(of(piece!).length, name).toBeGreaterThan(0);
       if (/kick/.test(piece!) || p === 44) { expect(stroke(128, p), name).toBeUndefined(); expect(kit.light([p]), name).toContain(p === 44 ? "d:hatfoot" : "beater"); continue; }
@@ -94,7 +94,7 @@ describe("a drum kit", () => {
   });
 
   it("is struck without a stick going through anything", () => {
-    for (let pitch = KIT[0]; pitch <= KIT[1]; pitch++) if (!/kick|shaker/.test(kit.light([pitch])[0]!) && pitch !== 44) {
+    for (const pitch of range(...KIT)) if (!/kick|shaker/.test(kit.light([pitch])[0]!) && pitch !== 44) {
       const s = stroke(128, pitch)!;
       expect(s, `${pitch}`).toBeDefined();
       for (const p of along(s)) for (const part of kit.parts) if (part.limb !== "d:shaker") expect(within(part, p), `${pitch} through ${part.key ?? part.mat}`).toBe(false);

@@ -3,9 +3,8 @@ import { accordion, accordions } from "../src/stage/figures/accordion";
 import { bandoneon, bandoneons } from "../src/stage/figures/bandoneon";
 import { isBlack, noteName, type Figure } from "../src/stage/figures/common";
 import type { Player } from "../src/stage/stage-model";
+import { middle, range } from "./helpers/stage-harness";
 
-const range = (lo: number, hi: number) => Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
-const middle = (figure: Figure, key: string) => { const { min, max } = figure.parts.find((p) => p.key === key)!.box; return [0, 1, 2].map((k) => (min[k]! + max[k]!) / 2) as [number, number, number]; };
 /** So wide and deep and high at most is a button, however it leans; and that many there are. */
 const buttons = (figure: Figure) => figure.parts.filter((p) => p.mat === "page" && [0, 1, 2].every((k) => p.box.max[k]! - p.box.min[k]! < 2.2));
 const lit = (figure: Figure, p: number) => { const [key, ...more] = figure.light([p]); expect(more).toEqual([]); return key!; };

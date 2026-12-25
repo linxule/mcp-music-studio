@@ -8,13 +8,13 @@ import { LINE_STRIDE, meshOf } from "../src/stage/ink/mesh";
 import { Scene, soonOn } from "../src/stage/scene";
 import { playersFrom } from "../src/stage/stage-model";
 import type { Part, Vec3 } from "../src/stage/solids";
+import { middle } from "./helpers/stage-harness";
 
 const GUITAR = [40, 45, 50, 55, 59, 64];
 const sound = (pitch: number, program: number, at = 0, hold = 1): Sound => ({ id: 1, voice: 0, program, pitch, at, hold, release: 0.5, gain: 1, fades: 1 });
 /** As one writes a chord: string by string from the lowest, x where nobody plays. */
 const shape = (stops: readonly { string: number; fret: number }[], strings = 6) => Array.from({ length: strings }, (_, i) => stops.find((s) => s.string === i)?.fret ?? "x").join(" ");
 const strings = (f: Figure) => f.parts.flatMap((p) => (/^s\d$/.test(p.key ?? "") ? p.strokes : []));
-const middle = (p: Part, k: number) => (p.box.min[k]! + p.box.max[k]!) / 2;
 /** How far a part reaches to the left and the right at this height. */
 const across = (p: Part, z: number): [number, number] => {
   const xs = p.faces.flatMap(({ pts }) => pts.flatMap((a, i) => { const b = pts[(i + 1) % pts.length]!; return a[2] !== b[2] && (a[2] - z) * (b[2] - z) <= 0 ? [a[0] + ((b[0] - a[0]) * (z - a[2])) / (b[2] - a[2])] : []; }));
@@ -36,9 +36,9 @@ describe.each(ALL)("the %s guitar", (name, figure, count, frets) => {
     const ends = strings(figure).map((s) => s.pts.at(-1)!), order = count === 4 || name === "electric" ? [...ends.keys()] : [0, 1, 2, 2, 1, 0];
     expect(ends.map((e) => ends.filter((o) => o[2] < e[2] - 1).length / (order.includes(3) ? 1 : 2))).toEqual(order);
     const wooden = figure.parts.filter((p) => p.mat === "maple" || p.mat === "wood"), highest = Math.max(...wooden.map((p) => p.box.max[2]));
-    const head = wooden.find((p) => p.box.max[2] === highest)!, buttons = figure.parts.filter((p) => p.mat === (name === "classical" ? "ivory" : "metal") && Math.abs(middle(p, 2) - highest) < 22);
+    const head = wooden.find((p) => p.box.max[2] === highest)!, buttons = figure.parts.filter((p) => p.mat === (name === "classical" ? "ivory" : "metal") && Math.abs(middle(p)[2] - highest) < 22);
     for (const [i, e] of ends.entries()) {
-      const mine = buttons.filter((b) => Math.abs(middle(b, 2) - e[2]) < 1.6 && (i < 3 || count === 4 || name === "electric" ? middle(b, 0) < e[0] : middle(b, 0) > e[0]));
+      const mine = buttons.filter((b) => Math.abs(middle(b)[2] - e[2]) < 1.6 && (i < 3 || count === 4 || name === "electric" ? middle(b)[0] < e[0] : middle(b)[0] > e[0]));
       if (name === "classical") expect(mine.filter((b) => b.box.max[1] < e[1] - 1.5), `string ${i}`).toHaveLength(1);
       else {
         const [left, right] = across(head, e[2]);

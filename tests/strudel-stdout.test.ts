@@ -2,49 +2,21 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { validateStrudelCode } from "../src/shared/strudel-validate";
 
 /**
- * Its own file on purpose: vitest isolates each test file's module graph, so
- * this is the only place the FIRST import of @strudel/core can be observed.
+ * main.ts's standing invariant over a real stdio transport: stdout stays pure
+ * JSON-RPC 2.0.
  *
- * `@strudel/core` prints "🌀 @strudel/core loaded 🌀" through console.log the
- * moment it is imported. main.ts's standing invariant is that "a stdio
- * transport's stdout stays pure JSON-RPC" — and that banner landed in front of
- * the first tool response until strudel-validate stopped importing the
- * evaluator statically. A static `import` anywhere in the chain brings it back,
- * silently, and only on a real stdio client.
- */
-describe("the @strudel import banner never reaches stdout", () => {
-  it("writes nothing to console.log on the first validation", async () => {
-    const written: unknown[][] = [];
-    const log = console.log;
-    const info = console.info;
-    console.log = (...args: unknown[]) => void written.push(args);
-    console.info = console.log;
-    try {
-      const v = await validateStrudelCode('s("bd sd")');
-      expect(v.ok).toBe(true);
-    } finally {
-      console.log = log;
-      console.info = info;
-    }
-    expect(written).toEqual([]);
-  });
-});
-
-/**
- * The other half of the same invariant, over a real stdio transport.
- *
- * Validation runs in a forked child now, and a child inherits its parent's file
- * descriptors by default — so `console.log` from a pattern, or any banner from
- * a package the child imports, would land in the SERVER's stdout, which is the
- * JSON-RPC channel. strudel-validate-host.ts forks with
+ * Validation runs in a forked child (`dist/strudel-validate-child.js`), and a
+ * child inherits its parent's file descriptors by default — so `console.log`
+ * from a pattern, or any load banner from `@strudel/core` (`"🌀 @strudel/core
+ * loaded 🌀"`), would land in the SERVER's stdout, which is the JSON-RPC
+ * channel. `strudel-validate-host.ts` forks with
  * `stdio: ["ignore", "ignore", "pipe", "ipc"]` for exactly that reason. Nothing
  * in-process can prove it: the assertion has to be made against a real process,
  * over a real pipe, against the BUILT binary — which also pins that the
- * packaged child (dist/strudel-validate-child.js) resolves at all, since a
- * source-tree run takes a different branch of resolveChildEntry().
+ * packaged child (`dist/strudel-validate-child.js`) resolves at all, since a
+ * source-tree run takes a different branch of `resolveChildEntry()`.
  */
 const BIN = fileURLToPath(new URL("../dist/index.js", import.meta.url));
 
