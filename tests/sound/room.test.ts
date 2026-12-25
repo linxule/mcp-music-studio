@@ -16,7 +16,7 @@ interface Fake extends AudioBuffer { pitch: string; bytes: number; read?: boolea
 const gone = (buffer: AudioBuffer) => channelsOf(buffer).every((x) => x.buffer.byteLength === 0);
 
 /** A page with so much room, a network and a decoder that take their time, and a clock that is moved by hand. Each recording takes a megabyte or two. */
-function page({ most = 6 * MB, size = MB, net = () => 40, reads = 15, font = { url: "bank/", volumeMultiplier: 1 } as Font } = {}) {
+function page({ most = 6 * MB, size = MB, net = (): number => 40, reads = 15, font = { url: "bank/", volumeMultiplier: 1 } as Font } = {}) {
   const audio = new FakeAudio(), made: Fake[] = [], bad: string[] = [], events: PlayerEvent[] = [], fetched: string[] = [];
   const after = <T>(ms: number, it: T) => new Promise<T>((done) => setTimeout(done, ms, it));
   const context = Object.assign(audio, {

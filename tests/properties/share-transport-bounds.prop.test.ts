@@ -148,7 +148,7 @@ describe("readBodyWithinLimit stream cancellation properties", () => {
         // The limit falls where one chunk ends and the next begins, or a byte to either side.
         fc.nat(12), fc.constantFrom(-1, 0, 1),
         async (chunks, whole, off) => {
-          const maxBytes = Math.max(0, chunks.slice(0, whole).reduce((n, c) => n + c.byteLength, off));
+          const maxBytes = Math.max(0, chunks.slice(0, whole).reduce<number>((n, c) => n + c.byteLength, off));
           let pulls = 0;
           let cancelled = false;
           let idx = 0;

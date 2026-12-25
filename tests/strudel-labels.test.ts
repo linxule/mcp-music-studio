@@ -17,9 +17,9 @@ afterAll(() => shutdownStrudelValidation());
 async function sounds(code: string) {
   const { pattern, error } = await evalStrudel(code);
   expect(error, String(error)).toBeUndefined();
-  const { haps, error: qErr } = queryHaps(pattern, 1);
+  const { haps, error: qErr } = queryHaps(pattern!, 1);
   expect(qErr).toBeUndefined();
-  return [...new Set(haps.map((h: { value: { s?: string } }) => h.value.s))].sort();
+  return [...new Set(haps.map((h) => (h as { value: { s?: string } }).value.s))].sort();
 }
 
 describe("$: blocks in the headless evaluator", () => {
@@ -48,7 +48,7 @@ describe("$: blocks in the headless evaluator", () => {
 
   it("applies all() to the stack", async () => {
     const { pattern } = await evalStrudel(`all(x => x.fast(2))\n$: s("bd")\n$: s("hh")`);
-    expect(queryHaps(pattern, 1).haps).toHaveLength(4);
+    expect(queryHaps(pattern!, 1).haps).toHaveLength(4);
   });
 
   it("forgets the blocks of the previous evaluation", async () => {

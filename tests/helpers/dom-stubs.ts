@@ -1,5 +1,3 @@
-import { vi } from "vitest";
-
 export class FakeDomElement extends EventTarget {
   id = "";
   className = "";

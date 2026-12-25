@@ -15,6 +15,7 @@ import {
   STRUDEL_RESOURCE_URI,
 } from "../src/shared/tool-defs";
 import { VERSION } from "../src/version";
+import { resourceText } from "./helpers/mcp-result";
 
 // =============================================================================
 // Local (stdio/HTTP) vs Cloudflare Worker parity
@@ -131,7 +132,7 @@ describe("resources/list parity", () => {
       const sheet = await client.readResource({ uri: SHEET_RESOURCE_URI });
       // The unversioned alias serves the same, current widget.
       const legacy = await client.readResource({ uri: LEGACY_SHEET_RESOURCE_URI });
-      expect(legacy.contents[0]?.text).toBe(sheet.contents[0]?.text);
+      expect(resourceText(legacy.contents[0])).toBe(resourceText(sheet.contents[0]));
       expect(legacy.contents[0]?.uri).toBe(LEGACY_SHEET_RESOURCE_URI);
       expect(sheet.contents[0]?.mimeType).toBe("text/html;profile=mcp-app");
       expect(sheet.contents[0]?._meta).toEqual({
@@ -140,7 +141,7 @@ describe("resources/list parity", () => {
 
       const strudel = await client.readResource({ uri: STRUDEL_RESOURCE_URI });
       const legacyStrudel = await client.readResource({ uri: LEGACY_STRUDEL_RESOURCE_URI });
-      expect(legacyStrudel.contents[0]?.text).toBe(strudel.contents[0]?.text);
+      expect(resourceText(legacyStrudel.contents[0])).toBe(resourceText(strudel.contents[0]));
       expect(strudel.contents[0]?.mimeType).toBe("text/html;profile=mcp-app");
       expect(strudel.contents[0]?._meta).toMatchObject({ ui: { prefersBorder: false } });
       const csp = (
@@ -350,7 +351,7 @@ describe("UI resources: any earlier release's URI still resolves", () => {
       const now = (await client.readResource({ uri: current })).contents[0]!;
       expect(old.uri).toBe(uri);
       expect(old.mimeType).toBe(now.mimeType);
-      expect(old.text).toBe(now.text);
+      expect(resourceText(old)).toBe(resourceText(now));
       expect(old._meta).toEqual(now._meta);
     }
   });

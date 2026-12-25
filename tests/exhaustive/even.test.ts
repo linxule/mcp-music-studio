@@ -53,14 +53,15 @@ it("whose level it is, that it gets there, that it never swells, and that nobody
     /** What the notes tell of its loudness is off by up to 8 dB. */
     const written = (code: string) => -16 - 20 * Math.log10(own(code)) + 8 * ((Number(/\d+/.exec(code)) % 3) - 1), louder = () => written(heard.code) - written(whose.code) >= 3;
     /** The plain list: who is heard, and whose level that is. */
-    let heard = piece("middle"), whose = heard, before = heard, waiting: { entry: Entry; piece: Piece; at: number; first: number } | null = null, fresh = true;
+    let heard = piece("middle"), whose = heard, before = heard, fresh = true;
+    const held: { waiting: { entry: Entry; piece: Piece; at: number; first: number } | null } = { waiting: null };
     const last = new Map<string, Piece>();
     const enter = async (it: Piece, bar: number | null, isOwn?: boolean) => {
       // Known, or a version of what was heard and as far from that as one guess is from the other, or the guess.
       const mine = last.get(it.code) ?? it, first = known.get(mine.code) ?? (known.has(whose.code) && alike(whose.code, mine.code) ? (own(whose.code) * kind(mine.code).guess) / kind(whose.code).guess : kind(mine.code).guess);
       const entry = await even.enter(it, { playing, waits: bar !== null, ...(isOwn === undefined ? {} : { own: isOwn }) });
-      if (bar !== null) return void (waiting?.entry.leave(), waiting = { entry, piece: it, at: bar, first });
-      waiting?.entry.leave(), waiting = null;
+      if (bar !== null) return void (held.waiting?.entry.leave(), held.waiting = { entry, piece: it, at: bar, first });
+      held.waiting?.entry.leave(), held.waiting = null;
       land(entry, it, now + 0.1, isOwn !== false, first);
     };
     const land = (entry: Entry, it: Piece, at: number, brings: boolean, guessed: number) => {
@@ -97,7 +98,7 @@ it("whose level it is, that it gets there, that it never swells, and that nobody
     };
     const pass = (seconds: number) => {
       for (const end = now + seconds; now < end - 1e-9; now += 0.05) {
-        if (waiting && waiting.at <= now + 0.1) { const { entry, piece, at, first } = waiting; waiting = null; land(entry, piece, at, true, first); }
+        if (held.waiting && held.waiting.at <= now + 0.1) { const { entry, piece, at, first } = held.waiting; held.waiting = null; land(entry, piece, at, true, first); }
         // 26 dB in a second is the most there is. Louder is only louder little by little, unless it begins.
         if (!fresh && !(param.value(now + 0.05) / param.value(now) < 1.2)) expect.fail(`${why}: it swells, ${param.value(now)} to ${param.value(now + 0.05)}`);
         fresh = false;
@@ -112,7 +113,7 @@ it("whose level it is, that it gets there, that it never swells, and that nobody
       if (step === "another, louder") await enter(piece("loud"), null, true);
       else if (step === "another, softer") await enter(piece("soft"), null);
       else if (step === "another in 2 s") await enter(piece(made % 2 ? "loud" : "soft"), now + 2, true);
-      else if (step === "the one that waits is taken back") waiting?.entry.leave(), waiting = null;
+      else if (step === "the one that waits is taken back") held.waiting?.entry.leave(), held.waiting = null;
       else if (step === "a change") await enter({ code: made++ % 2 ? `${heard.code} and more` : `${heard.code.split(" ")[0]} other${made}` } as Piece, null, false); // the page knows, whatever the texts say
       else if (step === "a change that makes it loud") await enter(piece("loud"), null, false);
       else if (step === "back to what was before") await enter({ code: before.code } as Piece, null, true);
@@ -125,7 +126,7 @@ it("whose level it is, that it gets there, that it never swells, and that nobody
         param = new Param();
         even.stop();
         expect(param.value(now), `${why}: after Stop`).toBeCloseTo(loud, 9);
-        waiting?.entry.leave(), waiting = null;
+        held.waiting?.entry.leave(), held.waiting = null;
         await settle();
         expect(searches.every(({ signal, piece }) => signal.aborted || known.has(piece.code)), `${why}: nobody looks after Stop`).toBe(true);
         playing = false, fresh = true;
@@ -135,12 +136,12 @@ it("whose level it is, that it gets there, that it never swells, and that nobody
       await settle();
       if (asleep && hidden) expect(searches.length, `${why}: a page that nobody sees looks for nothing`).toBe(sought);
       grown();
-      const wanted = [whose.code, waiting?.piece.code, heard.code];
+      const wanted = [whose.code, held.waiting?.piece.code, heard.code];
       for (const { signal, piece } of searches) if (!signal.aborted && !known.has(piece.code)) expect(wanted, `${why}: nobody needs ${piece.code}`).toContain(piece.code);
-      if (heard.code !== whose.code && !louder()) expect(searches.some((s) => s.piece.code === heard.code && !s.signal.aborted && !known.has(heard.code)), `${why}: a small change costs nothing`).toBe(waiting?.piece.code === heard.code);
+      if (heard.code !== whose.code && !louder()) expect(searches.some((s) => s.piece.code === heard.code && !s.signal.aborted && !known.has(heard.code)), `${why}: a small change costs nothing`).toBe(held.waiting?.piece.code === heard.code);
     }
     // In the end the page is seen, everything is found, and it is where it should be; and a file has the same level.
-    waiting?.entry.leave(), waiting = null;
+    held.waiting?.entry.leave(), held.waiting = null;
     hidden = false, show();
     await settle();
     for (let i = 0; i < 4; i++) {

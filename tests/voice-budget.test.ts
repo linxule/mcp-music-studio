@@ -96,6 +96,8 @@ describe("the VoiceBudget Durable Object", () => {
       storage: {
         get: async <T>(k: string) => { await sleep(2 * reads++); return store.get(k) as T | undefined; },
         put: async (k: string, v: unknown) => { await sleep(40); store.set(k, structuredClone(v)); },
+        deleteAll: async () => { store.clear(); },
+        setAlarm: async () => {},
       },
     };
     const budget = new VoiceBudget(slow, undefined, () => at("2026-10-04T12:00:00Z"));

@@ -59,7 +59,8 @@ describe("the clock in tuplets", () => {
       const want: string[] = [];
       let [abc, at] = ["", ZERO];
       const put = (length: keyof typeof LENGTHS, scale: ReturnType<typeof ratio>) => {
-        const dur = mul(mul(ratio(...LENGTHS[length]), scale), by === 0.5 ? ratio(1, 2) : ratio(by));
+        const [n, d] = LENGTHS[length];
+        const dur = mul(mul(ratio(n, d), scale), by === 0.5 ? ratio(1, 2) : ratio(by));
         abc += `c${length}`;
         want.push(`${format(at)} for ${format(dur)}`);
         at = add(at, dur);

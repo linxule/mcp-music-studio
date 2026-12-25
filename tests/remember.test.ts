@@ -2,7 +2,7 @@
 // wired into src/shared/stage-runtime.ts and the validator in strudel-eval.ts).
 // Includes Codex + Kimi design review & rounds 1-3 regression suites.
 import { describe, expect, it } from "vitest";
-import { Pattern, State, TimeSpan, signal, stack } from "@strudel/core";
+import { signal } from "@strudel/core";
 import {
   createRememberStore,
   freezeJson,
@@ -511,7 +511,7 @@ describe("remember() through the real transpiler, validator, and gallery pieces"
       note(signal(() => d.value.mode === 'up' ? d.value.n : 0).segment(1))
     `);
     expect(error).toBeUndefined();
-    expect(queryHaps(pattern, 1).haps.map((h: any) => h.value.note)).toEqual([64]);
+    expect(queryHaps(pattern!, 1).haps.map((h: any) => h.value.note)).toEqual([64]);
 
     const countCode = `
       const d = remember('count', 0)
@@ -520,8 +520,8 @@ describe("remember() through the real transpiler, validator, and gallery pieces"
     `;
     const a = await evalStrudel(countCode);
     const b = await evalStrudel(countCode);
-    expect(queryHaps(a.pattern, 1).haps[0].value.note).toBe(61);
-    expect(queryHaps(b.pattern, 1).haps[0].value.note).toBe(61);
+    expect(queryHaps(a.pattern!, 1).haps[0].value.note).toBe(61);
+    expect(queryHaps(b.pattern!, 1).haps[0].value.note).toBe(61);
   });
 
   it("validates errors, warnings, callback-first declarations (#10), and merge timeouts (B6)", async () => {
@@ -548,7 +548,7 @@ describe("remember() through the real transpiler, validator, and gallery pieces"
     const lazyRes = await validate(lazyCode);
     expect(lazyRes.ok).toBe(true);
     expect(lazyRes.warnings?.join(" ") ?? "").not.toMatch(/declared twice/);
-    expect(queryHaps((await evalStrudel(lazyCode)).pattern, 1).haps.map((x: any) => x.value.note)).toEqual([99]);
+    expect(queryHaps((await evalStrudel(lazyCode)).pattern!, 1).haps.map((x: any) => x.value.note)).toEqual([99]);
   });
 
   it("#4: Trade a Beat and the guide recipe play every lit cell", async () => {
@@ -559,7 +559,7 @@ describe("remember() through the real transpiler, validator, and gallery pieces"
     const piece = STRUDEL_GALLERY.find((p) => p.id === "trade-a-beat")!;
     const { pattern, error } = await evalStrudel(piece.code);
     expect(error).toBeUndefined();
-    const { haps } = queryHaps(pattern, 1);
+    const { haps } = queryHaps(pattern!, 1);
     expect(rowOnsets(haps, "bd")).toEqual(steps([1, 0, 0, 0, 1, 0, 1, 0]));
     expect(rowOnsets(haps, "sd")).toEqual(steps([0, 0, 1, 0, 0, 0, 1, 0]));
     expect(rowOnsets(haps, "hh")).toEqual(steps([1, 1, 1, 1, 1, 1, 1, 1]));
@@ -570,7 +570,7 @@ describe("remember() through the real transpiler, validator, and gallery pieces"
     const end = text.indexOf("\n\n", text.indexOf("stack(...ROWS.map", start));
     const guideRes = await evalStrudel(text.slice(start, end));
     expect(guideRes.error).toBeUndefined();
-    const guideHaps = queryHaps(guideRes.pattern, 1).haps;
+    const guideHaps = queryHaps(guideRes.pattern!, 1).haps;
     expect(rowOnsets(guideHaps, "sd")).toEqual(steps([0, 0, 1, 0, 0, 0, 1, 0]));
     expect(rowOnsets(guideHaps, "bd")).toEqual(steps([1, 0, 0, 0, 1, 0, 0, 0]));
   });

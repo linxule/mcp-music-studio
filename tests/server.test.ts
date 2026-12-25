@@ -3,6 +3,7 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { createServer, handlePlaySheetMusic } from "../server";
 import { readInThread } from "../src/read-in-thread";
 import { SERVER_INSTRUCTIONS } from "../src/shared/tool-defs";
+import { textOf } from "./helpers/mcp-result";
 
 /** Every tool the server must advertise, on both transports. */
 const EXPECTED_TOOLS = [
@@ -84,7 +85,7 @@ describe("play-sheet-music handler", () => {
   it("refuses notation it cannot read", async () => {
     const result = await handlePlaySheetMusic({ abcNotation: "X:1\nL:1/4\nK:C\nCDEF|G^" });
     expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toContain("ABC notation has errors:");
+    expect(textOf(result)).toContain("ABC notation has errors:");
   });
 
   it("gives up on notation that would never be read, and answers the next request", async () => {
@@ -103,7 +104,7 @@ describe("play-sheet-music handler", () => {
     );
 
     expect(result.isError).toBeUndefined();
-    const text = result.content[0]?.text ?? "";
+    const text = textOf(result);
     // Honest: tells the agent nothing played if there's no widget...
     expect(text).toContain("nothing has played yet");
     // ...and never asserts it played.
@@ -117,23 +118,23 @@ describe("play-sheet-music handler", () => {
       handlePlaySheetMusic({ abcNotation: "X:1\nK:C\nCDEF|", instrument });
 
     it("stays quiet when the instrument matched exactly", async () => {
-      const text = (await play("Banjo")).content[0]?.text ?? "";
+      const text = textOf(await play("Banjo"));
       expect(text).not.toContain("Instrument:");
     });
 
     it("stays quiet when no instrument was asked for", async () => {
-      const text = (await play()).content[0]?.text ?? "";
+      const text = textOf(await play());
       expect(text).not.toContain("Instrument:");
     });
 
     it("names the fallback when the instrument is unknown", async () => {
-      const text = (await play("kazoo")).content[0]?.text ?? "";
+      const text = textOf(await play("kazoo"));
       expect(text).toContain('Instrument: Acoustic Grand Piano (requested "kazoo")');
       expect(text).toContain("Unknown instrument");
     });
 
     it("names the resolved instrument when the match was fuzzy", async () => {
-      const text = (await play("sax")).content[0]?.text ?? "";
+      const text = textOf(await play("sax"));
       expect(text).toContain('Instrument: Soprano Sax (requested "sax")');
       expect(text).toContain("GM program 64");
     });
@@ -144,7 +145,7 @@ describe("play-sheet-music handler", () => {
       const result = await handlePlaySheetMusic(
         { abcNotation: "X:1\nK:C\n%%MIDI program 73\nCDEF|", instrument: "Violin" }
       );
-      const text = result.content[0]?.text ?? "";
+      const text = textOf(result);
       expect(text).toContain('the ABC\'s own "%%MIDI program 73" (Flute, GM program 73)');
       expect(text).toContain('takes precedence over instrument "Violin"');
     });
@@ -153,14 +154,14 @@ describe("play-sheet-music handler", () => {
       const agrees = await handlePlaySheetMusic(
         { abcNotation: "X:1\nK:C\n%%MIDI program 73\nCDEF|", instrument: "flute" }
       );
-      expect(agrees.content[0]?.text ?? "").not.toContain("takes precedence");
+      expect(textOf(agrees)).not.toContain("takes precedence");
       const laterVoice = await handlePlaySheetMusic(
         {
           abcNotation: "X:1\nK:C\nV:1\nCDEF|\nV:2\n%%MIDI program 32\nC,D,E,F,|",
           instrument: "Violin",
         }
       );
-      expect(laterVoice.content[0]?.text ?? "").not.toContain("Instrument:");
+      expect(textOf(laterVoice)).not.toContain("Instrument:");
     });
   });
 });

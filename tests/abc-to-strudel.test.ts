@@ -13,6 +13,7 @@ import { ABC_GUIDES } from "../src/abc-guide";
 import { handleConvertAbcToStrudel } from "../server";
 import { readScore } from "../src/score/read";
 import { readAbcFixture as fixture } from "./helpers/abc-harness";
+import { textOf } from "./helpers/mcp-result";
 import { listenTo } from "./helpers/ears";
 
 function convert(abc: string, args: { voice?: number; sound?: string } = {}) {
@@ -465,8 +466,8 @@ describe("convert-abc-to-strudel handler", () => {
       abcNotation: fixture("06-chords-style.abc"),
     });
     expect(result.isError).toBeUndefined();
-    expect(result.content[0]?.text).toContain('note("<');
-    expect(result.content[0]?.text).toContain("play-live-pattern");
+    expect(textOf(result)).toContain('note("<');
+    expect(textOf(result)).toContain("play-live-pattern");
   });
 
   it("returns isError with the parser's message on bad ABC", async () => {
@@ -474,8 +475,8 @@ describe("convert-abc-to-strudel handler", () => {
       abcNotation: fixture("10-invalid-input.abc"),
     });
     expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toContain("ABC notation has errors");
-    expect(result.content[0]?.text).toContain("get-music-guide");
+    expect(textOf(result)).toContain("ABC notation has errors");
+    expect(textOf(result)).toContain("get-music-guide");
   });
 });
 

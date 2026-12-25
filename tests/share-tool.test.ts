@@ -46,7 +46,7 @@ describe("explicit sharing", () => {
   });
 
   it("folds the live visual preset into the shared pattern", async () => {
-    const store = vi.fn(async () => `${DEFAULT_SHARE_ORIGIN}/p/${"b".repeat(32)}`);
+    const store = vi.fn<Parameters<typeof createShareResult>[1]>(async () => `${DEFAULT_SHARE_ORIGIN}/p/${"b".repeat(32)}`);
     await createShareResult(createShareInputSchema.parse({
       kind: "play", pattern: { code: 's("bd")', visuals: "pianoroll" },
     }), store, plays);

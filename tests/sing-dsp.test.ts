@@ -77,11 +77,11 @@ describe("the pitch a word is heard at", () => {
   });
   it("anchors: weighted = energy-weighted median, loudest = median of the loudest 40%, median = plain", () => {
     const w = [
-      { hz: 100, energy: 1 },
-      { hz: 110, energy: 1 },
-      { hz: 120, energy: 1 },
-      { hz: 200, energy: 10 },
-      { hz: 210, energy: 2 },
+      { hz: 100, energy: 1, at: 0 },
+      { hz: 110, energy: 1, at: 0.01 },
+      { hz: 120, energy: 1, at: 0.02 },
+      { hz: 200, energy: 10, at: 0.03 },
+      { hz: 210, energy: 2, at: 0.04 },
     ];
     expect(anchorPitch(w, "median")).toBe(120);
     expect(anchorPitch(w, "weighted")).toBe(200);

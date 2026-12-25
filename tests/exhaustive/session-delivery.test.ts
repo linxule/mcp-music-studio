@@ -62,10 +62,17 @@ it("everything the listener does reaches the log once, in the order it happened:
       clock: () => ({ cycle: 0, cps: 0.5, state: "playing" }),
       apply: async () => ({ ok: true, cycle: 0 }),
     });
+    const NEXT_FAULTS = {
+      "next is lost": "lost",
+      "next is slow": "slow",
+      "next gets a 503": "503",
+      "next arrives and hangs": "hangs",
+    } as const;
+    const isNextFault = (s: (typeof steps)[number]): s is keyof typeof NEXT_FAULTS => s in NEXT_FAULTS;
     const happened: string[] = [];
     for (const [i, step] of sequence.entries()) {
       if (step === "wait") await time.run(300);
-      else if (step.startsWith("next")) network = ({ "next is lost": "lost", "next is slow": "slow", "next gets a 503": "503", "next arrives and hangs": "hangs" } as const)[step];
+      else if (isNextFault(step)) network = NEXT_FAULTS[step];
       else {
         happened.push(step);
         if (step === "change") client.remembered({ name: "drums", by: "listener", text: "", cycle: i });

@@ -1,6 +1,5 @@
 import fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
-import { sequence, signal, stack } from "@strudel/core";
 import { NO_INLINE_PLAYER_TAIL } from "../src/shared/tool-defs";
 import {
   staleWidgetHint,
@@ -37,7 +36,7 @@ import {
   type RememberedEntry,
   type SessionData,
 } from "../src/shared/session";
-import { JamSession, MAX_LISTENERS, MAX_POLL_WAITERS, type SessionStorage } from "../worker/src/session-do";
+import { JamSession, MAX_LISTENERS, MAX_POLL_WAITERS } from "../worker/src/session-do";
 import {
   IDLE_PARK_MS,
   PASS_ANSWER_MS,

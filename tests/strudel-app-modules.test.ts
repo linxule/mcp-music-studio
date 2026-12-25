@@ -134,10 +134,10 @@ describe("reporting module live state", () => {
     const updateModelContext = vi.fn(async () => ({}));
     let playback: "playing" | "stopped" = "playing";
     reports.initReports({
-      app: { updateModelContext } as any, getEditor: () => null,
+      app: { updateModelContext } as any, piece: () => null,
       currentPlaybackState: () => playback, isSchedulerStarted: () => playback === "playing",
-      audioIsBlockedNow: () => false, renderPlayButton: vi.fn(), updatePlayState: vi.fn(),
-      setStatus: vi.fn(), showPlayingStatus: vi.fn(), sensorNotes: () => "",
+      followAudio: vi.fn(), renderPlayButton: vi.fn(), updatePlayState: vi.fn(),
+      setStatus: vi.fn(), showPlayingStatus: vi.fn(), sensorNotes: () => "", singNote: () => "",
     });
     // Capabilities arrive after module initialization, not as a captured snapshot.
     state.setCanUpdateModelContext(true);
