@@ -60,6 +60,8 @@ export interface Around {
   saved: { what: string; loop: string } | null;
   /** Who made the sounds: in one line, and all that their licences ask for. */
   made: { line: string; full: string[] };
+  /** The engine offers own sounds on this device. */
+  ownSounds: boolean;
 }
 
 const SAVED_MS = 2600;
@@ -107,15 +109,17 @@ export function buildControls(places: { status: HTMLElement; last: HTMLElement }
   const fullscreen = either("fullscreen-btn", "The whole window", ["Fill the window", () => (now.chat ? "Back to the chat" : "Back to the page")]);
   const source = el("a", { id: "source-link", className: "press", text: "source and licences", attrs: { href: SOURCE_URL } });
   const line = el("summary"), full = el("ul"), made = el("details", { id: "sounds-made", className: "mono" }, line, full);
+  const own = el("div", { className: "own-region" });
   places.last.replaceChildren(
     el("p", { className: "more" }, midi, sheet, send, watch, figure, fullscreen.el, end),
+    own,
     made,
     el("p", { className: "more mono" }, source),
   );
 
   const now: Around = {
     ready: false, files: false, renders: false, hands: false, film: false, chat: false, chosen: false, session: null, window: true, shown: null, draws: false,
-    band: false, along: false, watching: false, watchPage: false, recording: null, seconds: 0, recorded: false, waits: false, back: false, played: false, saved: null, made: { line: "", full: [] },
+    band: false, along: false, watching: false, watchPage: false, recording: null, seconds: 0, recorded: false, waits: false, back: false, played: false, saved: null, made: { line: "", full: [] }, ownSounds: false,
   };
   function show(more: Partial<Around> = {}): void {
     Object.assign(now, more);
@@ -144,6 +148,7 @@ export function buildControls(places: { status: HTMLElement; last: HTMLElement }
 
     made.hidden = !now.made.line;
     if (line.textContent !== now.made.line) { line.textContent = now.made.line; full.replaceChildren(...now.made.full.map((text) => el("li", { text }))); }
+    own.hidden = !ready || !changes || !now.ownSounds;
     midi.hidden = sheet.hidden = !ready || !files || !changes;
     send.hidden = !ready || !chat || session !== null;
     end.hidden = !changes || session === null;
@@ -166,7 +171,7 @@ export function buildControls(places: { status: HTMLElement; last: HTMLElement }
     foot: base, play,
     /** Where the page is covered from: the foot, or what is open over it. */
     top: () => Math.min(base.getBoundingClientRect().top, ...(answer.checkVisibility() ? [answer.getBoundingClientRect().top] : [])), voice: { ...speaker, is: (name: string) => { who.textContent = name; } }, run, undo, keep, forget, along: along.el, wav: wav.el, loop, midi, sheet,
-    record: record.el, video: film.el, save: recording, ask, send, pass, end, watch, figure, fullscreen: fullscreen.el,
+    record: record.el, video: film.el, save: recording, ask, send, pass, end, watch, figure, fullscreen: fullscreen.el, own,
     show,
     showFullscreen: fullscreen.show,
     /** Where the music is, as the lanes count it. */

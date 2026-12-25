@@ -24,9 +24,38 @@
 // =============================================================================
 
 /** 16 chars of base32: 80 random bits. The id is a bearer capability. */
+import { isOwnName } from "../core/own-name.js";
 import { clampShareNumber } from "./share-url.js";
 import { oneLine as cleaned, quoted, theirs } from "./theirs.js";
 import { isVisualPreset } from "./visual-presets.js";
+
+const PITCH_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"] as const;
+
+/** A MIDI pitch number as a note name (48 → "C3", 60 → "C4", 69 → "A4"). */
+export function midiToNoteName(midi: number): string {
+  const n = Math.round(midi);
+  return `${PITCH_NAMES[((n % 12) + 12) % 12]!}${Math.floor(n / 12) - 1}`;
+}
+
+/** Max own sounds carried in a session or studio snapshot. */
+export const SESSION_MAX_SOUNDS = 16;
+const SESSION_MAX_SOUND_SECONDS = 60;
+const SESSION_MAX_SOUND_CUTS = 64;
+const SESSION_SOUND_NAME_CHARS = 40;
+const SESSION_SOUND_TITLE_CHARS = 80;
+const SESSION_SOUND_LINE_CHARS = 160;
+const SOUND_SOURCES = new Set(["file", "microphone", "score"]);
+
+/** One of the listener's own sounds on their device, bounded for session/studio state. */
+export interface SessionSound {
+  name: string;
+  title: string;
+  seconds: number;
+  pitch: number | null;
+  cuts: number;
+  from: "file" | "microphone" | "score";
+  line: string;
+}
 
 export const SESSION_ID_RE = /^[a-z2-7]{16}$/;
 const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
@@ -155,6 +184,8 @@ export type SessionEvent =
   | { seq: number; at: number; t: "pass"; cycle: number | null }
   | { seq: number; at: number; t: "control"; name: string; kind: string; value: number | [number, number]; cycle: number | null; source?: string }
   | { seq: number; at: number; t: "controls"; list: ControlState[] }
+  /** Snapshot of the listener's own sounds held on their device (compacted: older ones dropped). */
+  | { seq: number; at: number; t: "sounds"; list: SessionSound[] }
   | { seq: number; at: number; t: "update"; rev: number; quantize: number }
   /** The player picked the bar an update lands on (sent before it waits for it). */
   | { seq: number; at: number; t: "scheduled"; rev: number; boundary: number }
@@ -216,6 +247,8 @@ export interface SessionData {
   joined?: Extract<SessionEvent, { t: "joined" }> | null;
   /** The widget's answer for the newest rev — kept apart from the log, which is trimmed. */
   lastApplied?: Extract<SessionEvent, { t: "applied" }> | null;
+  /** Latest own-sound list from the listener's device — kept apart so a busy log does not forget it. */
+  sounds?: SessionSound[];
   /** When the listener ended the session (End session); null/absent while it is open. */
   endedAt?: number | null;
   endedCycle?: number | null;
@@ -279,8 +312,8 @@ export function newSession(id: string, now: number, opens?: unknown): SessionDat
   };
 }
 
-const encoder = new TextEncoder();
-export const sessionBytes = (data: SessionData): number => encoder.encode(JSON.stringify(data)).length;
+let encoder: TextEncoder | undefined;
+export const sessionBytes = (data: SessionData): number => (encoder ??= new TextEncoder()).encode(JSON.stringify(data)).length;
 
 /** Drop the `count` oldest events, but never a Pass the model has yet to read. False when nothing could go. */
 function dropOldest(data: SessionData, count: number): boolean {
@@ -578,9 +611,44 @@ export function coerceEvents(raw: unknown, max = SESSION_MAX_EVENTS): NewEvent[]
         out.push({ t: "controls", list });
         break;
       }
+      case "sounds": {
+        if (!Array.isArray(e.list)) break;
+        out.push({ t: "sounds", list: coerceSessionSounds(e.list) });
+        break;
+      }
     }
   }
   return out;
+}
+
+/**
+ * Coerce and bound an untrusted list of own sounds from a widget or adapter.
+ * Invalid names are dropped; numbers are clamped; third-party text is single-lined and bounded.
+ */
+export function coerceSessionSounds(raw: unknown): SessionSound[] {
+  if (!Array.isArray(raw)) return [];
+  const byName = new Map<string, SessionSound>();
+  for (const entry of raw.slice(0, SESSION_MAX_SOUNDS * 4)) {
+    if (!entry || typeof entry !== "object") continue;
+    const item = entry as Incoming;
+    const name = oneLine(item.name, SESSION_SOUND_NAME_CHARS)?.toLowerCase() ?? "";
+    if (!name || !isOwnName(name)) continue;
+    const rawSeconds = finite(item.seconds);
+    const rawPitch = finite(item.pitch);
+    const rawCuts = finite(item.cuts);
+    const sound: SessionSound = {
+      name,
+      title: oneLine(item.title, SESSION_SOUND_TITLE_CHARS) ?? "",
+      seconds: rawSeconds === null ? 0 : Math.round(Math.min(SESSION_MAX_SOUND_SECONDS, Math.max(0, rawSeconds)) * 100) / 100,
+      pitch: rawPitch === null ? null : Math.round(Math.min(127, Math.max(0, rawPitch)) * 10) / 10,
+      cuts: rawCuts === null ? 1 : Math.min(SESSION_MAX_SOUND_CUTS, Math.max(0, Math.floor(rawCuts))),
+      from: typeof item.from === "string" && SOUND_SOURCES.has(item.from) ? (item.from as SessionSound["from"]) : "file",
+      line: oneLine(item.line, SESSION_SOUND_LINE_CHARS) ?? "",
+    };
+    byName.delete(name);
+    byName.set(name, sound);
+  }
+  return [...byName.values()].slice(0, SESSION_MAX_SOUNDS);
 }
 
 /** Append events, enforcing the caps. Returns the events as stored. */
@@ -595,6 +663,20 @@ export function appendEvents(
     data.events.push(event);
     added.push(event);
   }
+  // Compact "sounds" snapshots: keep at most one baseline at/before readSeq and one newest unread after it.
+  let seenReadSounds = false;
+  let seenUnreadSounds = false;
+  for (let i = data.events.length - 1; i >= 0; i--) {
+    const e = data.events[i];
+    if (e.t !== "sounds") continue;
+    if (e.seq > data.readSeq) {
+      if (seenUnreadSounds) data.events.splice(i, 1);
+      else seenUnreadSounds = true;
+    } else {
+      if (seenReadSounds) data.events.splice(i, 1);
+      else seenReadSounds = true;
+    }
+  }
   if (data.events.length > SESSION_MAX_EVENTS) dropOldest(data, data.events.length - SESSION_MAX_EVENTS);
   // Keep the full text of the newest edits only; the rest keep their size.
   let bodies = 0;
@@ -605,6 +687,7 @@ export function appendEvents(
   }
   for (const e of added) {
     if (e.t === "joined") data.joined = e;
+    if (e.t === "sounds") data.sounds = e.list;
     if (e.t !== "applied") continue;
     const prev = data.lastApplied;
     // A stopped second screen's "loaded" never overwrites a playing player's
@@ -800,6 +883,26 @@ export function describeRemembered(data: SessionData, now: number): string | nul
   return out.slice(0, REMEMBER_BLOCK_MAX_CHARS);
 }
 
+function sameSessionSound(a: SessionSound, b: SessionSound): boolean {
+  return (
+    a.name === b.name &&
+    a.title === b.title &&
+    a.seconds === b.seconds &&
+    a.pitch === b.pitch &&
+    a.cuts === b.cuts &&
+    a.from === b.from &&
+    a.line === b.line
+  );
+}
+
+function describeSessionSound(s: SessionSound): string {
+  const details: string[] = [s.title ? `${s.from} ${quoted(s.title, SESSION_SOUND_TITLE_CHARS)}` : s.from, `${s.seconds.toFixed(1)} s`];
+  if (s.pitch !== null) details.push(`pitched ${midiToNoteName(s.pitch)}`);
+  if (s.cuts > 1) details.push(`${s.cuts} cuts`);
+  const starter = s.line ? `; starter: ${quoted(s.line, SESSION_SOUND_LINE_CHARS)}` : "";
+  return `${quoted(s.name, SESSION_SOUND_NAME_CHARS)} (${details.join(", ")}${starter})`;
+}
+
 export function describeSession(data: SessionData, now: number, since = data.readSeq, serviceVersion?: string): string {
   const lines: string[] = [];
   if (typeof data.endedAt === "number") {
@@ -907,6 +1010,14 @@ export function describeSession(data: SessionData, now: number, since = data.rea
     }
   }
 
+  const latestSounds = data.events.findLast((e): e is Extract<SessionEvent, { t: "sounds" }> => e.t === "sounds")?.list ?? data.sounds ?? [];
+  if (latestSounds.length) {
+    lines.push(
+      `Own sounds on the listener's device now: ${latestSounds.map(describeSessionSound).join("; ")}. ` +
+        'Use s("mine") or s("my_...") in code — they stay on the listener\'s device.',
+    );
+  }
+
   const remembered = describeRemembered(data, now);
   if (remembered) lines.push(remembered);
 
@@ -916,6 +1027,11 @@ export function describeSession(data: SessionData, now: number, since = data.rea
     return lines.join("\n");
   }
   lines.push(since > 0 ? "Since your last read:" : "Log:");
+
+  const baselineSounds = data.events.findLast(
+    (e): e is Extract<SessionEvent, { t: "sounds" }> => e.t === "sounds" && e.seq <= since,
+  );
+  let prevSounds = new Map((baselineSounds?.list ?? []).map((s) => [s.name, s]));
 
   // Walk in order, folding runs of taps — and of moves on one control, and of
   // changes to one remembered value — into one line.
@@ -1029,6 +1145,22 @@ export function describeSession(data: SessionData, now: number, since = data.rea
       case "ended":
         lines.push(`- ${atCycle(e.cycle)}: the listener ended the session.`);
         break;
+      case "sounds": {
+        const next = new Map(e.list.map((s) => [s.name, s]));
+        for (const s of e.list) {
+          const before = prevSounds.get(s.name);
+          if (!before || !sameSessionSound(before, s)) {
+            lines.push(`- the listener ${s.from === "microphone" ? "recorded" : "loaded"} their own sound ${describeSessionSound(s)}.`);
+          }
+        }
+        for (const [name] of prevSounds) {
+          if (!next.has(name)) {
+            lines.push(`- the listener let go of their own sound ${quoted(name, SESSION_SOUND_NAME_CHARS)}.`);
+          }
+        }
+        prevSounds = next;
+        break;
+      }
     }
   }
   flushTaps();

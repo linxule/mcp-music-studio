@@ -131,6 +131,33 @@ strudel-editor { display: none; }
 
 .last { margin-top: 14px; }
 .last .more { display: flex; flex-wrap: wrap; column-gap: 1.6em; }
+.own-region { margin: 2px 0 4px; }
+#own-sounds { line-height: 1.6; }
+.own-summary { cursor: pointer; line-height: 38px; list-style-position: outside; }
+.own-summary:is(:hover, :focus-visible) { color: var(--bloom-word); }
+.own-count { color: var(--quiet); }
+.own-actions { display: flex; flex-wrap: wrap; align-items: center; column-gap: 1.4em; padding: 2px 0 6px; }
+#own-record[aria-pressed="true"] { color: var(--sound-word); text-decoration-color: currentColor; }
+.own-meter { display: inline-flex; align-items: center; width: 72px; height: 6px; background: var(--rule); overflow: hidden; }
+#own-level { display: block; width: 100%; height: 100%; background: var(--sound); transform-origin: left center; transform: scaleX(0); transition: transform 0.05s linear; }
+.own-shelf { list-style: none; margin: 2px 0 6px; }
+.own-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 6px 0; border-top: 1px solid var(--rule); line-height: 1.45; }
+.own-name { font: 400 13px/1.4 var(--mono); color: var(--ink); }
+.own-title { color: var(--ink); overflow-wrap: anywhere; }
+.own-meta { white-space: nowrap; }
+.own-row-actions { display: flex; flex-wrap: wrap; column-gap: 1.1em; margin-left: auto; }
+.own-hint { margin: 2px 0 6px; line-height: 1.5; }
+.own-notice { margin: 4px 0 6px; color: var(--ink); line-height: 1.5; overflow-wrap: anywhere; }
+.own-notice:empty { margin: 0; line-height: 0; }
+.main.own-drop { outline: 2px dashed var(--bloom); outline-offset: -4px; }
+@media (pointer: coarse) {
+  .own-summary { min-height: 44px; line-height: 44px; }
+  .own-region .press { min-height: 44px; display: inline-flex; align-items: center; }
+  .own-region .press::before { height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #own-level { transition: none; }
+}
 #sounds-made { line-height: 1.6; }
 #sounds-made summary { cursor: pointer; }
 #sounds-made ul { margin: 6px 0 0; padding-left: 1.2em; overflow-wrap: anywhere; user-select: text; }

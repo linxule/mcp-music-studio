@@ -20,6 +20,8 @@ interface ReportsHost {
   sensorNotes(code: string): string;
   /** What the committed evaluation's sing() lines became ("" when none). */
   singNote(): string;
+  /** Bounded note on own sounds held on the listener's device or missing in `code` ("" when none). */
+  ownSoundsNote?(code: string): string;
 }
 
 /** Evaluation reports and debounced transitions share one reporting history. */
@@ -34,13 +36,14 @@ let setStatus: ReportsHost["setStatus"];
 let showPlayingStatus: ReportsHost["showPlayingStatus"];
 let sensorNotes: ReportsHost["sensorNotes"];
 let singNote: ReportsHost["singNote"];
+let ownSoundsNote: ReportsHost["ownSoundsNote"];
 
 export function initReports(host: ReportsHost): void {
   ({
     app, piece, currentPlaybackState,
     isSchedulerStarted, followAudio, renderPlayButton,
     updatePlayState, setStatus, showPlayingStatus,
-    sensorNotes, singNote,
+    sensorNotes, singNote, ownSoundsNote,
   } = host);
 }
 
@@ -242,6 +245,8 @@ function stageCapabilityNote(code: string): string {
   }
   const sensorParts = sensorNotes(code);
   if (sensorParts) parts.push(sensorParts);
+  const ownParts = ownSoundsNote?.(code);
+  if (ownParts) parts.push(ownParts);
   if (taps) {
     parts.push(
       widgetState.stageMode

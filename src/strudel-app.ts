@@ -17,6 +17,7 @@ import {
 import {
   initMissingSounds, noteFetchedSound, noteMissingSound, noteProblem, noteUnfetchedSound, resetMissingSounds, stopMissingSounds, cancelMissingSoundReport,
 } from "./strudel-app/missing-sounds";
+import { createOwnSoundsPanel } from "./strudel-app/own-sounds";
 import {
   initRecording, startRecording, stopRecording, handleDownload, teardownRecording, disconnectRecordingTap,
   canRecordVideo, noteSetlistChange, paintVideoFrameAfterHydraTick, noteSounds,
@@ -117,6 +118,7 @@ let companion: ReturnType<typeof installStrudelCompanion> | undefined;
 let canSendMessage = false;
 let lastLoggedEdit = "";
 let lastControlSurface = "";
+let lastOwnSounds = "";
 let sessionStatus: SessionStatus = "connecting";
 let claudeListening = false;
 let ownBeats = 120;
@@ -280,6 +282,36 @@ initRecording({
   inSession: () => widgetState.session !== null,
 });
 
+const ownSounds = createOwnSoundsPanel({
+  mount: controls.own,
+  dropTarget: main,
+  getCode: getLiveCode,
+  getSelection() {
+    const range = getEditor()?.editor?.state?.selection?.main;
+    return range ? { from: range.from, to: range.to } : null;
+  },
+  applyEdit({ from, to, insert, selectEnd }) {
+    const editor = getEditor();
+    if (!editor) return;
+    standDown();
+    const anchor = selectEnd ? from + insert.length : from;
+    editor.editor.dispatch({
+      changes: { from, to, insert },
+      selection: { anchor },
+      scrollIntoView: true,
+    });
+    controls.foot.classList.remove("empty");
+    syncChanged();
+    document.dispatchEvent(new Event("music-studio-draft-changed"));
+    if (selectEnd) editor.editor.focus();
+  },
+  reportToModel,
+  onSessionSounds: (list) => logOwnSounds(list),
+  press: word,
+  watchPage: watchMode,
+  prefersReducedMotion,
+});
+
 initReports({
   app, piece: () => playback.piece,
   currentPlaybackState: () => playback.playbackState(),
@@ -291,6 +323,7 @@ initReports({
   showPlayingStatus: playback.showPlayingStatus,
   sensorNotes,
   singNote: () => describeSung(stage.sung({ noted: true })),
+  ownSoundsNote: (code) => ownSounds.reportNote(code),
 });
 initMissingSounds({
   setStatus, reportToModel, playing: () => widgetState.isPlaying,
@@ -343,6 +376,10 @@ function loadStrudel(): Promise<typeof sheet> {
       onFetched: noteFetchedSound,
       onProblem: noteProblem,
     });
+    if (engine.own) {
+      ownSounds.attach(engine.own);
+      controls.show({ ownSounds: true });
+    }
     text = await engine.editor(container, {
       lights: false,
       onChange(_code, byHand) {
@@ -758,6 +795,11 @@ async function evaluate(play = true, { at, signal, own: another }: Omit<RunOptio
   companion?.stop();
   dress(code);
   resetMissingSounds();
+  await ownSounds.prepareFor(code);
+  if (own.aborted) {
+    over();
+    return { mistake: null, arrived: false };
+  }
   const ran = await run({
     engine, stage, listener,
     listening: LISTENING,
@@ -1033,6 +1075,14 @@ function logControlSurface(): void {
   widgetState.session?.log({ t: "controls", list }, true);
 }
 
+function logOwnSounds(list = ownSounds.sessionSounds()): void {
+  if (!widgetState.session) return;
+  const key = JSON.stringify(list);
+  if (key === lastOwnSounds) return;
+  lastOwnSounds = key;
+  widgetState.session.log({ t: "sounds", list }, true);
+}
+
 function noteHumanEdit(code: string): void {
   if (!widgetState.session) return;
   if (code.trim() === lifecycle.programmaticCode.trim() || code === lastLoggedEdit) return;
@@ -1078,6 +1128,8 @@ function startSession(id: string, origin: string, startRev = 0): void {
   if (widgetState.lastReportText) widgetState.session!.log({ t: "report", text: widgetState.lastReportText }, true);
   lastControlSurface = "";
   logControlSurface();
+  lastOwnSounds = "";
+  logOwnSounds();
   const remembered = stage.remembered();
   if (remembered.length) widgetState.session!.rememberedState(remembered);
 }
@@ -1163,6 +1215,7 @@ app.onteardown = () => {
     disconnectVisualObservers();
     cancelMissingSoundReport();
     cancelStateReport();
+    ownSounds.dispose();
     teardownAudioAnalyser();
     void engine?.dispose();
     stopGestureUnlock();
@@ -1204,6 +1257,7 @@ const studioSession = createStudioSession({
       playPressed: playback.playPressed,
     };
   },
+  ownSounds: () => ownSounds.sessionSounds(),
   apply: async (args, _settings, isCancelled, onCommit) => {
     if (isCancelled?.()) throw new Error("The review request changed. Review the current question before applying.");
     standDown();
