@@ -4,9 +4,9 @@ import type { Sound } from "../src/score/sounds";
 import { BEER, WINE, bottles } from "../src/stage/figures/bottles";
 import { panFlute, panFluteFor } from "../src/stage/figures/panflute";
 import { lerpTable, type Figure } from "../src/stage/figures/common";
-import type { Renderer } from "../src/stage/ink/ink";
 import { Scene } from "../src/stage/scene";
 import { playersFrom } from "../src/stage/stage-model";
+import { lit } from "./helpers/stage-harness";
 
 const keys = (f: Figure, of: RegExp) => [...new Set(f.parts.flatMap((p) => p.key ?? []))].filter((k) => of.test(k));
 const boxOf = (f: Figure, key: string) => f.parts.find((p) => p.key === key)!.box;
@@ -41,8 +41,7 @@ describe("a pan flute", () => {
 
   it("has one breath: of a chord one sees the highest", () => {
     const chord = playersFrom([67, 71, 74].map((pitch, id): Sound => ({ id, voice: 0, program: 75, pitch, at: 0, hold: 1, release: 0.2, gain: 1, fades: 1 }))), scene = new Scene(chord, 2.5);
-    scene.show({ pose() {}, light() {} } as unknown as Renderer, 0.5);
-    expect([...scene.seats[0]!.struck.keys()]).toEqual(["t74"]);
+    expect(lit(scene, 0.5)).toEqual(["t74"]);
   });
 });
 

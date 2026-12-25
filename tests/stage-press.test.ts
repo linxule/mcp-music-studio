@@ -4,11 +4,11 @@ import { readFileSync, readdirSync } from "node:fs";
 import { arrange } from "../src/score/arrange";
 import { readScore } from "../src/score/read";
 import { soundsOf, type Sound } from "../src/score/sounds";
-import type { Renderer } from "../src/stage/ink/ink";
 import { INSTRUMENTS } from "../src/stage/instruments";
 import { Scene, type Seat } from "../src/stage/scene";
 import { glow, LASTS } from "../src/stage/playing";
 import { playersFrom, type Player, type Position } from "../src/stage/stage-model";
+import { lit, range } from "./helpers/stage-harness";
 
 type Press = { keys: string[]; pitch: number | null };
 let clockOf: (host: { at: Position }) => { now(): Position & { waiting: boolean } };
@@ -48,19 +48,16 @@ describe("a piece that has come to its end", () => {
   });
 });
 
-const nobody = { pose() {}, light() {} } as unknown as Renderer;
 const plays = (program: number, ...pitches: number[]): Player => playersFrom(pitches.map((pitch, id): Sound => ({ id, voice: 0, program, pitch, at: id, hold: 0.8, release: 0.1, gain: 1, fades: 1 })))[0]!;
 const silent = (p: Player): Player => ({ ...p, notes: p.notes.map((n) => ({ ...n, volume: 0 })) });
-/** What is lit at `t` and can be pressed. */
-const lit = (scene: Scene, t: number, yours: string | null = null) => { scene.show(nobody, t, false, undefined, false, yours); const seat = scene.seats[0]!; return [...seat.struck].filter(([key, by]) => by.sounds + by.hand > 0 && seat.byKey.has(key)).map(([key]) => key); };
 
 describe("a press on what is lit", () => {
   it.each(INSTRUMENTS.map((i) => [i.kind, i.programs] as const))("%s: gives the note that lights it", (_, programs) => {
     const wrong: string[] = [];
     let asked = 0;
     for (const [program, [low, high]] of Object.entries(programs)) {
-      const player = plays(Number(program), ...Array.from({ length: high - low + 1 }, (_, i) => low + i)), scene = new Scene([player], 1.8), seat = scene.seats[0]!;
-      for (const { pitch, start } of player.notes) for (const key of lit(scene, start + 0.4)) {
+      const player = plays(Number(program), ...range(low, high)), scene = new Scene([player], 1.8), seat = scene.seats[0]!;
+      for (const { pitch, start } of player.notes) for (const key of lit(scene, start + 0.4, { hand: true, pressable: true })) {
         const heard = pressed(seat, key, { t: start + 0.4 });
         asked++;
         if (heard.pitch !== pitch || !heard.keys.includes(key)) wrong.push(`${program}: ${pitch} is lit on ${key}, which gives ${heard.pitch}`);

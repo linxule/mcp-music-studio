@@ -14,6 +14,7 @@ import { Scene } from "../src/stage/scene";
 import type { Vec3 } from "../src/stage/solids";
 import { figureOf, instrumentOf } from "../src/stage/instruments";
 import { playersFrom } from "../src/stage/stage-model";
+import { lit as sceneLit } from "./helpers/stage-harness";
 
 const sound = (pitch: number, program: number, voice = 0, at = 0, hold = 1, gain = 1): Sound => ({ id: voice * 100 + at, voice, program, pitch, at, hold, release: 0.2, gain, fades: gain });
 const fingers = (figure: Figure, pitch: number) => figure.light([pitch]).flatMap((k) => (/^[pvt]\d$/.test(k) ? [k.slice(1)] : [])).join("") || "0";
@@ -64,8 +65,7 @@ describe("what a brass player's hand does", () => {
   });
   it("is, in a chord, that of whoever plays the highest", () => {
     const scene = new Scene(playersFrom([58, 61, 64].map((p) => sound(p, 61))), 2.5);
-    scene.show({ pose() {}, light() {} } as unknown as Renderer, 0.5);
-    expect([...scene.seats[0]!.struck.keys()].sort()).toEqual(["blow", "v2"]);
+    expect(sceneLit(scene, 0.5).sort()).toEqual(["blow", "v2"]);
   });
 });
 

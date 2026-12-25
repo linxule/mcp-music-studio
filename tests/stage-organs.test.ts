@@ -2,11 +2,10 @@
 import { describe, expect, it } from "vitest";
 import { churchOrgan, drawbarOrgan, reedOrgan } from "../src/stage/figures/organs";
 import type { Figure } from "../src/stage/figures/common";
+import { middle, range } from "./helpers/stage-harness";
 
-const range = (lo: number, hi: number) => Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
 const named = (figure: Figure, row: string) => figure.parts.filter((p) => new RegExp(`^${row}\\d+$`).test(p.key ?? ""));
 const at = (figure: Figure, key: string) => figure.parts.find((p) => p.key === key)!.box;
-const middle = (figure: Figure, key: string) => (at(figure, key).min[0] + at(figure, key).max[0]) / 2;
 
 const church = churchOrgan(48, 84), tonewheels = drawbarOrgan(16, true, 48, 84), clicks = drawbarOrgan(17, true, 48, 84), roars = drawbarOrgan(18, false, 48, 84), reeds = reedOrgan(48, 84);
 
@@ -89,7 +88,7 @@ describe("the drawbar organs", () => {
     expect(roars.light([24])).toEqual(["q36", "horn"]);
     expect(clicks.light([64])).toEqual(["k64"]);
     // The low keys are at the left, and the cabinet beyond them.
-    expect(middle(tonewheels, "k36")).toBeLessThan(middle(tonewheels, "k96"));
-    expect(at(tonewheels, "horn").max[0]).toBeLessThan(middle(tonewheels, "q36"));
+    expect(middle(tonewheels, "k36")[0]).toBeLessThan(middle(tonewheels, "k96")[0]);
+    expect(at(tonewheels, "horn").max[0]).toBeLessThan(middle(tonewheels, "q36")[0]);
   });
 });

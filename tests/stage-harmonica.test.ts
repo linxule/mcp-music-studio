@@ -7,6 +7,7 @@ import { placed } from "../src/stage/ink/space";
 import { Scene } from "../src/stage/scene";
 import { playersFrom, type Player } from "../src/stage/stage-model";
 import { wordsOf, write } from "../src/stage/words";
+import { lit, middle, nobody } from "./helpers/stage-harness";
 
 /** What a chart of the 12 holes says (Hohner, C4 to D7), hole by hole: blown, drawn, blown and drawn with the button in. */
 const CHART = "C4 D4 C♯4 D♯4,E4 F4 F4 F♯4,G4 A4 G♯4 A♯4,C5 B4 C♯5 C5,C5 D5 C♯5 D♯5,E5 F5 F5 F♯5,G5 A5 G♯5 A♯5,C6 B5 C♯6 C6,C6 D6 C♯6 D♯6,E6 F6 F6 F♯6,G6 A6 G♯6 A♯6,C7 B6 C♯7 D7";
@@ -52,15 +53,15 @@ describe("a harmonica", () => {
     expect([holes(72), holes(72, 76, 79), holes(67, 72), holes(67, 72, 76)]).toEqual(["b4", "b4 b5 b6", "b2 b3", "b2 b3 b4 b5"]);
     // C and A are not in one breath: the higher one is seen, and of the other nothing, also if it is asked for by itself.
     expect(holes(60, 69)).toBe("d2"); expect(f.light([60], { among: [60, 69] })).toEqual([]);
-    expect(f.light([64], [60, 64, 67])).toEqual(["h1", "b1"]); expect(f.light([])).toEqual([]);
+    expect(f.light([64], { among: [60, 64, 67] })).toEqual(["h1", "b1"]); expect(f.light([])).toEqual([]);
   });
 
   it("shows in a scene the holes of a chord, each as long as its note, and never two breaths at once", () => {
     const scene = (...notes: [pitch: number, hold: number][]) => new Scene(playersFrom(notes.map(([pitch, hold], id) => ({ id, voice: 0, program: 22, pitch, at: 0, hold, release: 0.2, gain: 1, fades: 1 }))), 2.5);
-    const lit = (scene: Scene, t: number) => { scene.show({ dpr: 1, foot: 0, show() {}, pose() {}, light() {}, draw() {}, free() {} }, t); return [...scene.seats[0]!.struck].filter(([, by]) => by.sounds > 0.5).map(([key]) => key).sort().join(" "); };
+    const litHoles = (s: Scene, t: number) => lit(s, t, { least: 0.5 }).sort().join(" ");
     const chord = scene([60, 1], [64, 1], [67, 3]);
-    expect([lit(chord, 0.5), lit(chord, 2)]).toEqual(["b0 b1 b2 h0 h1 h2", "b2 h2"]);
-    expect(lit(scene([60, 1], [69, 1]), 0.5)).toBe("d2 h2");
+    expect([litHoles(chord, 0.5), litHoles(chord, 2)]).toEqual(["b0 b1 b2 h0 h1 h2", "b2 h2"]);
+    expect(litHoles(scene([60, 1], [69, 1]), 0.5)).toBe("d2 h2");
   });
 
   it("writes one arrow and one number: of E and then F, in one hole, the old arrow is gone when the new one comes", () => {
@@ -70,7 +71,7 @@ describe("a harmonica", () => {
     const written = (t: number) => {
       const out: string[] = [], colours = { ink: "", quiet: "", paper: "", sound: "", hand: "", font: "" };
       const ctx = new Proxy({ canvas: { width: 1600, height: 800 }, fillText: (text: string) => out.push(text) } as object, { get: (o, k) => Reflect.get(o, k) ?? (() => {}), set: () => true }) as CanvasRenderingContext2D;
-      scene.show({ dpr: 1, foot: 0, show() {}, pose() {}, light() {}, draw() {}, free() {} }, t);
+      scene.show(nobody, t);
       write(ctx, words, seat.now, shotOf(camera.near(0)), 2, colours, { struck: seat.struck, next: new Set(), letters: new Map(), close: true });
       return out.join(" ");
     };
@@ -84,7 +85,7 @@ describe("a harmonica", () => {
   });
 
   it("has its holes toward us, the low ones at our left, and the button, which goes in, at our right", () => {
-    const f = harmonica(60), { pose } = harmonicas.hold(f, { sits: false, face: 0 }), at = (key: string) => { const { min, max } = f.parts.find((p) => p.key === key)!.box; return placed(pose, inSpace([0, 1, 2].map((k) => (min[k]! + max[k]!) / 2) as unknown as [number, number, number])); };
+    const f = harmonica(60), { pose } = harmonicas.hold(f, { sits: false, face: 0 }), at = (key: string) => placed(pose, inSpace(middle(f, key)));
     const all = Array.from({ length: 12 }, (_, h) => at(`h${h}`)), comb = f.parts.find((p) => p.mat === "wood")!.box;
     for (let h = 1; h < 12; h++) expect(Math.hypot(...all[h]!.map((v, k) => v - all[h - 1]![k]!))).toBeCloseTo(0.94, 2);
     expect(all[11]![0]).toBeGreaterThan(all[0]![0]); expect(at("button")[0]).toBeGreaterThan(all[11]![0]);

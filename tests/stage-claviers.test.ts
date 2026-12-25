@@ -4,16 +4,16 @@ import { isBlack } from "../src/stage/figures";
 import { figureOf, instrumentOf } from "../src/stage/instruments";
 import type { Player } from "../src/stage/stage-model";
 import { wordsOf } from "../src/stage/words";
-import { bounds, unionBox, type Part } from "../src/stage/solids";
+import { bounds, unionBox, type Part, type Vec3 } from "../src/stage/solids";
+import { middle } from "./helpers/stage-harness";
 
 const player = (program: number, low = 60, high = 72) => ({ id: "a", program, low, high, notes: [], parts: ["a"], seat: 0 }) as unknown as Player;
 const made = (program: number, low?: number, high?: number): Figure => figureOf(player(program, low, high)).figure;
 const all = (f: Figure, key: string): Part[] => f.parts.filter((p) => p.key === key);
-const middle = ({ box: { min, max } }: Part) => (min[0] + max[0]) / 2;
 /** From where to where its solids go, without the strings on it. */
 const solid = (p: Part) => unionBox(p.faces.map((q) => bounds(q.pts)));
 /** A string from its nut to its bridge. */
-const ringing = (p: Part) => p.strokes[0]!.pts.slice(1, 3) as [readonly number[], readonly number[]];
+const ringing = (p: Part): [Vec3, Vec3] => [p.strokes[0]!.pts[1]!, p.strokes[0]!.pts[2]!];
 const long = (p: Part) => { const [a, b] = ringing(p); return Math.hypot(...a.map((v, k) => v - b[k]!)); };
 
 describe("harpsichord, celesta and upright piano", () => {
@@ -26,7 +26,7 @@ describe("harpsichord, celesta and upright piano", () => {
       const [key, moved] = f.light([p]);
       expect([key, moved]).toEqual([`k${p}`, `s${p}`]);
       expect(all(f, key!)).toHaveLength(1);
-      for (const part of all(f, moved!).slice(0, 1)) expect(Math.abs(middle({ ...part, box: solid(part) }) - middle(all(f, key!)[0]!)), `${p}`).toBeLessThan(3);
+      for (const part of all(f, moved!).slice(0, 1)) expect(Math.abs(middle(solid(part))[0] - middle(all(f, key!)[0]!)[0]), `${p}`).toBeLessThan(3);
     }
     for (const key of new Set(f.parts.flatMap((p) => p.key ?? []))) expect(f.pitchOf(key), key).toBe(Number(key.slice(1)));
     // What is beyond its ends sounds in the nearest octave that it has.
@@ -52,10 +52,10 @@ describe("harpsichord, celesta and upright piano", () => {
     expect(wordsOf(f).filter((w) => w.text).map((w) => [w.text[0], w.dark])).toEqual(Array.from({ length: 36 }, (_, i) => ["FGABCDE"[i % 7], true]));
     expect(wordsOf(f).filter((w) => !w.text).every((w) => !w.dark)).toBe(true);
     const [lower, upper] = [all(f, "k60")[0]!, all(f, "u60")[0]!];
-    expect(middle(upper)).toBeCloseTo(middle(lower));
+    expect(middle(upper)[0]).toBeCloseTo(middle(lower)[0]);
     expect(upper.box.min[2]).toBeGreaterThan(lower.box.max[2]);
     // An octave of keys, and the string of c2, as they were measured; and each string is shorter than the one before it.
-    expect(middle(all(f, "k72")[0]!) - middle(lower)).toBeCloseTo(15.9);
+    expect(middle(all(f, "k72")[0]!)[0] - middle(lower)[0]).toBeCloseTo(15.9);
     expect(long(all(f, "s72")[0]!)).toBeCloseTo(34, 0);
     for (let p = 30; p <= 89; p++) expect(long(all(f, `s${p}`)[0]!), `${p}`).toBeLessThan(long(all(f, `s${p - 1}`)[0]!));
     expect(f.parts.some((p) => p.mat === "brass")).toBe(false);
@@ -73,7 +73,7 @@ describe("harpsichord, celesta and upright piano", () => {
     for (let p = 48; p <= 108; p++) {
       const [hammer, bar] = all(f, `s${p}`) as [Part, Part], felt = solid(hammer), steel = solid(bar);
       expect(steel.min[2] > 40, `${p}`).toBe(((p - 48) >> 1) % 2 === 0);
-      expect(middle({ ...hammer, box: felt })).toBeCloseTo(middle({ ...bar, box: steel }));
+      expect(middle(felt)[0]).toBeCloseTo(middle(steel)[0]);
       // It falls as far as the bar, and not into it.
       const left = felt.min[2] + f.moves![hammer.limb!]![2] - steel.max[2];
       expect(left, `${p}`).toBeGreaterThan(0);

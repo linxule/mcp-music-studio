@@ -3,9 +3,7 @@
 // lights at a moment, where a finger goes.
 import { describe, expect, it } from "vitest";
 import {
-  agogo,
   assignStops,
-  bassGuitar,
   bassoon,
   bowed,
   clarinet,
@@ -17,24 +15,14 @@ import {
   grandPiano,
   guitar,
   harp,
-  horn,
-  jazzGuitar,
   keyRange,
-  mallets,
   noteName,
   oboe,
   piccolo,
   recorder,
   recorderFor,
   saxophone,
-  standKeys,
-  toms,
-  steelGuitar,
-  trombone,
-  trumpet,
-  tuba,
   whistle,
-  woodblocks,
   type Figure,
 } from "../src/stage/figures";
 import { BASSOON, CLARINET, FLUTE, OBOES, PICCOLO, RECORDERS, SAXOPHONE, pitchForKey, fingeringFor, type FingeringChart } from "../src/stage/fingerings";
@@ -55,6 +43,7 @@ import { arrange, type Wishes } from "../src/score/arrange";
 import { readScore } from "../src/score/read";
 import { soundsOf, type Sound } from "../src/score/sounds";
 import { cross, decalCorners, dot, scale, type Vec3 } from "../src/stage/solids";
+import { middle as centroid } from "./helpers/stage-harness";
 
 const sound = (pitch: number, program: number, at = 0, hold = 1, voice = 0): Sound => ({ id: 1, voice, program, pitch, at, hold, release: 0.5, gain: 1, fades: 1 });
 
@@ -472,7 +461,7 @@ describe("figures map notes to parts", () => {
   const cupsOf = (f: Figure) => f.parts.flatMap((cup, i) => {
     const wall = f.parts[i - 1];
     if (cup.mat !== "silver" || !wall || wall.key || wall.mat !== "ebony" || wall.box.max[0] - wall.box.min[0] > 2) return [];
-    const middle = (p: typeof cup) => { const all = p.faces.flatMap((q) => q.pts); return [0, 1, 2].map((k) => all.reduce((sum, v) => sum + v[k]!, 0) / all.length); }, [a, b] = [middle(wall), middle(cup)], out = [b[0]! - a[0]!, b[1]! - a[1]!, 0], far = Math.hypot(...out);
+    const [a, b] = [centroid(wall.faces.flatMap((q) => q.pts)), centroid(cup.faces.flatMap((q) => q.pts))], out = [b[0] - a[0], b[1] - a[1], 0], far = Math.hypot(...out);
     const along = (p: typeof cup) => p.faces.flatMap((q) => q.pts).map((v) => (v[0] * out[0]! + v[1] * out[1]!) / far);
     return [{ key: cup.key, down: f.size[2] - (cup.box.min[2] + cup.box.max[2]) / 2, off: Math.min(...along(cup)) - Math.max(...along(wall)) }];
   });
@@ -547,13 +536,12 @@ describe("figures map notes to parts", () => {
 
   it.each([["soprano", saxophone(64), 0.3], ["alto", saxophone(65), 0.3], ["tenor", saxophone(66), 0.4], ["baritone", saxophone(67), 0.5], ["oboe", oboe(68), 0.2], ["English horn", oboe(69), 0.2], ["bassoon", bassoon(), 0.3]] as const)("%s: no cup goes through the wall when its key is pressed, however far from the rod it is", (_, fig, least) => {
     const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], points = (p: Figure["parts"][number]) => p.faces.flatMap((f) => f.pts);
-    const middle = (p: Vec3[]) => [0, 1, 2].map((k) => p.reduce((sum, v) => sum + v[k]!, 0) / p.length) as unknown as Vec3;
     let cups = 0;
     fig.parts.forEach((cup, i) => {
       // The chimney of a hole is made right before the cup that lies on it, of what the tube is of.
       const wall = fig.parts[i - 1];
       if (!cup.limb || !wall || wall.key || !["brass", "ebony", "maple"].includes(wall.mat)) return;
-      const [at, deg] = fig.hinges!.get(cup.limb)!, w = (-deg * Math.PI) / 180, [from, to] = [middle(points(wall)), middle(points(cup))], way = [0, 1, 2].map((k) => to[k]! - from[k]!) as unknown as Vec3, out = scale(way, 1 / Math.hypot(...way));
+      const [at, deg] = fig.hinges!.get(cup.limb)!, w = (-deg * Math.PI) / 180, [from, to] = [centroid(points(wall)), centroid(points(cup))], way: Vec3 = [to[0] - from[0], to[1] - from[1], to[2] - from[2]], out = scale(way, 1 / Math.hypot(...way));
       const down = points(cup).map(([x, y, z]): Vec3 => [at[0] + (x - at[0]) * Math.cos(w) - (y - at[1]) * Math.sin(w), at[1] + (x - at[0]) * Math.sin(w) + (y - at[1]) * Math.cos(w), z]);
       cups++;
       expect(Math.min(...down.map((v) => dot(v, out))) - Math.max(...points(wall).map((v) => dot(v, out))), cup.key).toBeGreaterThan(-least);

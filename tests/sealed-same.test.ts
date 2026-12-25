@@ -9,6 +9,7 @@ import { Seal } from "../src/sealed/seal";
 import { STRUDEL_GALLERY } from "../src/strudel-gallery";
 import { STRUDEL_GUIDES } from "../src/strudel-guide";
 import { STRUDEL_STYLES } from "../src/strudel-styles";
+import { budgetRuns } from "./budget";
 import { extractBlocks, parses } from "./guide-blocks";
 
 const LONG = 1e9;
@@ -77,11 +78,11 @@ describe("a pattern behind the seal", () => {
       met.notes += notes.length;
       // Where the short way for plain values does not hold.
       met.over += notes.filter((n) => Math.floor(n.to - 1e-9) > Math.floor(n.from)).length;
-    }), { numRuns: 400, examples: [[TOO_MUCH]] });
+    }), { numRuns: budgetRuns(400, 40), examples: [[TOO_MUCH]] });
     expect(met.full).toBeGreaterThan(0);
     expect(met.full).toBeLessThan(8);
     expect(met.notes).toBeGreaterThan(10_000);
-    expect(met.over).toBeGreaterThan(200);
+    expect(met.over).toBeGreaterThan(budgetRuns(200, 26));
     expect(met.errors).toBeLessThan(100);
   }, 240_000);
 });

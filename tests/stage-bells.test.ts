@@ -12,6 +12,7 @@ import { add, cross, norm, scale, type Part, type Vec3 } from "../src/stage/soli
 import { playersFrom } from "../src/stage/stage-model";
 import { Sticks, type StickAt } from "../src/stage/sticks";
 import { wordsOf } from "../src/stage/words";
+import { range } from "./helpers/stage-harness";
 
 const playerOf = (program: number, ...pitches: number[]) => playersFrom(pitches.map((pitch, at) => ({ id: at, voice: 0, program, pitch, at, hold: 0.9, release: 0.5, gain: 1, fades: 1 })))[0]!;
 const figure = (program: number, ...pitches: number[]) => figureOf(playerOf(program, ...pitches)).figure;
@@ -31,7 +32,7 @@ const TUNE = [0, 2, 4, 5, 7, 5, 4, 2, 0, 1, 3, 6, 8, 10, 12, 0, 17, 4, 13], CHOR
 describe.each(SETS)("the %s", (_, program, lo, hi) => {
   const f = figure(program, lo, hi), all = hung(f), notes = [...all.keys()].sort((a, b) => a - b);
   it("has one for each semitone, in order from the left, and the accidentals higher, each between its two neighbours", () => {
-    expect(notes).toEqual(Array.from({ length: hi - lo + 1 }, (_, i) => lo + i));
+    expect(notes).toEqual(range(lo, hi));
     for (const p of notes.slice(1)) expect(all.get(p)!.x, `${p}`).toBeGreaterThan(all.get(p - 1)!.x);
     for (const black of [false, true]) {
       const row = notes.filter((p) => isBlack(p) === black).map((p) => all.get(p)!);
@@ -51,7 +52,7 @@ describe.each(SETS)("the %s", (_, program, lo, hi) => {
   });
   it("is struck on its edge, from in front, whichever hand does it", () => {
     const player = playerOf(program, ...notes, ...notes.slice().reverse()), { struck } = instrumentOf(player), sticks = new Sticks(f, player.notes, struck);
-    const [head] = struck!.with(), face = head!.faces.filter((q) => !q.strip).map((q) => scale(q.pts.reduce(add), 1 / q.pts.length)).sort((a, b) => Math.hypot(...a) - Math.hypot(...b))[0]!;
+    const [head] = struck!.with(f), face = head!.faces.filter((q) => !q.strip).map((q) => scale(q.pts.reduce(add), 1 / q.pts.length)).sort((a, b) => Math.hypot(...a) - Math.hypot(...b))[0]!;
     for (const n of player.notes) {
       const { tip, along } = sticks.at(n.start).sort((a, b) => a.lift - b.lift)[0]!, side = norm(cross([0, 0, 1], along)), up = cross(along, side);
       const at = add(tip, add(scale(along, face[0]), add(scale(side, face[1]), scale(up, face[2])))) as Vec3, it = all.get(n.pitch)!;

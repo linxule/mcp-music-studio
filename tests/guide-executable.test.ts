@@ -5,7 +5,6 @@ import { evalStrudel, queryHaps, setupStrudel } from "./strudel-eval";
 import { missing } from "../src/ears/sounds";
 import { UNHEARD } from "../src/ears/faults";
 
-const USES_BROWSER = /\bdocument\.|\bwindow\.|\bonFrame\(|\bonEvent\(|\bonTap\(|\bsay\(|\bsing\(|\bcycle\(\)|\b(?:fader|pad|xy|tilt|mic|remember|openStage|score)\(/;
 const evaluate = evalStrudel;
 
 /**
@@ -79,6 +78,23 @@ const categorized = all.map((block) => ({ block, category: categorize(block) }))
 const runnable = categorized.filter((c) => c.category === "run").map((c) => c.block);
 const label = (b: GuideBlock) => `${b.topic}:${b.line} ${b.heading}`;
 
+type BlockRun = {
+  evaluated: Awaited<ReturnType<typeof evaluate>>;
+  queried?: ReturnType<typeof queryHaps>;
+};
+const blockRuns = new WeakMap<GuideBlock, Promise<BlockRun>>();
+function runBlock(block: GuideBlock): Promise<BlockRun> {
+  let pending = blockRuns.get(block);
+  if (!pending) {
+    pending = evaluate(block.code).then((evaluated) => ({
+      evaluated,
+      ...(evaluated.pattern ? { queried: queryHaps(evaluated.pattern, CYCLES) } : {}),
+    }));
+    blockRuns.set(block, pending);
+  }
+  return pending;
+}
+
 describe("strudel guide examples actually run", () => {
   it("finds a substantial corpus of complete examples", () => {
     // A floor, not an exact count: the point is that a change to the extractor
@@ -89,11 +105,14 @@ describe("strudel guide examples actually run", () => {
   it.each(runnable.map((b) => [label(b), b] as const))(
     "%s produces events",
     async (_name, block) => {
-      const { pattern, error } = await evaluate(block.code);
+      const {
+        evaluated: { pattern, error },
+        queried,
+      } = await runBlock(block);
       expect(error, `evaluating:\n${block.code}`).toBeUndefined();
       expect(pattern, `evaluating:\n${block.code}`).toBeDefined();
 
-      const { haps, error: queryError } = queryHaps(pattern!, CYCLES);
+      const { haps, error: queryError } = queried!;
       expect(queryError, `querying:\n${block.code}`).toBeUndefined();
 
       if (EXPECTED_SILENT.has(label(block))) {
@@ -112,9 +131,12 @@ describe("strudel guide examples actually run", () => {
       .filter((b) => !b.code.includes(NEEDS_SAMPLES))
       .map((b) => [label(b), b] as const),
   )("%s only plays registered sounds", async (_name, block) => {
-    const { pattern } = await evaluate(block.code);
-    if (!pattern) return; // reported by the previous assertion
-    const { haps } = queryHaps(pattern, CYCLES);
+    const {
+      evaluated: { pattern },
+      queried,
+    } = await runBlock(block);
+    if (!pattern || !queried) return; // reported by the previous assertion
+    const { haps } = queried;
     const unknown = new Set<string>(), scores = [...block.code.matchAll(/\bscore\('(\w+)'/g)].map(([, name]) => name);
     for (const hap of haps) {
       const s = (hap as any)?.value?.s;

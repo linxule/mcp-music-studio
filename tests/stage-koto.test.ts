@@ -7,9 +7,9 @@ import { figureOf } from "../src/stage/instruments";
 import { playersFrom } from "../src/stage/stage-model";
 import { add, scale, sub } from "../src/stage/solids";
 import { Sticks } from "../src/stage/sticks";
+import { range as from } from "./helpers/stage-harness";
 
 const notes = (...pitches: number[]) => pitches.map((pitch) => ({ pitch }));
-const from = (lo: number, hi: number) => Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
 /** What a figure lights for a note, as the pitch of each part. */
 const sounds = (figure: Figure, pitch: number) => figure.light([pitch]).filter((key) => /f\d$/.test(key)).map((key) => figure.pitchOf(key));
 /** Of a string: from its bridge, the first solid with its name, to where it ends. */

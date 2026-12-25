@@ -82,7 +82,7 @@ describe("where the Stage looks", () => {
   it("the same people with something else: whoever has turned them, or has come closer, still sees them so", () => {
     let whole = 0, close = 0, moved = 0;
     fc.assert(fc.property(bandArb, fc.constantFrom(...ASPECTS), fc.array(act, { maxLength: 8 }), fc.integer({ min: 0, max: 90 }), fc.nat(), fc.tuple(fc.integer({ min: -90, max: 90 }), fc.integer({ min: -30, max: 30 })), (band, aspect, acts, t, k, [dx, dy]) => {
-      const { camera, all } = start(band, aspect);
+      const { camera } = start(band, aspect);
       for (const a of acts) doIt(camera, a, band.length, t);
       const seen = camera.view(t), { held, focus } = camera;
       const back = (now: typeof band) => {

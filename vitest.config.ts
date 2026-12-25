@@ -1,13 +1,75 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
-import { buildHearing } from "./scripts/build-hearing.mjs";
-import { buildReader } from "./scripts/build-reader.mjs";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
-await buildReader();
-await buildHearing();
+
+function newestMtime(rel: string): number {
+  const full = path.join(root, rel);
+  if (!existsSync(full)) return 0;
+  const st = statSync(full);
+  if (!st.isDirectory()) return st.mtimeMs;
+  let newest = 0;
+  for (const entry of readdirSync(full, { withFileTypes: true })) {
+    const child = newestMtime(path.join(rel, entry.name));
+    if (child > newest) newest = child;
+  }
+  return newest;
+}
+
+function needsRebuild(outputs: readonly string[], inputs: readonly string[]): boolean {
+  let oldestOutput = Infinity;
+  for (const out of outputs) {
+    const full = path.join(root, out);
+    if (!existsSync(full)) return true;
+    const mtime = statSync(full).mtimeMs;
+    if (mtime < oldestOutput) oldestOutput = mtime;
+  }
+  return inputs.some((input) => newestMtime(input) > oldestOutput);
+}
+
+if (
+  needsRebuild(
+    [
+      "src/generated/abc2svg.js",
+      "src/generated/reader-js.ts",
+      "src/generated/score-js.ts",
+      "src/generated/raster-js.ts",
+    ],
+    [
+      "src/score",
+      "src/page",
+      "src/stage/ink",
+      "src/stage/playing.ts",
+      "src/stage/solids.ts",
+      "src/strudel/score-worker.ts",
+      "src/strudel/score-plan.ts",
+      "src/strudel/score-facts.ts",
+      "src/sound/gm.ts",
+      "vendor/abc2svg",
+      "scripts/build-reader.mjs",
+      "scripts/build-engine.mjs",
+    ],
+  )
+) {
+  const { buildReader } = (await import("./scripts/build-reader.mjs" as string)) as {
+    buildReader: () => Promise<unknown>;
+  };
+  await buildReader();
+}
+
+if (
+  needsRebuild(
+    ["src/generated/hearing-js.ts"],
+    ["src/hearing", "src/sound/give-back.ts", "scripts/build-hearing.mjs"],
+  )
+) {
+  const { buildHearing } = (await import("./scripts/build-hearing.mjs" as string)) as {
+    buildHearing: () => Promise<unknown>;
+  };
+  await buildHearing();
+}
 
 // The Worker imports the built widgets as text (`wrangler.config.ts` -> rules: Text).
 // Vite has its own opinions about .html, so teach the test runner the same rule.
@@ -42,11 +104,16 @@ const ISOLATED_TESTS = [
   "tests/audio-unlock.test.ts",
   "tests/exhaustive/stage-shape.test.ts",
   "tests/recording.test.ts",
+  "tests/score/lying-engine.test.ts",
   "tests/search-docs.test.ts",
+  "tests/sound/recorded.test.ts",
   "tests/stage-arrival.test.ts",
+  "tests/stage-bows.test.ts",
   "tests/stage-faults.test.ts",
   "tests/stage-reach.test.ts",
   "tests/strudel-app-modules.test.ts",
+  "tests/strudel-fetched.test.ts",
+  "tests/strudel-score-kept.test.ts",
   "tests/strudel-validate-isolation.test.ts",
   "tests/studio-review.test.ts",
   "tests/view-memory.test.ts",

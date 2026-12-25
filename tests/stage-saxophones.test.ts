@@ -5,6 +5,7 @@ import { inSpace } from "../src/stage/hold";
 import { instrumentOf } from "../src/stage/instruments";
 import { aimed } from "../src/stage/ink/space";
 import type { Vec3 } from "../src/stage/solids";
+import { middle } from "./helpers/stage-harness";
 
 const ALL = [[64, 2], [65, 9], [66, 14], [67, 21]] as const;
 /** From the top: a cup, whether it stands open, and the written note that comes out of it if it is the first that is open. */
@@ -17,7 +18,6 @@ const HIGH = ["Hf", "Fk", "Se", "Pe", "Pd", "Vent"];
 
 type Figure = ReturnType<typeof saxophone>;
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const middle = (p: readonly Vec3[]) => [0, 1, 2].map((k) => p.reduce((sum, v) => sum + v[k]!, 0) / p.length) as unknown as Vec3;
 const points = (p: Figure["parts"][number]) => p.faces.flatMap((f) => f.pts);
 /** Each cup with the chimney it is on: where that is, how far the cup is from it, and how much further when its key is pressed. */
 const cupsOf = (fig: Figure) => fig.parts.flatMap((cup, i) => {

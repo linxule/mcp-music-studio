@@ -4,7 +4,7 @@
 import { note, s, signal } from "@strudel/core";
 import { mini } from "@strudel/mini";
 import { describe, expect, it, vi } from "vitest";
-import { createBrowserStageEnv, createStage, guardBrowserSpeech, type StageEnv } from "../src/shared/stage-runtime";
+import { createBrowserStageEnv, guardBrowserSpeech } from "../src/shared/stage-runtime";
 import { createStageHarness as harness } from "./helpers/studio-harness";
 
 describe("cycle()", () => {
@@ -290,7 +290,7 @@ describe("Opus gauntlet fixes", () => {
   });
 
   it("the clock is what is heard now, not what has been asked for", () => {
-    const { env } = createBrowserStageEnv({ clock: () => ({ heard: 7.8, asked: 8, cps: 2 }), isPlaying: () => true, tapArea: {} as HTMLElement, reportError: () => {} });
+    const { env } = createBrowserStageEnv({ clock: () => ({ heard: 7.8, asked: 8, cps: 2 }), isPlaying: () => true, tapArea: {} as HTMLElement, reportError: () => {}, ttsOrigin: "https://example.test" });
     expect(env.audibleCycle()).toBeCloseTo(7.8);
   });
 
@@ -611,7 +611,7 @@ describe("createBrowserSensors (fake window)", () => {
   it("an overlapping grant (dropped and re-declared during the prompt) is stopped, not leaked", async () => {
     const { createBrowserSensors } = await import("../src/shared/stage-runtime");
     const f = fakeWindow();
-    const grants: Array<(stream: any) => void> = [];
+    const grants: Array<() => void> = [];
     let n = 0;
     f.w.navigator.mediaDevices.getUserMedia = () =>
       new Promise((resolve) => grants.push(() => resolve({ getTracks: () => [{ stop: () => f.stopped.push(`track${n++}`) }] })));
@@ -624,8 +624,8 @@ describe("createBrowserSensors (fake window)", () => {
     on();
     f.fire("pointerup"); // grant #2 pending
     await new Promise((r) => setTimeout(r, 0));
-    grants[0]();
-    grants[1]();
+    grants[0]!();
+    grants[1]!();
     await new Promise((r) => setTimeout(r, 0));
     expect(f.stopped).toHaveLength(1); // #1 stopped on arrival
     sensors.sync({ tilt: false, mic: false }, () => undefined, () => undefined);
@@ -641,7 +641,7 @@ describe("createBrowserSensors (fake window)", () => {
     };
     const states: any[] = [];
     const sensors = createBrowserSensors(f.w);
-    sensors.sync({ tilt: false, mic: true }, () => undefined, (s, st) => states.push(st.state));
+    sensors.sync({ tilt: false, mic: true }, () => undefined, (_s, st) => states.push(st.state));
     f.fire("pointerup");
     await new Promise((r) => setTimeout(r, 0));
     expect(f.stopped).toEqual(["track"]);
@@ -671,7 +671,7 @@ describe("createBrowserSensors (fake window)", () => {
     const states: any[] = [];
     const fed: any[] = [];
     const sensors = createBrowserSensors(f.w);
-    sensors.sync({ tilt: true, mic: false }, (s, v) => fed.push(v), (s, st) => states.push(st.state));
+    sensors.sync({ tilt: true, mic: false }, (_s, v) => fed.push(v), (_s, st) => states.push(st.state));
     expect(states).toEqual(["waiting"]);
     expect(f.listeners.get("deviceorientation")?.size ?? 0).toBe(0);
     f.fire("touchend");
@@ -689,7 +689,7 @@ describe("createBrowserSensors (fake window)", () => {
     const f = fakeWindow({});
     const states: any[] = [];
     const sensors = createBrowserSensors(f.w);
-    sensors.sync({ tilt: true, mic: false }, () => undefined, (s, st) => states.push(st.state));
+    sensors.sync({ tilt: true, mic: false }, () => undefined, (_s, st) => states.push(st.state));
     f.fire("deviceorientation", { beta: null, gamma: null });
     expect(states).toEqual(["listening"]);
   });

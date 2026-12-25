@@ -4,13 +4,14 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Sound } from "../src/score/sounds";
-import { Camera, shotOf } from "../src/stage/camera";
+import { shotOf } from "../src/stage/camera";
 import { INKS } from "../src/stage/ink/mesh";
 import { placed, seenAt } from "../src/stage/ink/space";
 import { INSTRUMENTS } from "../src/stage/instruments";
 import { playedBy, type Seat } from "../src/stage/scene";
 import { add, scale, type Vec3 } from "../src/stage/solids";
 import { playersFrom } from "../src/stage/stage-model";
+import { middle, range } from "./helpers/stage-harness";
 
 vi.mock("../src/stage/ink/ink", async (original) => ({ ...(await original<typeof import("../src/stage/ink/ink")>()), InkRenderer: class { dpr = 1; foot = 0; constructor(readonly canvas: unknown) {} show() {} draw() {} pose() {} light() {} free() {} finish() { return false; } } }));
 vi.mock("../src/stage/words", async (original) => ({ ...(await original<typeof import("../src/stage/words")>()), write() {} }));
@@ -36,7 +37,7 @@ function* placesOn(seat: Seat, key: string): Generator<Vec3> {
     const part = seat.figure.parts[k]!;
     if (part.mat === "cell") { for (const { o, u, v, rect } of part.decals) if (rect) for (const [a, b] of [[0.5, 0.5], [0.5, 0.8], [0.5, 0.2], [0.2, 0.5], [0.8, 0.5]]) yield at(add(o, add(scale(u, rect[0] + (rect[2] - rect[0]) * a!), scale(v, rect[1] + (rect[3] - rect[1]) * b!)))); }
     else if (!part.faces.length) { for (const { pts } of part.strokes) for (let i = 1; i < pts.length; i++) for (let k = 0; k <= 20; k++) yield at(add(scale(pts[i - 1]!, 1 - k / 20), scale(pts[i]!, k / 20))); }
-    else for (const { pts } of part.faces) { const middle = scale(pts.reduce(add, [0, 0, 0] as Vec3), 1 / pts.length); yield at(middle); for (const p of pts) yield at(add(scale(middle, 0.2), scale(p, 0.8))); }
+    else for (const { pts } of part.faces) { const mid = middle(pts); yield at(mid); for (const p of pts) yield at(add(scale(mid, 0.2), scale(p, 0.8))); }
   }
 }
 
@@ -46,7 +47,7 @@ describe.each(PAGES)("close to somebody %s", (_, W, H, touch) => {
     const silent: string[] = [], unseen: string[] = [];
     let notes = 0;
     for (const { programs } of INSTRUMENTS) for (const [program, [low, high]] of Object.entries(programs)) {
-      const picture = new Picture(), players = playersFrom([...Array.from({ length: high - low + 1 }, (_, i) => sound(low + i, Number(program), 0, i)), sound(60, 0, 1, 0), sound(60, 0, 2, 0)]), no: number[] = [];
+      const picture = new Picture(), players = playersFrom([...range(low, high).map((p, i) => sound(p, Number(program), 0, i)), sound(60, 0, 1, 0), sound(60, 0, 2, 0)]), no: number[] = [];
       picture.setPlayers(players, false); picture.camera!.go(0);
       const seat = picture.seats[0]!;
       for (const { pitch, start } of players[0]!.notes) {
