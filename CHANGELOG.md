@@ -2,6 +2,15 @@
 
 Notable changes per release, newest first. Nearly every release, including those not listed here, also has notes on [GitHub Releases](https://github.com/linxule/mcp-music-studio/releases).
 
+## 0.17.0 — unreleased
+
+**Own Sounds: write patterns with recordings of your own.**
+
+- **Load, drop, or record a sound on your device.** Under the live player, open "your own sounds" to choose an audio file, drag one onto the player, or record up to eight seconds from the microphone. The player trims silence, brings it to the level of the other sounds, measures its pitch and cut points, and keeps it on your device (in IndexedDB) between visits. The first sound is called `mine`; each one after that takes `my_<name>` ("Kitchen door.wav" becomes `my_kitchen_door`).
+- **Carry a short sound inside the code.** Press "use in code" to insert `s("mine")` (or a starter line), or "carry in code" to embed the recording as an inline `samples({ mine: 'data:audio/wav;base64,...' })` line within the 64 KB code ceiling so the piece plays on another device or at `strudel.cc` with nothing uploaded. Inline `data:` samples are decoded in memory rather than fetched, so they play under the widget's security policy.
+- **A stand-in instead of silence.** When a piece asks for `mine` or `my_*` and that sound is not held here, a plain knock or tone plays in its place so the rhythm and tune are still heard, and the player names what is missing in plain words.
+- **The AI hears what you brought.** Live sessions (`get-session`), studio state, and the player's context reports tell the AI which own sounds are on your device (and when you let go of one). The local pattern reader (`src/ears/` and the sealed validator) and the Strudel `sounds` guide recognise `mine` and `my_*` instead of calling them missing sounds. `scripts/verify-own-sounds.mjs` checks the whole path in Chromium and WebKit.
+
 ## 0.16.1 — December 25, 2026
 
 - **Save gives the whole song.** A pattern of more than 32 bars was saved as its first 16, and never more than two minutes of any. Now the player reads it to its end, also when chance is in it, and saves all of it: as MIDI, as sheet music, and up to seven minutes as sound. When something is longer, it says how much of it you have.

@@ -30,15 +30,15 @@ mkdir -p "$LOGS"
 CHECKS=("$@")
 if [ ${#CHECKS[@]} -eq 0 ]; then
   if [ "${BROWSER:-chromium}" = "webkit" ]; then
-    CHECKS=(engine fetched page standalone plain widget words lanes keep convert session controls remember swap studio share-player share-score site sheet score-stage record)
+    CHECKS=(engine fetched page standalone plain widget words lanes keep own-sounds convert session controls remember swap studio share-player share-score site sheet score-stage record)
   else
-    CHECKS=(engine fetched page standalone plain widget words lanes keep convert session controls sensors remember swap studio share-player share-score share-webmcp site sheet score-stage record)
+    CHECKS=(engine fetched page standalone plain widget words lanes keep own-sounds convert session controls sensors remember swap studio share-player share-score share-webmcp site sheet score-stage record)
   fi
   if [ -n "${PART:-}" ]; then
     # WebKit on a server without a loudspeaker plays nothing that could be measured, and is not Safari. There only what
     # it can judge; all of the checks run in both engines on a Mac before a release (scripts/ci-browser.sh without PART).
     [ "${BROWSER:-chromium}" = "webkit" ] && [ "$(uname)" = Linux ] && silent=" words lanes controls remember " || silent=" "
-    part_of() { case "$1" in engine | fetched | keep) echo sound ;; sheet) echo sheet ;; score-stage) echo stage ;; *) [[ "$silent" == *" $1 "* ]] && echo none || echo rest ;; esac; }
+    part_of() { case "$1" in engine | fetched | keep | own-sounds) echo sound ;; sheet) echo sheet ;; score-stage) echo stage ;; *) [[ "$silent" == *" $1 "* ]] && echo none || echo rest ;; esac; }
     mine=(); for name in "${CHECKS[@]}"; do [ "$(part_of "$name")" = "$PART" ] && mine+=("$name"); done
     [ ${#mine[@]} -gt 0 ] || { echo "✗ there is no part called $PART: sound, sheet, stage or rest"; exit 1; }
     CHECKS=("${mine[@]}")
