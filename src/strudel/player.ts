@@ -7,7 +7,7 @@ import { everyWhile, goes } from "../at-rest.js";
 import { kept } from "../sound/kept.js";
 import "./abc-strings.js";
 import { keepChords } from "./chord-names.js";
-import type { Editor, EditorOptions, Engine, EngineOptions, EvaluateOptions, Evaluated, Hap, Instrument, Light, Note, Pattern, Piece, PlayOptions, RenderOptions } from "./types.js";
+import type { Editor, EditorOptions, Engine, EngineOptions, EvaluateOptions, Evaluated, Hap, Light, Note, Pattern, Piece, PlayOptions, RenderOptions } from "./types.js";
 import { Even } from "./even.js";
 import { createHydra } from "./hydra.js";
 import { guess, Levels, loudnessOfNotes } from "./level.js";
@@ -20,7 +20,7 @@ import { render } from "./render.js";
 import { createRunner, problemOf, type Watch } from "./run.js";
 import { Scores } from "./score.js";
 import { missingFrom, register, SETTINGS, Sound, type Setting } from "./sound.js";
-import { browserKeep, createOwnSoundsApi, isOwnName } from "./sounds/mine.js";
+import { browserKeep, createEngineOwnSounds } from "./sounds/mine.js";
 import { supply } from "./supply.js";
 import { ahead, Transport, type Turn } from "./transport.js";
 
@@ -219,21 +219,7 @@ export async function createEngine({ canvas, onCanvas, onShaderFrame, master, ev
     // With what the last piece may have registered.
     publish(hydra.running);
     reset();
-    // Precedence for own names (`mine`, `my_*`): inline `samples({ mine: 'data:...' })` wins within
-    // that piece (superdough overwrites soundMap[name]); otherwise a held sound plays; otherwise the
-    // stand-in. Reinstate held/stand-in registrations and drop stale inline own-name samples from an
-    // earlier piece before this code runs, and put them back if evaluation fails.
-    const soundMap = heard.soundMap.get() as Record<string, unknown>;
-    const priorOwn = new Map<string, unknown>();
-    for (const key of Object.keys(soundMap)) if (isOwnName(key)) priorOwn.set(key, soundMap[key]);
-    for (const [key, instrument] of ownInstruments) {
-      if ((soundMap[key] as { data?: { type?: string } } | undefined)?.data?.type !== "ours") register(key, instrument);
-    }
-    for (const key of Object.keys(soundMap)) {
-      if (isOwnName(key) && !ownInstruments.has(key) && (soundMap[key] as { data?: { type?: string } } | undefined)?.data?.type !== "ours") {
-        delete soundMap[key];
-      }
-    }
+    const endOwn = beginOwn();
     const read = scores.begin();
     const later = Object.fromEntries(SETTINGS.map((name) => [name, (...args: unknown[]) => (running ? void aside.settings.push([name, args]) : heard[name](...args))]));
     const listing = Object.fromEntries(["samples", "tables", "aliasBank", "doughsamples"].map((name) => [name, (...args: unknown[]) => fetching((names[name] as (...a: unknown[]) => Promise<unknown>)(...args))]));
@@ -252,33 +238,19 @@ export async function createEngine({ canvas, onCanvas, onShaderFrame, master, ev
         running = false;
         read.end(piece);
         if (piece) asides.set(piece.pattern, aside);
-        else {
-          const current = heard.soundMap.get() as Record<string, unknown>;
-          for (const key of Object.keys(current)) if (isOwnName(key) && !priorOwn.has(key)) delete current[key];
-          for (const [key, value] of priorOwn) current[key] = value;
-        }
+        endOwn(Boolean(piece));
       },
     };
   }
 
-  const ownInstruments = new Map<string, Instrument>();
-  const isInlineOwn = (name: string): boolean => {
-    const existing = heard.getSound(name) as { data?: { type?: string } } | undefined;
-    return existing !== undefined && existing.data?.type !== "ours";
-  };
-  const ownSounds = createOwnSoundsApi({
-    register(name, instrument) {
-      const key = name.toLowerCase();
-      ownInstruments.set(key, instrument);
-      // Do not clobber an active piece's inline `samples({ mine: 'data:...' })` (for instance if
-      // `restore()` finishes after `evaluate()`); the next evaluation without inline samples reinstates it.
-      if (!isInlineOwn(key)) register(name, instrument);
-    },
+  const { own: ownSounds, begin: beginOwn } = createEngineOwnSounds({
+    register,
+    soundMap: () => heard.soundMap.get() as Record<string, unknown>,
+    getSound: (name) => heard.getSound(name),
     shaping: heard as never,
     // Lazy: do not create the AudioContext until an own sound is decoded, built, or metered.
     context: () => sounding().context,
     keep: browserKeep(),
-    inline: isInlineOwn,
   });
 
   const scores = new Scores({

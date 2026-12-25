@@ -83,6 +83,7 @@ export class OwnSounds {
    * there is nothing in it. `kept` is false when it will be gone with this page.
    */
   async add(title: string, audio: ArrayBuffer | AudioBuffer, from: OwnFrom, { score, name }: OwnAddOptions = {}): Promise<OwnSound & { kept: boolean }> {
+    await this.restore();
     let buffer: AudioBuffer;
     try {
       buffer = audio instanceof ArrayBuffer ? await this.options.context().decodeAudioData(audio) : audio;
@@ -101,6 +102,7 @@ export class OwnSounds {
   }
 
   async remove(name: string): Promise<void> {
+    await this.restore();
     this.here.delete(name.toLowerCase());
     await this.options.keep?.delete(name.toLowerCase()).catch(() => {});
   }
@@ -245,8 +247,6 @@ export async function listen({ seconds = 8, onLevel, until }: OwnListening = {},
 // ------------------------------------------------------------- engine api
 
 export interface OwnSoundsApiOptions extends OwnSoundsOptions {
-  /** True when the current piece defines `name` inline via `samples()`, so a stand-in must not clobber it. */
-  inline?(name: string): boolean;
   /** Override for tests that run without a browser microphone. */
   microphone?: { listen: typeof listen; canListen: typeof canListen };
 }
@@ -269,18 +269,21 @@ export function createOwnSoundsApi(options: OwnSoundsApiOptions): OwnSoundsApi {
     list: () => sounds.list(),
     has: (name) => sounds.has(name),
     async add(title, audio, from, addOptions) {
-      const added = await sounds.add(title, audio, from, addOptions);
-      notify();
-      return added;
+      const before = sounds.list().length;
+      try {
+        const added = await sounds.add(title, audio, from, addOptions);
+        notify();
+        return added;
+      } catch (error) {
+        if (sounds.list().length !== before) notify();
+        throw error;
+      }
     },
     async remove(name) {
       await sounds.remove(name);
       notify();
     },
-    standIn(names) {
-      const needed = options.inline ? [...names].filter((name) => !options.inline!(name.toLowerCase())) : names;
-      return sounds.standIn(needed);
-    },
+    standIn: (names) => sounds.standIn(names),
     carry(name, room, carryOptions): OwnCarried | null {
       const key = name.toLowerCase();
       const take = sounds.take(key);
@@ -299,4 +302,70 @@ export function createOwnSoundsApi(options: OwnSoundsApiOptions): OwnSoundsApi {
       return () => { listeners.delete(listener); };
     },
   };
+}
+
+export interface OwnSoundEntry {
+  data?: { type?: string };
+}
+
+export interface EngineOwnSoundsOptions extends OwnSoundsOptions {
+  /** The engine's live sound map (e.g. `heard.soundMap.get()`). */
+  soundMap(): Record<string, unknown>;
+  /** Look up one sound by name (e.g. `heard.getSound`). */
+  getSound(name: string): unknown;
+  /** Override for tests that run without a browser microphone. */
+  microphone?: { listen: typeof listen; canListen: typeof canListen };
+}
+
+/**
+ * Own-sound coordination for `player.ts`: wraps `createOwnSoundsApi` with the precedence rules
+ * between inline `samples({ mine: 'data:...' })`, held sounds, and stand-ins across evaluations.
+ */
+export function createEngineOwnSounds(options: EngineOwnSoundsOptions): {
+  own: OwnSoundsApi;
+  begin(): (ok: boolean) => void;
+} {
+  const instruments = new Map<string, Instrument>();
+  const isOurs = (entry: unknown): boolean => (entry as OwnSoundEntry | undefined)?.data?.type === "ours";
+  const isInlineOwn = (name: string): boolean => {
+    const existing = options.getSound(name);
+    return existing !== undefined && !isOurs(existing);
+  };
+  const own = createOwnSoundsApi({
+    ...options,
+    register(name, instrument) {
+      const key = name.toLowerCase();
+      instruments.set(key, instrument);
+      // Do not clobber an active piece's inline `samples({ mine: 'data:...' })` (for instance if
+      // `restore()` or `standIn()` runs before `begin()`); the next evaluation without inline samples reinstates it.
+      if (!isInlineOwn(key)) options.register(name, instrument);
+    },
+  });
+
+  function begin(): (ok: boolean) => void {
+    // Precedence for own names (`mine`, `my_*`): inline `samples({ mine: 'data:...' })` wins within
+    // that piece (superdough overwrites soundMap[name]); otherwise a held sound plays; otherwise the
+    // stand-in. Reinstate held/stand-in registrations and drop stale inline own-name samples from an
+    // earlier piece before this code runs, and put them back if evaluation fails.
+    const initial = options.soundMap();
+    const priorOwn = new Map<string, unknown>();
+    for (const key of Object.keys(initial)) if (isOwnName(key)) priorOwn.set(key, initial[key]);
+    for (const [key, instrument] of instruments) {
+      if (!isOurs(options.soundMap()[key])) options.register(key, instrument);
+    }
+    const after = options.soundMap();
+    for (const key of Object.keys(after)) {
+      if (isOwnName(key) && !instruments.has(key) && !isOurs(after[key])) {
+        delete after[key];
+      }
+    }
+    return (ok: boolean) => {
+      if (ok) return;
+      const current = options.soundMap();
+      for (const key of Object.keys(current)) if (isOwnName(key) && !priorOwn.has(key)) delete current[key];
+      for (const [key, value] of priorOwn) current[key] = value;
+    };
+  }
+
+  return { own, begin };
 }

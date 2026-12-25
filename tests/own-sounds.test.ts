@@ -176,6 +176,62 @@ describe("sounds of one's own", () => {
     expect(sounds.standIn(["my_door"])).toBeNull();
     expect(registered.size).toBe(2);
   });
+
+  it("restores kept sounds before adding a new one, so an early add never overwrites a kept mine", async () => {
+    const keep = memory(), first = own(keep);
+    const saved = await first.sounds.add("door.wav", wood(0.5), "file");
+    expect(saved.name).toBe("mine");
+    const savedWave = Float32Array.from(first.sounds.take("mine")!.buffer.getChannelData(0));
+
+    // Case 1: restore() is already in flight when add() is called.
+    let release!: () => void;
+    let allCalls = 0;
+    const deferredKeep: Keep = {
+      all: () => {
+        allCalls++;
+        return new Promise<Kept[]>((resolve) => { release = () => resolve(keep.all()); });
+      },
+      put: (s) => keep.put(s),
+      delete: (n) => keep.delete(n),
+    };
+    const second = own(deferredKeep);
+    const restoring = second.sounds.restore();
+    const adding = second.sounds.add("bell.wav", wood(0.8), "file");
+    expect(allCalls).toBe(1);
+    release();
+
+    const [restored, bell] = await Promise.all([restoring, adding]);
+    expect(allCalls).toBe(1);
+    expect(restored.map((s) => s.name)).toEqual(["mine"]);
+    expect(bell.name).toBe("my_bell");
+    expect(bell.kept).toBe(true);
+    expect(second.sounds.has("mine")).toBe(true);
+    expect(second.sounds.has("my_bell")).toBe(true);
+    expect(second.sounds.list().map(({ name, title }) => [name, title])).toEqual([
+      ["mine", "door.wav"],
+      ["my_bell", "bell.wav"],
+    ]);
+    expect(keep.kept.get("mine")?.title).toBe("door.wav");
+    expect(keep.kept.get("my_bell")?.title).toBe("bell.wav");
+    const keptWave = second.sounds.take("mine")!.buffer.getChannelData(0);
+    expect(keptWave.length).toBe(savedWave.length);
+    expect(Math.max(...savedWave.map((v, i) => Math.abs(v - keptWave[i]!)))).toBeLessThan(1 / 32_000);
+
+    // Case 2: add() is called before restore() has ever been called.
+    let thirdAllCalls = 0;
+    const countedKeep: Keep = {
+      all: async () => { thirdAllCalls++; return keep.all(); },
+      put: (s) => keep.put(s),
+      delete: (n) => keep.delete(n),
+    };
+    const third = own(countedKeep);
+    const chime = await third.sounds.add("chime.wav", wood(0.4), "file");
+    expect(chime.name).toBe("my_chime");
+    expect(third.sounds.has("mine")).toBe(true);
+    expect(keep.kept.get("mine")?.title).toBe("door.wav");
+    await third.sounds.restore();
+    expect(thirdAllCalls).toBe(1);
+  });
 });
 
 describe("a sound that goes with the code", () => {
@@ -226,12 +282,10 @@ describe("a sound that goes with the code", () => {
 describe("engine.own surface", () => {
   function harness({
     keep = null,
-    inline,
     listenStub,
     canListenStub = () => true,
   }: {
     keep?: Keep | null;
-    inline?: (name: string) => boolean;
     listenStub?: (options?: { seconds?: number; onLevel?(level: number): void; until?: AbortSignal }, context?: AudioContext) => Promise<ArrayBuffer>;
     canListenStub?: () => boolean;
   } = {}) {
@@ -246,7 +300,6 @@ describe("engine.own surface", () => {
       shaping: {} as never,
       context: () => { contextCalls++; return context; },
       keep,
-      ...(inline ? { inline } : {}),
       microphone: {
         listen: listenStub ?? (async () => new ArrayBuffer(0)),
         canListen: canListenStub,
@@ -328,20 +381,16 @@ describe("engine.own surface", () => {
     expect(events).toEqual(["empty", "mine", "empty"]);
   });
 
-  it("lets inline samples() win over standIn, and keeps context lazy during listen()", async () => {
-    const inlineNames = new Set(["mine"]);
+  it("stands in for unheld own names and keeps context lazy during listen()", async () => {
     const seenContexts: Array<AudioContext | undefined> = [];
     const { api, registered, context, contextCalls } = harness({
-      inline: (name) => inlineNames.has(name),
       listenStub: async (_opts, ctx) => { seenContexts.push(ctx); return new ArrayBuffer(4); },
       canListenStub: () => true,
     });
 
-    // Inline `samples({ mine: 'data:...' })` is not clobbered by standIn or warned as missing.
-    expect(api.standIn(["mine"])).toBeNull();
-    expect(registered.has("mine")).toBe(false);
-    // Non-inline own names still get stood in for.
-    expect(api.standIn(["mine", "my_door"])).toMatch(/^"my_door" is a sound from the device/);
+    expect(api.standIn(["mine"])).toMatch(/^"mine" is a sound from the device/);
+    expect(registered.has("mine")).toBe(true);
+    expect(api.standIn(["mine", "my_door"])).toMatch(/^"mine", "my_door" are sounds/);
     expect(registered.has("my_door")).toBe(true);
 
     // listen() without onLevel does NOT touch the audio context; with onLevel it passes it.
@@ -351,6 +400,41 @@ describe("engine.own surface", () => {
     await api.listen({ seconds: 1, onLevel: () => {} });
     expect(contextCalls()).toBe(1);
     expect(seenContexts).toEqual([undefined, context as unknown as AudioContext]);
+  });
+
+  it("awaits in-flight restore before add() on engine.own without deadlock or overwriting kept mine", async () => {
+    const keep = memory();
+    const seed = harness({ keep });
+    await seed.api.add("door.wav", wood(0.5), "file");
+
+    let release!: () => void;
+    let allCalls = 0;
+    const deferredKeep: Keep = {
+      all: () => {
+        allCalls++;
+        return new Promise<Kept[]>((resolve) => { release = () => resolve(keep.all()); });
+      },
+      put: (s) => keep.put(s),
+      delete: (n) => keep.delete(n),
+    };
+    const { api } = harness({ keep: deferredKeep });
+    const changes: string[] = [];
+    api.onChange(() => changes.push(api.list().map((s) => s.name).join(",")));
+
+    const pRestore = api.restore();
+    const pAdd = api.add("bell.wav", wood(0.7), "file");
+    expect(allCalls).toBe(1);
+    release();
+
+    const [restored, added] = await Promise.all([pRestore, pAdd]);
+    expect(allCalls).toBe(1);
+    expect(restored.map((s) => s.name)).toEqual(["mine"]);
+    expect(added.name).toBe("my_bell");
+    expect(api.has("mine")).toBe(true);
+    expect(api.has("my_bell")).toBe(true);
+    expect(keep.kept.get("mine")?.title).toBe("door.wav");
+    expect(keep.kept.get("my_bell")?.title).toBe("bell.wav");
+    expect(changes).toEqual(["mine", "mine,my_bell"]);
   });
 });
 
