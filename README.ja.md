@@ -6,9 +6,9 @@
 
 チャットで音楽をお願いすると、バンドが来て演奏してくれます。誰が演奏しているかが見え、鳴っているあいだに音楽を変えられ、あなたの席もあります。
 
-<a href="https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4"><img src="https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/everybody-loud.jpg" alt="鮮やかな赤い床に並ぶ約30の楽器を上から見たところ。弦楽器と管楽器が大きな輪をつくり、その中にグランドピアノ、ドラム、コントラバス、ギター、ビブラフォンがある。画面いっぱいに白い大きな文字で Everybody. Loud." width="800"></a>
+<a href="https://music-studio.linxule.com/film"><img src="https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/everybody-loud.jpg" alt="鮮やかな赤い床に並ぶ約30の楽器を上から見たところ。弦楽器と管楽器が大きな輪をつくり、その中にグランドピアノ、ドラム、コントラバス、ギター、ビブラフォンがある。画面いっぱいに白い大きな文字で Everybody. Loud." width="800"></a>
 
-[映像を見る（音声あり）](https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4)。楽器とその音は、プレイヤーのものです。映像のために、席の配置とカメラの動きは私たちが決めました。
+[映像を見る（音声あり）](https://music-studio.linxule.com/film)。楽器とその音は、プレイヤーのものです。映像のために、席の配置とカメラの動きは私たちが決めました。
 
 Music Studio は MCP サーバーです。MCP は、AIアシスタントにツールを足すための標準です。Claude、Codex、Antigravity、Cursor など、対応したエージェントやチャットアプリならどれでも演奏できます。Claude、claude.ai、そのほか MCP Apps に対応したアプリでは、プレイヤーがチャット内に表示されます。Codex CLI や Claude Code などのターミナルでは、ブラウザでプレイヤーを開くリンクが届きます。長い作品のリンクは作品をオンラインに保存するので、AI が先に確認します。
 

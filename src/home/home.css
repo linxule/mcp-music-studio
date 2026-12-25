@@ -75,6 +75,20 @@ dd small { display: block; color: var(--quiet); font-size: 15px; }
 footer { display: flex; flex-wrap: wrap; column-gap: 1.8em; margin-top: 56px; padding-bottom: 28px; line-height: 38px; }
 footer { padding-left: 90px; }
 
+/* ---- The film ---- */
+/* As large as the window lets it be with its title still in sight, and everything hangs from its edge. */
+.film { --margin: 0px; --tall: calc(100svh - 270px); max-width: none; width: calc(max(300px, min(100vw - 56px, var(--tall) * var(--wide) / var(--high))) + 56px); padding-top: 28px; }
+.film video { display: block; width: 100%; height: auto; background: #0a2224; }
+.film h1 { margin-top: 24px; font-size: clamp(34px, 5vw, 56px); word-break: keep-all; }
+.film .trouble { margin-top: 16px; }
+.film .lead { max-width: none; margin-top: 12px; }
+.film .mono { display: flex; flex-wrap: wrap; column-gap: 1.8em; margin-top: 14px; padding-bottom: 20px; line-height: 38px; }
+/* A tall film has its words beside it, where there is room for them. */
+@media (min-width: 900px) {
+  .film[data-shape="tall"] { --tall: calc(100svh - 80px); display: grid; grid-template-columns: calc(var(--tall) * var(--wide) / var(--high)) minmax(0, 1fr); align-items: end; column-gap: 44px; width: min(calc(var(--tall) * var(--wide) / var(--high) + 460px), 100vw); }
+  .film[data-shape="tall"] .lead > a { display: block; width: max-content; margin-top: 10px; }
+}
+
 /* ---- A page of text ---- */
 .prose { --margin: 0px; max-width: 700px; padding-bottom: 56px; }
 .prose h1 { font-size: 46px; }
@@ -100,4 +114,9 @@ a { color: inherit; }
   dl > div { grid-template-columns: minmax(0, 1fr) auto; }
   dt { grid-column: 1 / -1; }
   .credits > dl > div { grid-template-columns: minmax(0, 1fr); }
+  /* On a phone the film goes from edge to edge. */
+  main.film { --margin: 0px; width: 100%; padding: 0; }
+  .film > div { padding: 0 16px; }
 }
+/* A phone on its side: nothing but the film, and the words below it. */
+@media (max-height: 560px) and (orientation: landscape) { main.film { --tall: 100svh; width: min(100vw, var(--tall) * var(--wide) / var(--high)); padding: 0; } }

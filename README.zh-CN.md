@@ -6,9 +6,9 @@
 
 在聊天里点一段音乐，就来一支乐队为你演奏。你看得见谁在演奏，可以边放边改，还有一个座位留给你。
 
-<a href="https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4"><img src="https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/everybody-loud.jpg" alt="从高处俯看红色地板上的约三十件乐器：弦乐和管乐围成一大圈，圈里是三角钢琴、架子鼓、低音提琴、吉他和颤音琴。画面上横着白色大字 Everybody. Loud." width="800"></a>
+<a href="https://music-studio.linxule.com/film/zh"><img src="https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/everybody-loud.jpg" alt="从高处俯看红色地板上的约三十件乐器：弦乐和管乐围成一大圈，圈里是三角钢琴、架子鼓、低音提琴、吉他和颤音琴。画面上横着白色大字 Everybody. Loud." width="800"></a>
 
-[观看短片（有声音）](https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4)。乐器和它们的声音就是播放器里的。为了拍片，座位由我们安排，镜头也由我们移动。
+[观看短片（有声音）](https://music-studio.linxule.com/film/zh)。乐器和它们的声音就是播放器里的。为了拍片，座位由我们安排，镜头也由我们移动。
 
 Music Studio 是一个 MCP 服务器。MCP 是给 AI 助手添加额外工具的标准方式，所以凡是支持它的智能体和聊天应用都能演奏：Claude、Codex、Antigravity、Cursor 等等。在 Claude、claude.ai 和其他支持 MCP Apps 的应用里，播放器会直接出现在对话中；在终端里，比如 Codex CLI 或 Claude Code，你会得到一个链接，在浏览器里打开播放器；作品较长时，AI 会先问你，因为这样的链接要把作品存到网上。
 

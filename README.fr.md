@@ -6,9 +6,9 @@
 
 Demandez de la musique dans un chat, et un groupe vient la jouer. Vous voyez qui joue, vous pouvez modifier la musique pendant qu'elle tourne, et une place vous attend.
 
-<a href="https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4"><img src="https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/everybody-loud.jpg" alt="Une trentaine d'instruments vus d'en haut sur un sol rouge vif : cordes et vents en un grand cercle et, au milieu, un piano à queue, une batterie, une contrebasse, une guitare et un vibraphone. Par-dessus, en grandes lettres blanches : Everybody. Loud." width="800"></a>
+<a href="https://music-studio.linxule.com/film"><img src="https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/everybody-loud.jpg" alt="Une trentaine d'instruments vus d'en haut sur un sol rouge vif : cordes et vents en un grand cercle et, au milieu, un piano à queue, une batterie, une contrebasse, une guitare et un vibraphone. Par-dessus, en grandes lettres blanches : Everybody. Loud." width="800"></a>
 
-[Voir le film, avec le son](https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4). Les instruments et leurs sons sont ceux du lecteur. Pour le film, nous avons choisi les places et déplacé la caméra nous-mêmes.
+[Voir le film, avec le son](https://music-studio.linxule.com/film). Les instruments et leurs sons sont ceux du lecteur. Pour le film, nous avons choisi les places et déplacé la caméra nous-mêmes.
 
 Music Studio est un serveur MCP. MCP est un protocole standard permettant d'ajouter des outils à un assistant IA ; tout agent et toute application de chat compatibles peuvent donc jouer : Claude, Codex, Antigravity, Cursor et bien d'autres. Dans Claude, claude.ai et les autres applications prenant en charge MCP Apps, le lecteur s'affiche dans le chat. Dans un terminal, par exemple avec Codex CLI ou Claude Code, vous obtenez un lien qui ouvre le lecteur dans votre navigateur ; pour un morceau plus long, l'IA demande d'abord votre accord, car ce lien enregistre le morceau en ligne.
 

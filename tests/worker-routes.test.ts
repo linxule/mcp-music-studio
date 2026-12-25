@@ -107,7 +107,7 @@ describe("/icon.png", () => {
   it("has a picture for a phone's home screen: 180 by 180 and without transparency, which would turn black there", () => {
     const png = readFileSync(new URL("../worker/static/apple-touch-icon.png", import.meta.url));
     expect([png.readUInt32BE(16), png.readUInt32BE(20), png[25]]).toEqual([180, 180, 2]);
-    for (const page of ["home", "listen"]) expect(readFileSync(new URL(`../${page}.html`, import.meta.url), "utf8")).toContain('<link rel="apple-touch-icon" href="/apple-touch-icon.png">');
+    for (const page of ["home", "listen", "film"]) expect(readFileSync(new URL(`../${page}.html`, import.meta.url), "utf8")).toContain('<link rel="apple-touch-icon" href="/apple-touch-icon.png">');
   });
 
   it("is fetched from nowhere", async () => {
@@ -622,6 +622,112 @@ describe("unknown routes", () => {
     const res = await get(p);
     expect(res.status).toBe(404);
     expect(await res.text()).toBe("Not found");
+  });
+});
+
+describe("/film", () => {
+  const repo = (path: string) => new URL(`../${path}`, import.meta.url);
+  const LANGUAGES = [["/film", "en", "1920", "1080"], ["/film/zh", "zh-Hans", "1080", "1440"]] as const;
+
+  it.each(LANGUAGES)("%s shows the film where one is, and begins only when one presses", async (path, lang, wide, high) => {
+    const response = await get(path), html = await response.text();
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(response.headers.get("content-security-policy")).toMatch(/^default-src 'none'.*script-src 'unsafe-inline'; img-src 'self'; media-src 'self'$/);
+    expect(html).toContain(`<html lang="${lang}"`);
+    expect(html).not.toMatch(/__[A-Z_]+__|undefined/);
+    // For when it does not come.
+    expect(html).toMatch(/<p id="trouble"[^>]* hidden>[^<]+<a [^>]*href="https:\/\/github\.com\/linxule\/mcp-music-studio\/releases\//);
+    const [video] = /<video[^>]*>/.exec(html)!;
+    for (const word of [" controls", " playsinline", `width="${wide}"`, `height="${high}"`]) expect(video).toContain(word);
+    expect(video).not.toMatch(/autoplay|muted|loop/);
+    // What a chat shows when the link is pasted there.
+    const says = (name: string) => new RegExp(`<meta property="${name}" content="([^"]+)"`).exec(html)?.[1];
+    const [film, picture] = [/ src="([^"]+)"/, / poster="([^"]+)"/].map((what) => what.exec(video)![1]!);
+    expect([says("og:video"), says("og:image"), says("og:url")]).toEqual([film, picture, path].map((there) => `https://music-studio.linxule.com${there}`));
+    expect(existsSync(repo(`worker/static${picture}`))).toBe(true);
+    // Whoever wants all of it gets the large one, and whoever reads the other language finds it.
+    expect(html).toMatch(/href="https:\/\/github\.com\/linxule\/mcp-music-studio\/releases\/download\/v[\d.]+\/music-studio-[\w.-]+\.mp4"/);
+    for (const [other] of LANGUAGES) expect(html).toContain(`href="${other === path ? `https://music-studio.linxule.com${other}` : other}"`);
+  });
+
+  it("shows the picture that was pressed in the README", () => {
+    expect(readFileSync(repo("worker/static/films/1/music-studio.jpg")).equals(readFileSync(repo("assets/everybody-loud.jpg")))).toBe(true);
+  });
+
+  it.each([["README.md", "/film"], ["README.fr.md", "/film"], ["README.ja.md", "/film"], ["README.zh-CN.md", "/film/zh"]])("is where %s leads, from its picture and from the words below it", async (file, path) => {
+    const text = readFileSync(repo(file), "utf8"), there = `https://music-studio.linxule.com${path}`;
+    expect(text).toContain(`<a href="${there}"><img `);
+    expect(text).toContain(`](${there})`);
+    expect(text).not.toMatch(/releases\/download\/[^)"]*\.mp4/);
+  });
+
+  describe("the film itself, from GitHub", () => {
+    const FILM = "/films/1/music-studio.mp4";
+    /** GitHub, as it answers: what was asked of it is written down. */
+    const github = (status: number, headers: Record<string, string> = {}, body: BodyInit | null = "film") => {
+      const asked: { url: string; init: RequestInit }[] = [];
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+        asked.push({ url: String(url), init: init! });
+        return new Response(body, { status, headers: { "content-type": "application/octet-stream", "content-disposition": "attachment; filename=x.mp4", "set-cookie": "a=1", ...headers } });
+      });
+      return asked;
+    };
+
+    it.each([[FILM, "music-studio.mp4"], ["/films/1/music-studio-zh.mp4", "music-studio-zh.mp4"]])("%s passes on the part that is asked for, as a film", async (path, name) => {
+      const asked = github(206, { "content-range": "bytes 0-3/100", "content-length": "4", etag: '"e"' });
+      const response = await get(path, { headers: { range: "bytes=0-3", cookie: "secret=1", "user-agent": "somebody", referer: "https://example.com", authorization: "Bearer x" } });
+      expect(asked.map(({ url }) => url)).toEqual([`https://github.com/linxule/mcp-music-studio/releases/download/films-1/${name}`]);
+      // Of the visitor nothing but the part that is wanted.
+      expect(asked[0]!.init).toMatchObject({ method: "GET", headers: { range: "bytes=0-3" }, redirect: "follow", cache: "no-store" });
+      expect(Object.keys(asked[0]!.init.headers!)).toEqual(["range"]);
+      expect(response.status).toBe(206);
+      expect(Object.fromEntries(response.headers)).toEqual({ "accept-ranges": "bytes", "cache-control": "public, max-age=31536000, immutable", "content-length": "4", "content-range": "bytes 0-3/100", "content-type": "video/mp4", etag: '"e"', "x-content-type-options": "nosniff" });
+      expect(await response.text()).toBe("film");
+    });
+
+    // GitHub says 501 to the first four.
+    it.each(["bytes=-500", "bytes=0-1,5-6", "bytes=5-1", "bytes=", "carrots=1-2", "bytes=1-x", "bytes=0-1\u00a0"])("a range like %s is not passed on, and the whole film comes", async (range) => {
+      const asked = github(200, { "content-length": "4" }), response = await get(FILM, { headers: { range } });
+      expect(asked[0]!.init.headers).toBeUndefined();
+      expect([response.status, await response.text()]).toEqual([200, "film"]);
+    });
+
+    it("says so when somebody asks for what is beyond the end", async () => {
+      github(416, { "content-range": "bytes */100" }, "<Error/>");
+      const response = await get(FILM, { headers: { range: "bytes=999-" } });
+      expect([response.status, response.headers.get("content-range"), response.headers.get("cache-control"), await response.text()]).toEqual([416, "bytes */100", "no-store", ""]);
+    });
+
+    it.each([404, 403, 429, 500, 501, 503])("GitHub's %i is a film that did not come, and nobody keeps that", async (status) => {
+      github(status, {}, "a page about it");
+      const response = await get(FILM);
+      expect([response.status, response.headers.get("cache-control"), await response.text()]).toEqual([502, "no-store", "The film did not come"]);
+    });
+
+    it("does not wait for ever, and does not fall over when nobody answers", async () => {
+      vi.useFakeTimers();
+      try {
+        vi.spyOn(globalThis, "fetch").mockImplementation((_, init) => new Promise((_, no) => init!.signal!.addEventListener("abort", () => no(new Error("aborted")))));
+        const waiting = get(FILM);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect((await waiting).status).toBe(502);
+      } finally { vi.useRealTimers(); }
+    });
+
+    it("fetches two files and nothing else, and only to be looked at", async () => {
+      const asked = github(200);
+      for (const path of ["/films/1/other.mp4", "/films/1/music-studio.mp4/", "/films/1/music-studio.mp4%00", "/films/2/music-studio.mp4", "/films/1/", "/films/1/..%2f..%2fv0.16.0/x", "/films/1/https://example.com/x.mp4", "/__proto__", "/constructor"]) expect((await get(path)).status, path).toBe(404);
+      for (const method of ["POST", "PUT", "DELETE", "OPTIONS", "PATCH"]) {
+        const response = await get(FILM, { method });
+        expect([method, response.status, response.headers.get("allow")]).toEqual([method, 405, "GET, HEAD"]);
+      }
+      expect(asked).toEqual([]);
+      await get(`${FILM}?url=https://example.com/other.mp4`);
+      expect(asked.map(({ url }) => url)).toEqual(["https://github.com/linxule/mcp-music-studio/releases/download/films-1/music-studio.mp4"]);
+      await get(FILM, { method: "HEAD" });
+      expect(asked[1]!.init.method).toBe("HEAD");
+    });
   });
 });
 

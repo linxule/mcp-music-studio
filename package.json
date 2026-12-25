@@ -63,6 +63,7 @@
     "scripts/build-home.ts",
     "home.html",
     "listen.html",
+    "film.html",
     "scripts/collect-licenses.mjs",
     "server.json",
     "kimi.plugin.json",

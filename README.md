@@ -6,9 +6,9 @@
 
 Ask for music in a chat, and a band comes to play it. You see who plays, you can change the music while it runs, and there is a seat for you.
 
-<a href="https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4"><img src="https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/everybody-loud.jpg" alt="About thirty instruments seen from above on a bright red floor: strings and winds in a wide ring, and inside it a grand piano, drums, a double bass, a guitar and a vibraphone. Across them, in large white letters: Everybody. Loud." width="800"></a>
+<a href="https://music-studio.linxule.com/film"><img src="https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/everybody-loud.jpg" alt="About thirty instruments seen from above on a bright red floor: strings and winds in a wide ring, and inside it a grand piano, drums, a double bass, a guitar and a vibraphone. Across them, in large white letters: Everybody. Loud." width="800"></a>
 
-[Watch the film, with sound](https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4). The instruments and their sounds are the player's own. For the film we chose the seats and moved the camera ourselves.
+[Watch the film, with sound](https://music-studio.linxule.com/film). The instruments and their sounds are the player's own. For the film we chose the seats and moved the camera ourselves.
 
 Music Studio is an MCP server. MCP is a standard way to give an AI assistant extra tools, so any agent or chat app that supports it can play: Claude, Codex, Antigravity, Cursor and many others. In Claude, claude.ai and other apps that support MCP Apps, the player appears in the chat. In a terminal, such as Codex CLI or Claude Code, you get a link that opens the player in your browser; for a longer piece, the AI asks first, because that link stores the piece online.
 

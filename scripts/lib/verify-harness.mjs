@@ -139,6 +139,7 @@ export async function openPage(
     viewport = { width: 1200, height: 900 },
     deviceScaleFactor,
     acceptDownloads,
+    colorScheme,
     initScripts = [],
     permissions,
     permissionsOrigin,
@@ -147,6 +148,7 @@ export async function openPage(
   const contextOptions = { viewport };
   if (deviceScaleFactor !== undefined) contextOptions.deviceScaleFactor = deviceScaleFactor;
   if (acceptDownloads !== undefined) contextOptions.acceptDownloads = acceptDownloads;
+  if (colorScheme !== undefined) contextOptions.colorScheme = colorScheme;
   const context = await browser.newContext(contextOptions);
   for (const script of [TELL_REFUSED, ...initScripts]) await context.addInitScript(script);
   if (permissions) {

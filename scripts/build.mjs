@@ -109,7 +109,7 @@ await runPhase([["bun build elsewhere.ts", "bun", ["build", "src/strudel/elsewhe
   "--banner", "/*! Recorded instruments, kits and other sounds for Strudel, from Music Studio. AGPL-3.0-or-later. Source: https://github.com/linxule/mcp-music-studio. Recordings: University of Iowa Musical Instrument Samples; VSCO 2 Community Edition (CC0); and others, all named in THIRD_PARTY_NOTICES.md there. */"]]]);
 
 // One at a time: Vite 8.4 refuses a second build of the same project while one runs.
-for (const page of ["mcp-app.html", "strudel-app.html", "share-host.html", "home.html", "listen.html", "privacy.html"])
+for (const page of ["mcp-app.html", "strudel-app.html", "share-host.html", "home.html", "listen.html", "film.html", "privacy.html"])
   await runPhase([[`vite build (${page})`, "bunx", ["vite", "build"], { INPUT: page }]]);
 
 await runPhase([

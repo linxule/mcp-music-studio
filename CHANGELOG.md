@@ -2,9 +2,13 @@
 
 Notable changes per release, newest first. Nearly every release, including those not listed here, also has notes on [GitHub Releases](https://github.com/linxule/mcp-music-studio/releases).
 
+## Unreleased
+
+- **The film plays where you press it.** The picture in the README leads to [a page with the film](https://music-studio.linxule.com/film), also on a phone, and the Chinese README to [the Chinese one](https://music-studio.linxule.com/film/zh). It used to be a file of 72 MB to download first.
+
 ## 0.16.0 — December 25, 2026
 
-Ask for music in a chat, and a band comes to play it. [See and hear it](https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4).
+Ask for music in a chat, and a band comes to play it. [See and hear it](https://music-studio.linxule.com/film).
 
 **You see who plays.** Every part has its own instrument on the Stage, from a violin to a church organ, a sitar and a music box, drawn in ink, in a room you can turn. What sounds is lit, down to the key and the string. Press a name beside the music, and that player rests.
 

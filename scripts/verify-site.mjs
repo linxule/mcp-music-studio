@@ -4,12 +4,13 @@
 //   - so does every sketch in code, from a file, and what it plays is lit as it goes;
 //   - the arrow keys go through a piece as a press on it does;
 //   - when no sound comes, that is said where one pressed;
+//   - the film plays in both languages and goes to where one drags it, and when it does not come, that is said;
 //   - "open it" leads to a player with the same music in it, and Back to where one was;
 //   - nothing on any page is wider than a phone, or too faint to read, by day or by night,
 //     or falls apart with letters twice as large.
 //
 //   bun run build && scripts/ci-browser.sh site
-import { LEVEL_TAP, createReporter, engine, openPage, sleep } from "./lib/verify-harness.mjs";
+import { BROWSER, LEVEL_TAP, createReporter, engine, openPage, sleep } from "./lib/verify-harness.mjs";
 
 const ORIGIN = process.env.ORIGIN ?? "http://127.0.0.1:8798";
 const { ok, fail } = createReporter();
@@ -134,6 +135,38 @@ for (const { href, title } of listed) {
 }
 await context.close();
 
+// The film, from GitHub through our Worker: nothing before the press, then the picture moves, and any place in it can be gone to.
+// WebKit on a server is not Safari (ci-browser.sh), and a browser without H.264 cannot judge it either.
+const { context: asking, page: asked } = await open("/film");
+const sees = !(BROWSER === "webkit" && process.platform === "linux") && (await asked.evaluate(() => document.createElement("video").canPlayType('video/mp4; codecs="avc1.64002a, mp4a.40.2"')));
+await asking.close();
+if (!sees) console.log(`- the film playing: skipped, ${BROWSER} on ${process.platform} does not play H.264 as people's browsers do`);
+else for (const path of ["/film", "/film/zh"]) {
+  const { context: cinema, page: seen } = await open(path);
+  const film = seen.locator("video"), now = () => film.evaluate((v) => ({ at: v.currentTime, paused: v.paused, wide: v.videoWidth, high: v.videoHeight, shape: v.clientWidth / v.clientHeight, all: v.duration, error: v.error?.message }));
+  await sleep(1000);
+  const before = await now();
+  await film.click();
+  const plays = await seen.waitForFunction(() => document.querySelector("video").currentTime > 0.5, null, { timeout: 20000 }).then(() => true, () => false), after = await now();
+  check(before.paused && before.at === 0 && plays && Math.abs(after.all - 79.5) < 0.1 && Math.abs(after.shape - after.wide / after.high) < 0.01, `${path} plays when one presses, and not before`, JSON.stringify([before, after]));
+  for (const to of [60, 8]) {
+    await film.evaluate((v, to) => { v.currentTime = to; }, to);
+    const there = await seen.waitForFunction((to) => { const v = document.querySelector("video"); return !v.seeking && v.currentTime > to + 0.2 && v.currentTime < to + 5; }, to, { timeout: 20000 }).then(() => true, () => false);
+    check(there, `…and goes on from ${to} s`, JSON.stringify(await now()));
+  }
+  check(await seen.locator("#trouble").isHidden(), "…without a word of trouble");
+  await cinema.close();
+}
+// It does not come: the page says so, and where else it is.
+{
+  const { context: cinema, page: seen } = await openPage(browser, { viewport: { width: 390, height: 800 } });
+  await seen.route("**/films/1/*.mp4", (route) => route.fulfill({ status: 502, body: "The film did not come" }));
+  await seen.goto(`${ORIGIN}/film`);
+  const said = await seen.locator("#trouble").waitFor({ timeout: 10000 }).then(() => seen.locator("#trouble a").getAttribute("href"), () => "nothing");
+  check(/^https:\/\/github\.com\/.*\.mp4$/.test(said), "when the film does not come, its page says so and links to it on GitHub", said);
+  await cinema.close();
+}
+
 // Whoever comes back is where they were, and a link into the page leads to its place.
 {
   const { context: phone, page: seen } = await open("/", { viewport: { width: 390, height: 664 } });
@@ -186,7 +219,7 @@ const tooFaint = () => {
   }
   return faint;
 };
-for (const path of ["/", "/listen", "/privacy", "/play?c=%25%25%25", new URL(pieces[0].href).pathname + new URL(pieces[0].href).search])
+for (const path of ["/", "/listen", "/film", "/film/zh", "/privacy", "/play?c=%25%25%25", new URL(pieces[0].href).pathname + new URL(pieces[0].href).search])
   for (const colorScheme of ["light", "dark"])
     for (const width of [390, 1200]) {
       const { context: other, page: seen } = await open(path, { viewport: { width, height: 800 }, colorScheme });
@@ -222,7 +255,7 @@ for (const width of [360, 390, 820, 1200]) {
 }
 
 // Letters twice as large, on a phone: nothing is cut off, and no two names stand on each other.
-for (const path of ["/", "/listen"]) {
+for (const path of ["/", "/listen", "/film", "/film/zh"]) {
   const { context: other, page: large } = await open(path, { viewport: { width: 390, height: 800 } });
   await sleep(800);
   await large.evaluate(() => {

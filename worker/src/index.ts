@@ -84,6 +84,7 @@ import listenHtml from "../../dist/listen.html";
 import { fnv1a32, safeJsonForScript } from "../../src/shared/safe-json.js";
 import { injectTempo } from "../../src/shared/tempo.js";
 import privacyHtml from "../../dist/privacy.html";
+import { filmFile, filmPage } from "./film.js";
 
 // =============================================================================
 // Types
@@ -1618,6 +1619,18 @@ Content-Signal: search=yes, ai-input=yes, ai-train=yes
     // The twelve sounds alone, and who made them: what the README points to.
     if (url.pathname === "/listen") {
       return new Response(listenHtml.replace("__VERSION__", VERSION), { headers: { "content-type": "text/html; charset=utf-8" } });
+    }
+
+    // The film, in English and in Chinese: what the README's picture leads to.
+    const file = await filmFile(request, url.pathname);
+    if (file) return file;
+    const film = filmPage(url.pathname);
+    if (film) {
+      return new Response(film, { headers: {
+        "content-type": "text/html; charset=utf-8",
+        "x-content-type-options": "nosniff",
+        "content-security-policy": `${PAPER_CSP}; script-src 'unsafe-inline'; img-src 'self'; media-src 'self'`,
+      } });
     }
 
     // Landing page (HTML so Google's favicon crawler finds the <link rel="icon">)
