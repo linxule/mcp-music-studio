@@ -51,7 +51,11 @@ const built = existsSync(file("dist/strudel-app.html")) && existsSync(file("dist
 // each with its keys, holes, strings or pipes and which of them a player would use. The rest is the picture without a chip
 // (a Worker of its own), a player that rests when nobody looks, and a counter in each loop of the reader. The owner wants
 // all of them, on every computer. What would make both pages smaller next: fetch the figures that a piece has.
-const BUDGET = { "dist/strudel-app.html": 1_093_000, "dist/mcp-app.html": 1_332_000 } as const;
+// 0.17: 1,093k → 1,115k for the live player (1,108,980 measured, about 16k more): the shelf for the listener's own
+// sounds (src/strudel-app/own-sounds.ts), drag-and-drop and microphone controls, carry-in-code editing, and the
+// session's `sounds` event. Everything on the engine side (mine/carry/prepare/recording, IndexedDB, WAV, mu-law)
+// stays in the fetched strudel-<ver>-<hash>.js — 0 bytes in this page.
+const BUDGET = { "dist/strudel-app.html": 1_115_000, "dist/mcp-app.html": 1_332_000 } as const;
 
 /** Each marker must really be in its source, or its absence from a widget proves nothing. */
 const MARKERS: Array<{ marker: string; source: string; what: string; widgets: Array<keyof typeof BUDGET> }> = [
@@ -64,6 +68,8 @@ const MARKERS: Array<{ marker: string; source: string; what: string; widgets: Ar
   { marker: "duck target orbit", source: "node_modules/superdough/superdoughoutput.mjs", what: "Strudel", widgets: ["dist/strudel-app.html", "dist/mcp-app.html"] },
   { marker: "ecmaVersion", source: "node_modules/acorn/dist/acorn.mjs", what: "acorn", widgets: ["dist/mcp-app.html"] },
   { marker: "analyze-harmony", source: "src/mcp/tool-defs.ts", what: "the server's tool definitions", widgets: ["dist/strudel-app.html", "dist/mcp-app.html"] },
+  { marker: "music-studio-sounds", source: "src/strudel/sounds/mine.ts", what: "own-sound storage", widgets: ["dist/strudel-app.html"] },
+  { marker: "data:audio/wav;base64,", source: "src/strudel/sounds/carry.ts", what: "own-sound carry encoder", widgets: ["dist/strudel-app.html"] },
 ];
 
 describe.skipIf(!built)("widget bundles (after bun run build)", () => {
