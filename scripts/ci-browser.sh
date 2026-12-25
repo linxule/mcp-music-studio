@@ -85,6 +85,12 @@ for name in "${CHECKS[@]}"; do
 done
 
 echo
+# Whatever a check passed over is said again here, where one looks. COMPLETE=1: nothing may be.
+passed_over=$(for name in "${CHECKS[@]}"; do grep -hE "^(-|skip:) .*skipped" "$LOGS/verify-$name.log"; done || true)
+if [ -n "$passed_over" ]; then
+  echo "NOT CHECKED:"; echo "$passed_over"
+  [ -z "${COMPLETE:-}" ] || failed+=("(not complete)")
+fi
 if [ ${#failed[@]} -eq 0 ]; then
   echo "all ${#CHECKS[@]} browser checks passed (${BROWSER:-chromium})"
 else

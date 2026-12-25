@@ -2,7 +2,7 @@
  * @file The parts of a pattern as players would have them: who plays, which notes, how loud.
  * Both the MIDI file and the sheet music are written from this.
  */
-import { wordFor } from "../lanes/words.js";
+import { unsaid, wordFor } from "../lanes/words.js";
 import { GM_PROGRAM_SOUNDS } from "../shared/gm-sounds.js";
 import { DRUMS, KIT } from "../sound/gm.js";
 import { chordOf } from "./chord-names.js";
@@ -62,8 +62,6 @@ const ORDINARY = 0.8;
 const number = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : undefined);
 
 const loudness = ({ gain, velocity, postgain }: Note["controls"]) => (number(gain) ?? ORDINARY) * (number(velocity) ?? 1) * (number(postgain) ?? 1);
-/** What Strudel plays when the code names a sound and no note. */
-const unsaid = (sound: string) => (instrumentNamed(sound) ? 60 : sound.startsWith("gm_") ? 48 : 36);
 
 export function played(tracks: readonly Track[], from: number, to: number): Played {
   const silent = new Set<string>(), effects = new Set<string>();
@@ -77,7 +75,7 @@ export function played(tracks: readonly Track[], from: number, to: number): Play
       const program = ours?.program ?? word!.program;
       for (const [is, effect] of EFFECTS) if (Object.entries(controls).some(([key, value]) => value && is.test(key))) effects.add(effect);
       const key = program === DRUMS ? word!.key ?? null : note.pitch ?? unsaid(sound);
-      if (program === null || key === null) { silent.add(word!.word); continue; }
+      if (program === null || key === null || word?.noteless) { silent.add(word!.word); continue; }
       if (program === DRUMS && (key < KIT[0] || key > KIT[1])) { silent.add(word!.word); continue; }
       const plucked = !!ours?.plucked, id = `${program} ${plucked}`;
       let voice = own.get(id);

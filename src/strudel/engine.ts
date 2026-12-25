@@ -11,6 +11,7 @@
  * Times are in cycles, as in Strudel, unless a name says seconds.
  */
 
+import type { Sight } from "../at-rest.js";
 import type { Note, Piece, Range } from "./notes.js";
 export type * from "./notes.js";
 
@@ -48,8 +49,9 @@ export interface Problem {
 // ----------------------------------------------------------------- playing
 
 export interface PlayOptions {
-  /** A cycle still to come. Until then the piece before goes on, at its own tempo; what rings across it, voices.ts decides. Without it the change is heard at once. */
-  at?: number;
+  /** A cycle still to come. Until then the piece before goes on, at its own tempo; what rings across it, voices.ts decides. Without it the change is heard at once.
+   *  Or what chooses it, once all is ready: nobody knows before how long that takes, and where nobody looks a whole second of notes is handed over at a time. */
+  at?: number | (() => number);
   /** True: it brings its own level, also where it is a version of what plays. False: a change of that, which stays as loud as it was (even.ts). Without it their two texts are compared, and what goes on ringing of the one before is always for the texts to say. */
   own?: boolean;
   /** Called when the music first asks for that cycle, before the first of its notes: whatever they read must be there. */
@@ -119,6 +121,8 @@ export interface Sounds {
    * what the code or its listener brought along: whoever made that, it is not for us to say.
    */
   taken(note: Note): string[];
+  /** Nobody hears such a note now: its sound is not there, or the file it needs could not be fetched and has not come since. */
+  silent(note: Note): boolean;
 }
 
 // --------------------------------------------------------------- rendering
@@ -188,6 +192,8 @@ export interface EngineOptions {
   master?(context: BaseAudioContext): { input: AudioNode; output: AudioNode; /** Seconds by which it is behind: a rendering cuts them off. */ late?: number };
   /** Every piece is brought to one loudness, with one gain for all of it (level.ts). Music never waits for that: the first time it begins at a guess, and glides there. */
   even?: boolean;
+  /** Whether anybody sees the page. If nobody does, notes are handed over further ahead. */
+  sight?: Sight;
   /** The music has begun, or stopped, whoever did it: `play`, `stop`, a `hush()` in the code. */
   onPlaying?(playing: boolean): void;
   /** A note is on its way to the ear, a fraction of a second before it sounds. */
@@ -236,6 +242,8 @@ export interface Engine {
   /** The editor is the heavier half and comes when it is asked for. The music does not wait for it. */
   editor(parent: HTMLElement, options?: EditorOptions): Promise<Editor>;
 
+  /** Nobody hears or sees it for now: what can be had again goes. All else stays, and `play` plays. */
+  rest(): void;
   /** Silence, and everything given back. */
   dispose(): Promise<void>;
 }

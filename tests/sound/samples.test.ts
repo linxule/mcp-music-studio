@@ -143,7 +143,7 @@ describe("recordings", () => {
         played++;
         for (const n of notes) expect(samples.get(n.program, n.pitch)).not.toBeNull();
         if (notes.some((n) => Math.abs(samples.get(n.program, n.pitch)!.detune) >= 1200)) bent++;
-      }), { numRuns: 200 });
+      }), { numRuns: 500 });
     } finally {
       vi.useRealTimers();
     }

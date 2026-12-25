@@ -14,6 +14,7 @@ import { soundsOf, type Sound } from "../../src/score/sounds.js";
 import { seats } from "../../src/sound/seats.js";
 import { Parts } from "../../src/stage/parts.js";
 import { placesFor, type Slice } from "../../src/stage/ensemble.js";
+import { instrumentOf } from "../../src/stage/instruments.js";
 import { momentAt } from "../../src/stage/stage-model.js";
 
 const [PIANO, VIBRAPHONE, VIOLIN, VIOLA, CELLO, PIZZICATO, FLUTE, CLARINET] = [0, 11, 40, 41, 42, 45, 73, 71];
@@ -140,7 +141,7 @@ describe("the Stage, whatever is pressed and in whatever order", () => {
           return [...places][0]!;
         };
         // Whoever has a chair of their own sits where they are heard; a piano, a bass and drums are heard in the middle and have their own places.
-        const row = places.map((p, i) => ({ x: p.x, pan: placeOf(figures[i]!), kind: parts.players()[i]!.figure, y: p.y })).filter((p) => !["grand", "keys", "mallets", "drums"].includes(p.kind) && p.pan !== 0).sort((a, b) => a.x - b.x);
+        const row = places.map((p, i) => ({ x: p.x, pan: placeOf(figures[i]!), kind: instrumentOf(parts.players()[i]!).kind, y: p.y })).filter((p) => !["grand", "keys", "mallets", "drums"].includes(p.kind) && p.pan !== 0).sort((a, b) => a.x - b.x);
         row.forEach((p, i) => expect(p.pan).toBeGreaterThanOrEqual(row[i - 1]?.pan ?? -1));
         saw("four or more in a row, spread out", new Set(row.map((p) => p.pan)).size > 3);
         saw("only a brace says whose hands they are", braces && figures.some((f) => f.staves.length > 1));

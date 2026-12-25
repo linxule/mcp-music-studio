@@ -6,7 +6,7 @@
  * noise that dies away and gets darker. But always from the same noise: what is saved is what was heard.
  */
 
-import { bytesOf, kept } from "./kept.js";
+import { bytesOf, kept } from "../sound/kept.js";
 
 /** Seconds until it is 60 dB down; seconds until it is there; and how bright it is, in hertz, at first and at the end. */
 export interface Room { size: number; fade: number; bright: number; dark: number }

@@ -33,7 +33,7 @@ function player() {
       get playing() { return transport.turns.at(-1)?.piece ?? transport.piece; },
       clock: transport,
       play: (piece: Piece, { at, onArrive, signal }: PlayOptions = {}) => new Promise((resolve) => {
-        const giveUp = transport.play(piece, { at, onArrive() { onArrive?.(); resolve(true); }, onGivenUp: () => resolve(false) });
+        const giveUp = transport.play(piece, { at: typeof at === "function" ? at() : at, onArrive() { onArrive?.(); resolve(true); }, onGivenUp: () => resolve(false) });
         signal?.addEventListener("abort", giveUp, { once: true });
       }),
     },
@@ -142,6 +142,19 @@ describe("a run of the text", () => {
     expect((await ran).arrived).toBe(true);
     expect(log).toEqual(["begin", "commit, its state on the bar", "state at 2", "hh from 2"]);
     expect(heard.slice(heard.indexOf("hh")).every((s) => s === "hh")).toBe(true);
+  });
+
+  it("chooses its bar when it is ready, so it comes in on one however long that took", async () => {
+    const { host, transport, log, go, pass, settle } = player();
+    await run(host, 's("bd*4")');
+    const ran = run(host, `await until('x')\ns("hh*4")`, { at: () => Math.ceil(transport.asked()! + 0.1) });
+    pass(7);
+    const ready = transport.asked()!;
+    await go("x");
+    await settle();
+    pass(3);
+    expect((await ran).arrived).toBe(true);
+    expect(log.at(-1)).toBe(`hh from ${Math.ceil(ready + 0.1)}`);
   });
 
   it.each(["withdrawn", "stopped", "overtaken"])("for a bar to come leaves no trace when it is %s before", async (how) => {

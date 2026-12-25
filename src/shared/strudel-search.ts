@@ -8,7 +8,7 @@ import others from "./data/strudel-names.json" with { type: "json" };
 import reference from "./data/strudel-reference.json" with { type: "json" };
 import { STRUDEL_GUIDES } from "../strudel-guide.js";
 import { IREAL_VOICING_SUFFIXES } from "./harmony.js";
-import { octavesOf } from "../ears/sounds.js";
+import { missing, octavesOf } from "../ears/sounds.js";
 import { findSounds } from "../strudel/sounds/find.js";
 import { ASKED, HOW_TO } from "./strudel-asked.js";
 import { listed, quoted, theirs } from "./theirs.js";
@@ -220,6 +220,9 @@ export function searchStrudel(query: string): string {
   const ranked = rank(query), sounds = soundsFor(query, Boolean(ranked[0]?.named)), best = Math.max(0, ...ranked.map((r) => r.score));
   if (best < LEAST && !ranked[0]?.named) {
     if (sounds) return sounds;
+    // One word may be the name of a sound, as from another player.
+    const name = /^\s*([\w-]{3,40})\s*$/.exec(query)?.[1], near = name && missing(name)?.instead;
+    if (near) return `The player has no sound called ${quoted(name, 40)}. Near it: ${near}. For others ask by what they are like ("dusty kick"), or read get-strudel-guide, topic 'sounds'.`;
     return `Nothing in Strudel's reference or our guides is about ${quoted(query, 100)}. Ask in English for a function (duckorbit) or for what it should do (sidechain the bass to the kick), or read a topic of get-strudel-guide: 'patterns', 'effects', 'sounds', 'mini-notation'. ${nearestPage(query)}`;
   }
   const out: string[] = strangers(query).slice(0, 3).map((name) => `${theirs(name, 40)} is not in the reference of Strudel ${reference.strudelReplVersion}: perhaps somebody's own function from another piece, made with register(). What comes nearest:`);

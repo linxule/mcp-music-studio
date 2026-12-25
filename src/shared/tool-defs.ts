@@ -26,6 +26,7 @@ import {
   type AbcToStrudelArgs,
 } from "./abc-to-strudel.js";
 import type { Score } from "../score/read.js";
+import { answering } from "./strays.js";
 import { ABC_GUIDE_TOPICS, ABC_GUIDES } from "../abc-guide.js";
 import { STRUDEL_GUIDE_TOPICS, STRUDEL_GUIDES } from "../strudel-guide.js";
 import { GALLERY_IDS, STRUDEL_GALLERY } from "../strudel-gallery.js";
@@ -435,17 +436,6 @@ export const outOfChat = (result: CallToolResult): CallToolResult => ({
   ...result,
   content: result.content.map((block) => (block.type === "text" ? { ...block, text: [PLAY_LIVE_PLAYBACK_TAIL, PLAY_SHEET_TAIL].reduce((left, says) => left.replace(says, ""), block.text).trim() } : block)),
 });
-
-/** What a model calls something that has another name here. The two play tools differ in the tempo. */
-const MEANT: Record<string, string> = { bpm: "tempo", tempo: "bpm", instruments: "instrument" };
-/** A play tool that says what it has no place for. Dropped in silence, a tempo under another name plays at the wrong one. */
-export const answering = <S extends z.ZodObject>(schema: S, handler: (args: z.infer<S>) => Promise<CallToolResult>) => async (given: Record<string, unknown>): Promise<CallToolResult> => {
-  const has = (name: string) => Object.hasOwn(schema.shape, name), strays = Object.keys(given).filter((name) => !has(name)).slice(0, 4);
-  const result = await handler(Object.fromEntries(Object.entries(given).filter(([name]) => has(name))) as z.infer<S>);
-  if (!strays.length) return result;
-  const says = strays.map((name) => { const meant = Object.hasOwn(MEANT, name) ? MEANT[name]! : ""; return `${quoted(name, 40)}${has(meant) ? ` (here it is ${meant})` : ""}`; });
-  return { ...result, content: [...result.content, { type: "text", text: `Left out, because this tool has no such argument: ${says.join(", ")}.` }] };
-};
 
 /**
  * What the `visuals` / `theme` parameters will do. The preset is folded into
@@ -900,6 +890,8 @@ export interface SharedCapabilityServer {
 
 export interface SharedCapabilityHooks {
   createShare: (payload: SharePayload) => Promise<string>;
+  /** What the play tool of this server says about the piece. */
+  tryOut: (payload: SharePayload) => CallToolResult | Promise<CallToolResult>;
   /** The one reading of ABC. Where a hang would cost more than a request, it comes with a time limit. */
   readAbc: (abc: string) => Score | Promise<Score>;
   readSheetHtml: () => Promise<string> | string;
@@ -927,8 +919,7 @@ export function registerSharedCapabilities(
       inputSchema: createShareInputSchema,
       annotations: CREATE_SHARE_ANNOTATIONS,
     },
-    (args: z.infer<typeof createShareInputSchema>) =>
-      createShareResult(args, hooks.createShare),
+    answering(createShareInputSchema, (args) => createShareResult(args, hooks.createShare, hooks.tryOut)),
   );
 
   server.registerTool(

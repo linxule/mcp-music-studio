@@ -29,6 +29,7 @@ interface Key {
 }
 
 export interface LiveVoiceHost {
+  /** Asked when a note begins to sound: its clock has to go by then. */
   context(): AudioContext;
   output(ctx: AudioContext): AudioNode;
   samples: Samples;
@@ -40,11 +41,12 @@ export class LiveVoice {
 
   constructor(private readonly host: LiveVoiceHost) {}
 
-  /** Fetch a range ahead of presses. */
+  /** Fetch a range ahead of presses. It stays until there is another. */
   async preload(program: number, low: number, high: number): Promise<void> {
     const pitches = Array.from({ length: Math.max(0, Math.round(high) - Math.round(low) + 1) }, (_, i) => Math.round(low) + i);
+    const needed = this.host.samples.need(this);
     // One at a time, so that a note nobody has does not keep the others from being asked for again.
-    await Promise.allSettled(pitches.map((pitch) => loadAll(this.host.samples, [{ program, pitch }])));
+    await Promise.allSettled(pitches.map((pitch) => loadAll(this.host.samples, [{ program, pitch }], needed)));
   }
 
   /** Press. Every noteOn wants one noteOff. */

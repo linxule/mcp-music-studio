@@ -41,6 +41,15 @@ describe("a note, written out as strokes", () => {
     }
   });
 
+  it("on a drum every shake is a roll on that drum, and none is struck beside it", () => {
+    const programs = ["%%MIDI program 47", "%%MIDI program 116", "%%MIDI program 117", "%%MIDI channel 10"];
+    for (const head of programs) for (const mark of ["!trill!", "!roll!", "~", "!///!"]) {
+      const struck = pitches(`${head}\n${mark}D,4|`);
+      expect([new Set(struck).size, struck.length > 20], `${head} ${mark}`).toEqual([1, true]);
+    }
+    for (const mark of ["!mordent!", "!turn!", "!uppermordent!"]) expect(pitches(`%%MIDI program 47\n${mark}D,4|`), mark).toHaveLength(1);
+  });
+
   it("turns, trills and rolls around the note, in the key", () => {
     expect(pitches("E2 F2|")).toEqual([64, 65]);
     expect(pitches("!turn!E2|")).toEqual([65, 64, 62, 64]);

@@ -4,7 +4,7 @@
  */
 import { fixSampleUrl } from "../shared/sample-url-fix.js";
 import { ducker } from "./duck.js";
-import { bytesOf, kept } from "./kept.js";
+import { bytesOf, kept } from "../sound/kept.js";
 import { roomFor, rooms } from "./rooms.js";
 import { voice } from "./voices.js";
 

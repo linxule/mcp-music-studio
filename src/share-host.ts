@@ -40,6 +40,8 @@ interface ShareInit {
   score?: { abcNotation: string } & Record<string, unknown>;
   title?: string;
   bpm?: number;
+  /** The preset a live session was opened with: the player keeps it over every update. */
+  visuals?: string;
   /** A live session for the widget to join (a /s/<id> page). */
   session?: { id: string; origin: string; rev?: number };
   /** Where the widget is served. */
@@ -155,6 +157,7 @@ async function mount(): Promise<void> {
     } else {
       args = { code: init.code, autoplay: false };
       if (typeof init.bpm === "number") args.bpm = init.bpm;
+      if (init.visuals) args.visuals = init.visuals;
     }
     if (init.title) args.title = init.title;
     await bridge.sendToolInput({ arguments: args });

@@ -25,7 +25,7 @@ In chat hosts that cannot read a widget's context directly (claude.ai is one), a
 - `tilt()` follows the device's motion and `mic()` the input loudness. Where the page cannot use them, they turn into an xy pad and a fader you play by hand, so a piece works in a chat and on a phone alike.
 - In a live session, every control move is logged for the AI to read.
 
-The guide's `interactive` topic has worked examples, and the gallery has three pieces built on them: Weather Machine, Two Decks and Trade a Beat.
+The guide's `interactive` topic has worked examples, and the gallery has two pieces built on them: Weather Machine and Two Decks.
 
 ## Controls the AI draws
 

@@ -2,8 +2,8 @@
 import { met } from "../helpers/met";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { Camera, Lead, blend, castsOf, outermost, shortest, shotOf, type Subject, type View } from "../../src/stage/camera";
-import { seenAt } from "../../src/stage/ink/space";
+import { Camera, Lead, blend, castsOf, shortest, shotOf, type Subject, type View } from "../../src/stage/camera";
+import { outermost, seenAt } from "../../src/stage/ink/space";
 import type { Vec3 } from "../../src/stage/solids";
 import type { Player, StageNote } from "../../src/stage/stage-model";
 
@@ -14,7 +14,7 @@ const subjectOf = ({ x, y, w, h, round, down }: { x: number; y: number; w: numbe
   return { outer, near: { points: [-1, 1].flatMap((i) => [-1, 1].map((k): Vec3 => [x + i * w * 0.3, y, h * 0.7 + k * 8])), ahead: [-Math.sin(a) * Math.cos(b), Math.cos(a) * Math.cos(b), -Math.sin(b)] } };
 };
 const playerOf = (notes: [number, number, number][], i: number): Player => ({
-  id: `voice ${i}`, label: "", figure: "bowed", program: 40, parts: [`voice ${i}`], seat: 0, low: 40, high: 80, named: false,
+  id: `voice ${i}`, label: "", program: 40, parts: [`voice ${i}`], seat: 0, low: 40, high: 80, named: false,
   notes: notes.map(([start, length, pitch], id): StageNote => ({ start, end: start + length, pitch, volume: 1, loud: 1, fades: 1, id })).sort((a, b) => a.start - b.start), longest: Math.max(0.1, ...notes.map((n) => n[1])),
 } as unknown as Player);
 const tune = fc.array(fc.tuple(fc.integer({ min: 0, max: 80 }), fc.integer({ min: 1, max: 8 }), fc.integer({ min: 40, max: 80 })), { minLength: 1, maxLength: 14 });
@@ -72,6 +72,33 @@ describe("where the Stage looks", () => {
       camera.go(i, whole);
       expect(inside(camera.view(0, false), aspect, whole ? subjects[i]!.outer : subjects[i]!.near.points)).toBe(true);
     }), { numRuns: 200 });
+  });
+
+  it("the same people with something else: whoever has turned them, or has come closer, still sees them so", () => {
+    let whole = 0, close = 0, moved = 0;
+    fc.assert(fc.property(bandArb, fc.constantFrom(...ASPECTS), fc.array(act, { maxLength: 8 }), fc.integer({ min: 0, max: 90 }), fc.nat(), fc.tuple(fc.integer({ min: -90, max: 90 }), fc.integer({ min: -30, max: 30 })), (band, aspect, acts, t, k, [dx, dy]) => {
+      const { camera, all } = start(band, aspect);
+      for (const a of acts) doIt(camera, a, band.length, t);
+      const seen = camera.view(t), { held, focus } = camera;
+      const back = (now: typeof band) => {
+        const it = start(now, camera.aspect), i = held.about ?? 0;
+        it.camera.go(focus); it.camera.keep(held, [now[i]![0].x - band[i]![0].x, now[i]![0].y - band[i]![0].y, 0]);
+        return it;
+      };
+      // Nobody stands elsewhere: it is the same picture, to the last figure.
+      const same = back(band).camera;
+      expect(same.free).toBe(camera.free);
+      if (!held.hand) return;
+      expect(same.view(t)).toEqual(seen);
+      // Somebody has something larger, and stands elsewhere: it is seen from the same side, one of them as near as before, and all of them whole.
+      const other = band.map(([p, notes], i): typeof band[number] => (i === k % band.length ? [{ ...p, x: p.x + dx, y: p.y + dy, w: p.w * 1.5 }, notes] : [p, notes])), after = back(other), now = after.camera.view(t);
+      expect([now.round, now.down]).toEqual([seen.round, seen.down]);
+      if (held.about === undefined) { whole++; if (inside(seen, camera.aspect, all)) expect(inside({ ...now, away: now.away * 1.011 }, camera.aspect, after.all)).toBe(true); return; }
+      close++; if (held.about === k % band.length && (dx || dy)) moved++;
+      expect(now.away).toBe(seen.away);
+      now.at.forEach((v, axis) => expect(v - seen.at[axis]!).toBeCloseTo(held.about === k % band.length ? [dx, dy, 0][axis]! : 0, 9));
+    }), { numRuns: 400 });
+    met({ whole, close, moved });
   });
 
   it("left alone, nobody who plays is cut off, from their first note to their last", () => {
@@ -178,7 +205,7 @@ describe("where the Stage looks", () => {
     fc.assert(fc.property(fc.array(fc.tuple(fc.integer({ min: -99, max: 99 }), fc.integer({ min: -99, max: 99 }), fc.integer({ min: 0, max: 99 })), { minLength: 1, maxLength: 60 }), (points) => {
       const few = outermost(points as unknown as Vec3[]);
       for (const k of [0, 1, 2]) expect(Math.max(...points.map((p) => p[k]!)) - Math.max(...few.map((p) => p[k]!))).toBeLessThan(12);
-    }));
+    }), { examples: [[[[72, -59, 78], [-17, -52, 76], [-56, 49, 76], [-11, -30, 90]]]] });
   });
 
   it("goes from one view to another the short way round, and arrives", () => {

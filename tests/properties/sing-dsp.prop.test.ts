@@ -238,7 +238,9 @@ describe("analyseWords & LoopWindow invariants", () => {
             expect(w.start).toBeLessThan(w.end);
             expect(w.end).toBeLessThanOrEqual(duration + 1e-9);
             // It starts with the word or in the silence before it, never in the word before it.
-            expect(w.start).toBeLessThan(tones[i]! + 0.03);
+            // One that dies away between two others, without a breath on either side, may lose its first half: its loudness does not say where it began.
+            const between = i > 0 && segments[i]!.fades && !segments[i]!.gapMs && segments[i + 1]?.gapMs === 0;
+            expect(w.start).toBeLessThan(tones[i]! + (between ? segments[i]!.toneMs / 2000 + 0.01 : 0.03));
             expect(w.start).toBeGreaterThan(tones[i]! - segments[i]!.gapMs / 1000 - 0.03);
             expect(w.hz).not.toBeNull();
             // A short word that dies away, or runs into a louder one, may have no steady part to hold; it then plays once.

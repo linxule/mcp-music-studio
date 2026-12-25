@@ -23,7 +23,7 @@ import { extractSayLines } from "../../src/shared/say-lines.js";
 import { ASR_MODEL, mp3Info, parseWhisperWords } from "../../src/shared/sing.js";
 import { asrChars, budgetMicro, dayCapMicro, lineChars, usd, type VoiceLedger } from "../../src/shared/voice-budget.js";
 import { parseClient } from "../../src/shared/parse-client.js";
-import { mintSessionId, SESSION_ID_RE } from "../../src/shared/session.js";
+import { mintSessionId, opensWith, SESSION_ID_RE } from "../../src/shared/session.js";
 import { attachSession, checkedBy, httpSessionBackend, registerSessionTools, type SessionBackend } from "../../src/shared/session-tools.js";
 import {
   SHEET_RESOURCE_URI,
@@ -34,7 +34,6 @@ import {
   STRUDEL_CSP,
   PLAY_SHEET_BASE_DESCRIPTION,
   PLAY_SHEET_EXT_APPS_SUFFIX,
-  answering,
   playSheetInputSchema,
   PLAY_LIVE_BASE_DESCRIPTION,
   PLAY_LIVE_EXT_APPS_SUFFIX,
@@ -49,6 +48,7 @@ import {
   withViewId,
 } from "../../src/shared/tool-defs.js";
 import { injectTempoHeader } from "../../src/music-logic.js";
+import { answering } from "../../src/shared/strays.js";
 import { playSheetMusicResult } from "../../src/server-logic.js";
 import {
   DEFAULT_SHARE_ORIGIN,
@@ -347,7 +347,7 @@ export function fullPlayerHtml(init: FullPlayerInit): string {
 }
 
 function renderFullPlayer(
-  args: { code: string; title?: string; bpm?: number },
+  args: { code: string; title?: string; bpm?: number; visuals?: string },
   url: URL,
   session?: { id: string; origin: string; rev?: number },
 ): Response {
@@ -360,6 +360,7 @@ function renderFullPlayer(
     code: tempo ? tempo.code : args.code,
     ...(args.title ? { title: args.title } : {}),
     ...(runtimeBpm !== undefined ? { bpm: runtimeBpm } : {}),
+    ...(args.visuals ? { visuals: args.visuals } : {}),
     ...(session ? { session } : {}),
     widget: "/widget/strudel",
     ...(url.searchParams.has("watch") ? { watch: true } : {}),
@@ -402,9 +403,9 @@ async function renderSessionPage(env: Env, url: URL, id: string): Promise<Respon
       { status: res.status, headers: { "content-type": "text/plain; charset=utf-8", "x-robots-tag": "noindex" } },
     );
   }
-  const current = res.status === 200 ? ((await res.json()) as { code?: string; rev?: number }) : {};
+  const current = res.status === 200 ? ((await res.json()) as { code?: string; rev?: number; bpm?: number; visuals?: string }) : {};
   return renderFullPlayer(
-    { code: typeof current.code === "string" && current.code.trim() ? current.code : SESSION_WAITING_CODE },
+    typeof current.code === "string" && current.code.trim() ? { code: current.code, bpm: current.bpm, visuals: current.visuals } : { code: SESSION_WAITING_CODE },
     url,
     // The page already shows rev N (or a newer edit): the player must not
     // re-apply an older update over it (Codex review).
@@ -681,6 +682,7 @@ export function createMusicServer(
       }
       return storeShare(env, payload, origin);
     },
+    tryOut: (piece) => (piece.kind === "score" ? playSheetMusicResult(piece.args, readScore(piece.args.abcNotation)) : buildPlayLiveResult(piece.args, checkPattern(piece.args.code))),
     readAbc: readScore,
     readSheetHtml: () => sheetMusicHtml,
     readStrudelHtml: () => strudelFrom(origin),
@@ -744,7 +746,7 @@ export function createMusicServer(
           { keepOnError: true },
         ),
       );
-      return args.session ? attachSession(played, sessions, origin, toPlayShareArgs(args).code) : played;
+      return args.session ? attachSession(played, sessions, origin, opensWith(args)) : played;
     }),
   );
 
@@ -1298,20 +1300,20 @@ export async function handleSessionRoute(request: Request, env: Env): Promise<Re
     }
     const id = mintSessionId();
     const stub = env.JAM.get(env.JAM.idFromName(id));
-    let seed: string | undefined;
+    // newSession() takes what it knows of this.
+    let opens: { seed?: unknown } | null = null;
     try {
       const raw = await readBodyWithinLimit(request, SESSION_UPDATE_MAX_BYTES);
-      const parsed = raw ? (JSON.parse(raw) as { seed?: unknown }) : null;
-      if (typeof parsed?.seed === "string") seed = parsed.seed;
+      opens = raw ? (JSON.parse(raw) as { seed?: unknown }) : null;
     } catch { /* a session without a seed */ }
     const res = await stub.fetch(`https://session/init?id=${id}`, {
       method: "POST",
-      body: seed ? JSON.stringify({ seed }) : undefined,
+      body: opens ? JSON.stringify(opens) : undefined,
     });
     if (!res.ok) return sessionJson({ error: "could not open a session" }, 502);
     // Counts only, never the id (it works like a password). Cost watch: each
     // open session is a Durable Object awake while its player polls.
-    track(env, { blobs: ["session", "new", seed ? "seeded" : "empty"], indexes: ["session"] });
+    track(env, { blobs: ["session", "new", opens?.seed ? "seeded" : "empty"], indexes: ["session"] });
     return sessionJson({ id });
   }
 
@@ -1494,14 +1496,13 @@ export default {
       return handleMcpRequest(createMusicServer(env, url.origin, request, ctx), request);
     }
 
-    // Favicon — redirect to GitHub raw (no proxy subrequests)
+    // What a browser asks for by itself on a page that names no icon.
     if (url.pathname === "/favicon.ico" || url.pathname === "/favicon.png") {
       return new Response(null, {
         status: 301,
         headers: {
-          Location:
-            "https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/logo.png",
-          "cache-control": "public, max-age=604800",
+          Location: "/icon.png",
+          "cache-control": "public, max-age=86400",
         },
       });
     }

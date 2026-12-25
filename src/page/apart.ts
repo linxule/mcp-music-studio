@@ -13,6 +13,8 @@ export class TookTooLong extends Error {
 }
 
 export const TIME_LIMIT_MS = 4000;
+/** A Worker that has not said by then that it is ready never will: a slow phone needs a second or two for it. */
+export const START_LIMIT_MS = 10_000;
 
 export class Apart<Question, Answer extends object> {
   private worker: Promise<Worker | ((question: Question) => Answer)> | undefined;
@@ -29,6 +31,16 @@ export class Apart<Question, Answer extends object> {
 
   /** Have it ready before it is needed. */
   warm(): void { void (this.worker ??= this.start()); }
+
+  /** Nobody asks for now: the Worker goes when it has answered, and whoever does ask gets another. */
+  rest(): void {
+    this.last = this.last.then(async () => {
+      const worker = await this.worker;
+      if (typeof worker !== "object") return;
+      worker.terminate();
+      this.worker = undefined;
+    }).catch(() => {});
+  }
 
   private async askNow(question: Question): Promise<Answer> {
     const worker = await (this.worker ??= this.start());
@@ -59,12 +71,13 @@ export class Apart<Question, Answer extends object> {
         script.remove();
         done((globalThis as unknown as Record<string, (question: Question) => Answer>)[this.name]!);
       };
-      let url = "";
       try {
-        url = URL.createObjectURL(new Blob([js], { type: "text/javascript" }));
+        const url = URL.createObjectURL(new Blob([js], { type: "text/javascript" }));
         const worker = new Worker(url);
-        worker.onmessage = () => { URL.revokeObjectURL(url); done(worker); };
-        worker.onerror = () => { worker.terminate(); here(); };
+        const over = (ready: boolean) => { clearTimeout(limit); URL.revokeObjectURL(url); if (ready) done(worker); else worker.terminate(), here(); };
+        const limit = setTimeout(() => over(false), START_LIMIT_MS);
+        worker.onmessage = () => over(true);
+        worker.onerror = () => over(false);
       } catch {
         here();
       }

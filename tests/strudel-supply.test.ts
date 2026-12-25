@@ -6,9 +6,9 @@ const [a, b] = ["a", "b"].map((name) => ({ name }) as unknown as Piece) as [Piec
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 
-function following(takes: (cycle: number) => number = () => 0) {
+function following(takes: (cycle: number) => number = () => 0, heard = Promise.resolve()) {
   const asked: string[] = [], clock = { now: 0 as number | null, cps: 0.5, asked: () => clock.now };
-  const them = supply((piece, from, to) => { asked.push(`${(piece as unknown as { name: string }).name}${from}-${to}`); return new Promise((resolve) => setTimeout(resolve, takes(from))); }, clock);
+  const them = supply((piece, from, to) => { asked.push(`${(piece as unknown as { name: string }).name}${from}-${to}`); return new Promise((resolve) => setTimeout(resolve, takes(from))); }, clock, () => heard);
   return { ...them, asked, clock };
 }
 
@@ -52,8 +52,21 @@ it("another piece has its turn from its own bar on, before it is heard", async (
 
 it("one that fails is one less", async () => {
   const asked: number[] = [];
-  const { follow } = supply(async (_, from) => { asked.push(from); throw new Error("404"); }, { asked: () => 0, cps: 0.1 });
+  const { follow } = supply(async (_, from) => { asked.push(from); throw new Error("404"); }, { asked: () => 0, cps: 0.1 }, async () => {});
   void follow(a, 0);
   await vi.advanceTimersByTimeAsync(3000);
   expect(asked).toEqual([0, 1, 2, 3]);
+});
+
+it("sends for nothing before anybody can hear it, and then not for what was given up", async () => {
+  let hear!: () => void;
+  const { follow, asked } = following(() => 0, new Promise((done) => (hear = done)));
+  void follow(a, 0);
+  void follow(b, 0);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect([asked, vi.getTimerCount()]).toEqual([[], 0]);
+  hear();
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(asked.slice(0, 2)).toEqual(["b0-1", "b1-2"]);
+  expect(asked).toHaveLength(20);
 });

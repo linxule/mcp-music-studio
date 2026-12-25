@@ -75,6 +75,8 @@ export function strike(
     tone = source.connect(dull);
   }
   tone.connect(gain).connect(out);
+  // Its samples stay for as long as somebody has them, and Chromium takes its time to clear away what has ended.
+  source.addEventListener("ended", () => { source.buffer = null; });
   source.start(start, offset);
   source.stop(when + hold + release);
   return { source, gain, when: start, release };

@@ -179,7 +179,8 @@ for (let turn = 0; turn < 3 && !(turn && r.apart < -30); turn++) r = await tab.e
   return { ms: value.ms, seconds: value.buffer.duration, still: value.still, apart, events: events.map(String) };
 });
 check("what is rendered is what is heard", r.apart < -30, `what differs is ${(-r.apart).toFixed(0)} dB quieter, or more; ${r.events.join(" ")}`);
-check("and the music goes on meanwhile", r.still > 4 && r.events.length === 1, `${r.seconds.toFixed(0)} s in ${r.ms.toFixed(0)} ms`);
+// A drum that the net does not give here and now is said to be missing. The music goes on all the same.
+check("and the music goes on meanwhile", r.still > 4 && r.events.filter((event) => !event.startsWith("unfetched")).join() === "playing,true", `${r.seconds.toFixed(0)} s in ${r.ms.toFixed(0)} ms, ${r.still.toFixed(1)} cycles on; ${r.events.join(" ")}`);
 
 r = await tab.evaluate(async () => {
   await quiet();
@@ -314,12 +315,45 @@ r = await plain.evaluate(async () => {
   const drone = 'note("a5").s("square").attack(.01).slow(1000).djf(.2)', rare = `stack(note("a5*4").s("square").decay(.08).sustain(0), ${tick}.slow(16).djf(.2))`;
   // The same in a piece that takes long to look through.
   const wide = `stack(${Array.from({ length: 24 }, (_, i) => `note("c3 e3 g3 b3".add(${i})).s("sine").struct("x*16").decay(.01).sustain(0).gain(.0001).orbit(3)`).join(", ")}, note("a5*4").s("square").decay(.08).sustain(0), s("sine").note("c4 ~ ~ ~").decay(.01).sustain(0).gain(.001).slow(16).djf(.2))`;
-  const stays = []; for (const code of [drone, rare, wide]) stays.push([(await heard(code))[0], (await heard(code, `stack(${code}, ${tick})`))[0]]);
-  return { stays, filter: [await heard(tone), await heard(`${tone}.djf(.2)`, tone)], out: [await heard(wide.replace(".djf(.2)", "")), await heard(wide, wide.replace(".djf(.2)", ""))], room: [await heard(`${tone}.room(.6)`), await heard(`${tone}.room(.6).roomsize(9)`, `${tone}.room(.6)`)] };
+  // And one that says another filter while its note goes on: only what it said at its beginning is ever heard.
+  const turns = rare.replace(".djf(.2)", '.djf("<.2 .5>*4")');
+  const stays = []; for (const code of [drone, rare, wide, turns]) stays.push([(await heard(code))[0], (await heard(code, `stack(${code}, ${tick})`))[0]]);
+  // A page that is busy gives its notes too late for some to be heard.
+  const busy = setInterval(() => { for (const end = performance.now() + 95; performance.now() < end; ); }, 100), late = [];
+  for (let i = 0; i < 3; i++) late.push((await heard(wide))[0]);
+  clearInterval(busy);
+  // Of two that begin together the later one in the code has the last word, also if the sound of the other one takes longer to come.
+  const slowly = "registerSound('slowly', async (t, value, over) => { await new Promise((r) => setTimeout(r, 30)); const node = new GainNode(getAudioContext()); setTimeout(over, 400); return { node, stop() {} }; }, { type: 'synth' })", open = 'note("a5*4").s("square").decay(.08).sustain(0)';
+  const last = [(await heard(`${open}.djf(.5)`))[0], (await heard(`${slowly}\nstack(note("a5*4").s("slowly").djf(.2), ${open}.djf(.5))`))[0]];
+  return { stays, late, last, filter: [await heard(tone), await heard(`${tone}.djf(.2)`, tone)], out: [await heard(wide.replace(".djf(.2)", "")), await heard(wide, wide.replace(".djf(.2)", ""))], room: [await heard(`${tone}.room(.6)`), await heard(`${tone}.room(.6).roomsize(9)`, `${tone}.room(.6)`)] };
 });
 check("a filter that is taken out of the code is out of the sound", [r.filter, r.out].every(([own, after]) => Math.abs(own[0] - after[0]) < 1), [r.filter, r.out].map((x) => x.map(([all]) => all.toFixed(1)).join(" and ")).join("; "));
 check("a filter that is still in it stays, though it was set long ago", r.stays.every(([before, after]) => Math.abs(before - after) < 1), r.stays.map((x) => x.map((v) => v.toFixed(1)).join(" and ")).join("; "));
+check("a filter stands though the note that set it came too late", r.late.every((level) => Math.abs(level - r.stays[2][0]) < 1), `${r.late.map((x) => x.toFixed(1)).join(", ")}, and at ease ${r.stays[2][0].toFixed(1)}`);
+check("of two filters at one moment the later one in the code stands, whichever sound comes first", Math.abs(r.last[0] - r.last[1]) < 1, r.last.map((x) => x.toFixed(1)).join(" and "));
 check("the size of a room that is taken out is, too", Math.abs(r.room[0][1] - r.room[1][1]) < 3, `${r.room.map(([, between]) => between.toFixed(1)).join(" and ")} dB between the notes`);
+// Whoever saves a file may scroll on. What is let go then is let go when the file is done.
+r = await plain.evaluate(async () => {
+  await quiet();
+  const piece = await pieceOf('setcps(1)\ns("bd hh")'), left = [], fetched = window.fetch;
+  const buffer = await engine.render(piece, { from: 0, to: 8, onProgress: () => { engine.rest(); window.fetch = () => Promise.reject(new Error("nothing can be fetched now")); }, onLeftOut: ({ sound }) => left.push(sound) }).finally(() => { window.fetch = fetched; });
+  // How much has to be fetched for the same once more: what was let go. And what is not, while music plays.
+  const asks = async () => { let count = 0; window.fetch = (...what) => (count++, fetched(...what)); await engine.render(piece, { from: 0, to: 1, tailSeconds: 0 }).finally(() => { window.fetch = fetched; }); return count; };
+  const after = [await asks(), await asks()], meanwhile = async (then) => { let once = false; await engine.render(piece, { from: 0, to: 8, onProgress: () => { if (!once) once = true, engine.rest(), then?.(); } }); };
+  let plays; await meanwhile(() => { plays = engine.play(piece); }); await plays; await engine.render(piece, { from: 0, to: 1 }); const beside = await asks(); await quiet();
+  await meanwhile(() => engine.sounds.load(piece, 0, 1)); const back = await asks();
+  return { left, begin: levels(buffer, 0, 1), end: levels(buffer, 7, 8), after, beside, back };
+});
+check("a file has all its sounds though nobody looks while it is made", !r.left.length && Math.abs(20 * Math.log10(r.end / r.begin)) < 1, `${r.left.length} left out, ${(20 * Math.log10(r.end / r.begin)).toFixed(1)} dB between its last second and its first`);
+check("and when it is done they are let go, unless music plays by then or somebody looks again", r.after[0] > 0 && r.after[1] === 0 && r.beside === 0 && r.back === 0, `fetched again ${r.after.join(", then ")}; beside music ${r.beside}, for somebody who looks ${r.back}`);
+// Keys that somebody plays by hand after Stop: they make the orbit, and each has the filter of the note it is like.
+r = await plain.evaluate(async () => {
+  const key = async (djf) => { const { peaks } = await hear(async () => { superdough({ s: "square", note: 81, gain: 0.5, djf }, engine.audio.currentTime + 0.1, 0.3); await wait(700); }); return 20 * Math.log10(Math.max(1e-6, ...peaks.map(({ peak }) => peak))); };
+  const alone = []; for (const djf of [0.2, 0.5]) await quiet(), alone.push(await key(djf));
+  await quiet();
+  return { alone, inTurn: [await key(0.2), await key(0.5), await key(0.2)] };
+});
+check("of keys that are played by hand after Stop each has its own filter", r.alone[1] - r.alone[0] > 5 && [0, 1, 0].every((which, i) => Math.abs(r.inTurn[i] - r.alone[which]) < 1), `${r.inTurn.map((x) => x.toFixed(1)).join(", ")}; alone ${r.alone.map((x) => x.toFixed(1)).join(" and ")}`);
 await plain.close();
 
 // ------------------------------------------------------- sounds on their way

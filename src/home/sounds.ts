@@ -1,6 +1,7 @@
 /** @file Pieces of code, each with a file of what it plays: one press to hear, one word to open it and change it. */
 import { Staff } from "../lanes/staff.js";
 import type { Lane } from "../lanes/lanes.js";
+import { SEAMS } from "../lanes/seams.js";
 import { clockText, playMark } from "../marks/marks.js";
 import { el } from "../widget-host.js";
 import { begins } from "./only-one.js";
@@ -116,6 +117,9 @@ export function soundRow(piece: SoundPiece): HTMLElement {
   return el("li", { className: "sound" }, play.el, el("div", {}, el("h3", { text: piece.title }), el("div", { className: "says" }, el("p", { text: piece.say }), play.nothing)), el("div", { className: "wave" }, line.el, way.el), openIt(piece));
 }
 
+/** Code breaks here where it does in the player, and never inside a word that has a place to break beside it. */
+const written = (code: string) => el("pre", {}, ...code.split(SEAMS).flatMap((part, i) => (i ? [el("span", { className: "seam", text: ")" }), part] : [part])));
+
 /** With its code, and under each line what it plays: the same drawing as in the player. */
 export function codePiece({ code = "", cps = 1, lanes = [], ...piece }: SoundPiece): HTMLElement {
   const text = el("div", { className: "code" });
@@ -124,11 +128,11 @@ export function codePiece({ code = "", cps = 1, lanes = [], ...piece }: SoundPie
   for (const lane of [...lanes].sort((a, b) => a.to - b.to)) {
     const end = code.indexOf("\n", lane.to), to = end < 0 ? code.length : end;
     const staff = new Staff();
-    text.append(el("pre", { text: code.slice(from, to) }), el("div", { className: "lane" }, el("span", { className: "name", text: lane.name }), staff.el));
+    text.append(written(code.slice(from, to)), el("div", { className: "lane" }, el("span", { className: "name", text: lane.name }), staff.el));
     drawn.push({ lane: lane as unknown as Lane, staff });
     from = to + 1;
   }
-  if (from < code.length) text.append(el("pre", { text: code.slice(from) }));
+  if (from < code.length) text.append(written(code.slice(from)));
   let [wide, tall] = [0, 0];
   const at = (seconds: number | null) => { for (const { lane, staff } of drawn) staff.light(lane, seconds === null ? null : seconds * cps, 0, wide, tall); };
   new ResizeObserver(() => {

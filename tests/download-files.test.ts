@@ -1,7 +1,7 @@
 /** @file Bytes to base64, and names for downloaded files. */
 import { describe, expect, it } from "vitest";
 import { bytesToBase64, sanitizeFileStem } from "../src/bytes-to-base64";
-import { audioBufferToWavBase64 } from "../src/wav-encoder";
+import { audioBufferToWavBytesAsync } from "../src/wav-encoder";
 
 describe("bytesToBase64", () => {
   it("encodes an empty buffer to an empty string", () => {
@@ -22,7 +22,7 @@ describe("bytesToBase64", () => {
     expect(Buffer.from(encoded, "base64")).toEqual(Buffer.from(bytes));
   });
 
-  it("still backs the WAV encoder", () => {
+  it("still backs the WAV encoder", async () => {
     // 1-channel, 4-frame buffer of silence — enough to prove the plumbing.
     const fake = {
       numberOfChannels: 1,
@@ -30,7 +30,7 @@ describe("bytesToBase64", () => {
       length: 4,
       getChannelData: () => new Float32Array(4),
     } as unknown as AudioBuffer;
-    const wav = Buffer.from(audioBufferToWavBase64(fake), "base64");
+    const wav = Buffer.from(bytesToBase64(await audioBufferToWavBytesAsync(fake)), "base64");
     expect(wav.subarray(0, 4).toString("latin1")).toBe("RIFF");
     expect(wav.subarray(8, 12).toString("latin1")).toBe("WAVE");
   });

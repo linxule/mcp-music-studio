@@ -1,3 +1,4 @@
+import fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import { sequence, signal, stack } from "@strudel/core";
 import { NO_INLINE_PLAYER_TAIL } from "../src/shared/tool-defs";
@@ -10,6 +11,8 @@ import {
   mintSessionId,
   newSession,
   nextBoundary,
+  swapBar,
+  SESSION_SWAP_LEAD_S,
   queuePattern,
   recordHeartbeat,
   SESSION_ID_RE,
@@ -112,6 +115,20 @@ describe("quantize", () => {
     expect(nextBoundary(5, 4)).toBe(8);
     expect(nextBoundary(7.95, 8, 0.1)).toBe(16);
     expect(nextBoundary(3.2, 0)).toBe(3.2);
+  });
+
+  it("another version comes in on a bar that nobody has heard or been given yet", () => {
+    const seconds = fc.double({ min: 0, max: 600, noNaN: true }), cps = fc.double({ min: 0.1, max: 4, noNaN: true }), bars = fc.constantFrom(0.25, 1, 4, 8);
+    fc.assert(fc.property(seconds, fc.double({ min: -600, max: 3, noNaN: true }), cps, bars, (heardSeconds, lead, cps, quantize) => {
+      // What has been handed over is a little ahead of what is heard, more on a page nobody sees, and far behind it when a computer has slept.
+      const heard = heardSeconds * cps, asked = Math.max(0, (heardSeconds + lead) * cps), bar = swapBar({ asked, heard, cps }, quantize);
+      expect(Math.abs(bar / quantize - Math.round(bar / quantize))).toBeLessThan(1e-9);
+      expect((bar - heard) / cps).toBeGreaterThan(SESSION_SWAP_LEAD_S - 1e-6);
+      expect((bar - asked) / cps).toBeGreaterThan(SESSION_SWAP_LEAD_S - 0.2 - 1e-6);
+      // And no later than it has to be.
+      expect(bar - Math.max(heard + 0.85 * cps, asked + 0.65 * cps)).toBeLessThan(quantize + 1e-6);
+    }));
+    expect(swapBar({ asked: null, heard: null, cps: 1 }, 1)).toBe(1);
   });
   it("extrapolates the player's clock only while it plays", () => {
     expect(estimatedCycle({ at: 1000, cycle: 10, cps: 0.5, state: "playing" }, 5000)).toBe(12);
@@ -941,6 +958,40 @@ describe("review fixes (0.9, Codex + Kimi)", () => {
     expect(await (await h.call("current")).json()).toMatchObject({ code: 's("bd*4")', source: "seed", rev: 0 });
     await h.call("update", { method: "POST", body: JSON.stringify({ code: "s('hh*8')" }) });
     expect(await (await h.call("current")).json()).toMatchObject({ code: "s('hh*8')", source: "update", rev: 1 });
+  });
+
+  describe("the tempo and the picture go on: whoever joins has them", () => {
+    const opened = async (opens: object, ...then: [op: string, body: object][]) => {
+      const h = harness();
+      await h.call(`init?id=${ID}`, { method: "POST", body: JSON.stringify(opens) });
+      for (const [i, [op, body]] of then.entries()) {
+        h.setNow(1_000_001 + i);
+        // A player's question and an update hold the line; what they bring is written down before they wait.
+        void h.call(op, op.startsWith("next") ? undefined : { method: "POST", body: JSON.stringify(body) });
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      const now = await h.call("current");
+      return now.status === 204 ? null : now.json();
+    };
+    const opens = { seed: 's("bd*4")', bpm: 138, visuals: "pianoroll" }, plays = (cps: number): [string, object] => [`next?after=9&state=playing&cycle=1&cps=${cps}`, {}];
+    const edits = (code: string): [string, object] => ["events", { events: [{ t: "edit", cycle: 1, code, chars: code.length }] }], update = (code: string): [string, object] => ["update", { code }];
+    it("as the piece was opened", async () => expect(await opened(opens)).toMatchObject({ code: 's("bd*4")', bpm: 138, visuals: "pianoroll" }));
+    it("after an update, before anybody played", async () => expect(await opened(opens, update("s('hh*8')"))).toMatchObject({ code: "s('hh*8')", bpm: 138, visuals: "pianoroll" }));
+    it("at the tempo that is going, not at the first", async () => expect(await opened(opens, plays(0.75), update("s('hh*8')"))).toMatchObject({ bpm: 180, visuals: "pianoroll" }));
+    it("code with a tempo of its own keeps it", async () => expect((await opened(opens, plays(0.575), update("setcps(0.4)\ns('hh*8')"))).bpm).toBeUndefined());
+    it("a picture that somebody took out of the text stays out", async () => {
+      expect((await opened(opens, edits("s('hh*8')"))).visuals).toBeUndefined();
+      expect((await opened(opens, edits("s('hh*8')"), update("s('cp')"))).visuals).toBeUndefined();
+      expect((await opened(opens, edits("all(p => p.pianoroll({ fold: 1 }));\ns('hh*8')"), update("s('cp')"))).visuals).toBe("pianoroll");
+    });
+    it("of what it is sent it takes a tempo and a picture that there are", async () => {
+      for (const bad of [{ bpm: "138", visuals: "lasers" }, { bpm: NaN, visuals: 7 }, { bpm: -1e9 }, {}]) {
+        const it = await opened({ seed: "s('bd')", ...bad });
+        expect(it.visuals).toBeUndefined();
+        expect(it.bpm === undefined || it.bpm === 40).toBe(true);
+      }
+      for (const none of [null, 7, "x", []]) expect(await opened(none as never)).toBeNull();
+    });
   });
 
   it("a cancelled listen leaves the events unread", async () => {

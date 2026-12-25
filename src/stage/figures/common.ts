@@ -5,16 +5,16 @@ import {
 } from "../solids";
 import { fingeringFor, pitchForKey, type FingeringChart } from "../fingerings";
 
-export type FigureKind = "grand" | "keys" | "drums" | "mallets" | "guitar" | "ebass" | "bowed" | "flute" | "whistle" | "clarinet"
-  | "trumpet" | "trombone" | "tuba" | "horn" | "sax" | "oboe" | "bassoon" | "harp";
+/** What sort of figure it is. Two say more: the letters on "mallets" stand in the middle of their bars, and "drums" is the kit, whose drummer has hands and feet. */
+export type FigureKind = string;
 
 export interface Figure {
   kind: FigureKind;
   parts: Part[];
   /** Footprint x, y and height. */
   size: Vec3;
-  /** Part keys to light for these sounding pitches. */
-  light(pitches: readonly number[]): string[];
+  /** Part keys to light for these sounding pitches. `taken`: strings that still ring with others. `among`: all that begin together, of which these are some. `pressed`: the part that somebody presses, where a note is in more than one place. */
+  light(pitches: readonly number[], beside?: { taken?: readonly number[]; among?: readonly number[]; pressed?: string }): string[];
   /** The pitch a pressed part sounds, or null. */
   pitchOf(key: string): number | null;
   /**
@@ -27,12 +27,18 @@ export interface Figure {
   moves?: Readonly<Record<string, Vec3>>;
   /** Of a trombone: how far out the slide is for a pitch (null: nobody plays it), and where its end is when it is in. */
   slide?: { at(pitch: number): number | null; end: Vec3 };
+  /** Of its limb "plectrum": how far from where it is drawn it lies when it has struck string `i`, and from there how far off it falls from. */
+  plectrum?: { past(i: number): Vec3; lift: Vec3 };
   /** What it is held or stands by: a violin's button, a cello's spike, the middle of a guitar's back. */
   held?: Vec3;
-  /** Of keys that turn on a rod along z: where it is, and how many degrees they turn when they are pressed. */
-  hinges?: ReadonlyMap<string, readonly [at: Vec3, deg: number]>;
+  /** Of keys that turn on a rod along z, or along `axis`: where it is, and how many degrees they turn when they are pressed. */
+  hinges?: ReadonlyMap<string, readonly [at: Vec3, deg: number, axis?: Axis]>;
+  /** Of what is struck with mallets: how large their heads are, from the middle. */
+  head?: number;
   /** Of a neck: how high the nut and the bridge are, and from the bridge to each stop, as a part of the string. */
   neck?: { nut: number; bridge: number };
+  /** Of a bowl: the middle of its rim, how far that is from it, and where it is open to. What is behind the rim shows no name. */
+  rim?: readonly [middle: Vec3, r: number, open: Vec3];
 }
 
 /** How a bow meets the strings, in the figure's own frame. */
@@ -57,9 +63,12 @@ export const NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "
 export const isBlack = (p: number) => [1, 3, 6, 8, 10].includes(((p % 12) + 12) % 12);
 /** So many fifths up from C each black key is, as a sharp: F♯, C♯, G♯, D♯, A♯. */
 const SHARP: Record<number, number> = { 6: 6, 1: 7, 8: 8, 3: 9, 10: 10 };
+/** From so many sharps or flats on, a white key belongs to the scale under the name of the one beside it; a C that is called B♯ is counted an octave lower. */
+const BESIDE: Record<number, readonly [number, string, number]> = { 5: [6, "E♯", 0], 0: [7, "B♯", -1], 11: [-6, "C♭", 1], 4: [-7, "F♭", 0] };
 /** `fifths`: the key of the piece, sharps or (below zero) flats. In C one says F♯, C♯ and G♯, but B♭ and E♭. */
-export function noteName(p: number, fifths?: number): string {
-  const pc = ((p % 12) + 12) % 12, flat = fifths !== undefined && (SHARP[pc] ?? -Infinity) > fifths + 8;
+export function noteName(p: number, fifths = NaN): string {
+  const pc = ((p % 12) + 12) % 12, flat = (SHARP[pc] ?? -Infinity) > fifths + 8, [from, name, up] = BESIDE[pc] ?? [NaN, "", 0];
+  if (fifths / from >= 1) return `${name}${Math.floor(p / 12) - 1 + up}`;
   return `${flat ? `${NAMES[pc + 1]}♭` : NAMES[pc]}${Math.floor(p / 12) - 1}`;
 }
 
@@ -406,6 +415,17 @@ export function mirrored(p: Part): Part {
   };
 }
 
+/**
+ * A thin tongue of steel that one plucks: a tine, the tooth of a comb. Its line is drawn, and not found by the ink, so that
+ * it stays away where many of them would be a blot, and what is lit is seen from the last row.
+ */
+export function tongue(key: string, outline: readonly P2[], z0: number, z1: number, name: Decal): Part {
+  const at = (z: number) => outline.map(([x, y]): Vec3 => [x, y, z]), top = at(z1);
+  const face = (pts: Vec3[], up: number): Face => ({ pts, n: [0, 0, up], strip: [nextSurfId(), 0, 1, 0] });
+  return part("silver", [face(top, 1), face(at(z0).reverse(), -1)], { key, strokes: [{ cls: "tine", pts: [...top, top[0]!] }], decals: [name] });
+}
+/** A name where there is little room, so large (cm). */
+export const small = (at: Vec3, size: number, name: string) => flatDecal(at, `<text font-size="${size}">${name}</text>`);
 /** A decal-only pressable cell part. */
 export const cell = (key: string, cls: string, decals: Decal[]): Part => part("cell", [], { key, cls, decals });
 export const pBox = (mat: string, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, opts?: PartOptions): Part => part(mat, box(x0, y0, z0, x1, y1, z1), opts);

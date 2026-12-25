@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { MAX_SOURCE_CHARS } from "./input-bounds.js";
 import { STYLE_NAMES } from "../music-logic.js";
+import { sorted, withLine } from "./strays.js";
 import { toPlayShareArgs, VISUAL_PRESETS } from "./visual-presets.js";
 import {
   DEFAULT_SHARE_ORIGIN,
@@ -57,33 +58,42 @@ export const patternShareSchema = z.object({
 
 export const createShareInputSchema = z.object({
   kind: z.enum(["score", "play"]),
-  score: scoreShareSchema.optional(),
-  pattern: patternShareSchema.optional(),
-});
+  score: scoreShareSchema.loose().optional(),
+  pattern: patternShareSchema.loose().optional(),
+}).loose();
 
+const NOTHING_STORED = "Nothing was stored.";
+
+/** `tryOut` is what the play tool says about the piece: what cannot play is not worth a link for thirty days. */
 export async function createShareResult(
   args: z.infer<typeof createShareInputSchema>,
   store: (payload: SharePayload) => Promise<string>,
+  tryOut: (payload: SharePayload) => CallToolResult | Promise<CallToolResult>,
 ): Promise<CallToolResult> {
   if ((args.kind === "score" && (!args.score || args.pattern)) ||
       (args.kind === "play" && (!args.pattern || args.score))) {
     return { isError: true, content: [{ type: "text", text:
       "Provide exactly one matching input: kind 'score' with score, or kind 'play' with pattern." }] };
   }
+  // That a link carries neither theme nor session is said in the description.
+  const { theme: _, session: __, ...pattern } = args.pattern ?? { code: "" };
+  const score = sorted(scoreShareSchema, args.score ?? {}), play = sorted(patternShareSchema, pattern), { left } = args.kind === "score" ? score : play;
   const payload: SharePayload = args.kind === "score"
-    ? { kind: "score", args: args.score! }
-    : { kind: "play", args: toPlayShareArgs(args.pattern!) };
+    ? { kind: "score", args: score.known }
+    : { kind: "play", args: toPlayShareArgs(play.known) };
   // The local HTTP client and the in-process Worker accept the same byte limit.
   if (new TextEncoder().encode(JSON.stringify(payload)).length > SHARE_PARAM_MAX_BYTES) {
     return { isError: true, content: [{ type: "text", text:
-      "This share exceeds the 64 KiB upload limit. Shorten the score or pattern and try again. Nothing was stored." }] };
+      "This share exceeds the 64 KiB upload limit. Shorten the score or pattern and try again. " + NOTHING_STORED }] };
   }
+  const tried = await tryOut(payload);
+  if (tried.isError) return withLine(withLine(tried, NOTHING_STORED), left);
   try {
     const url = await store(payload);
-    return { content: [
+    return withLine({ content: [
       { type: "text", text: `Share link created: ${url}\nAnyone with this link can view and play the piece. It is stored for 30 days; creating the same share again refreshes that period. See ${DEFAULT_SHARE_ORIGIN}/privacy.` },
       { type: "resource_link", uri: url, name: "Music share (30 days)", mimeType: "text/html" },
-    ] };
+    ] }, left);
   } catch (error) {
     return { isError: true, content: [{ type: "text", text:
       `Could not create the share link. ${error instanceof Error ? error.message : "Please try again later."}` }] };

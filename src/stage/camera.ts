@@ -11,6 +11,7 @@
 import { add, dot, norm, scale, sub, type Vec3 } from "./solids";
 import { axesOf, framed, seenAt, type Margins, type Shot } from "./ink/space";
 import { lastBy, smooth } from "./playing";
+import { instrumentOf } from "./instruments";
 import type { Player } from "./stage-model";
 
 export interface Side {
@@ -85,18 +86,6 @@ export function secondsFor(a: View, b: View): number {
   return Math.min(1.7, 0.45 + 0.3 * nearer + 0.006 * turned + 0.2 * aside);
 }
 
-/** Those of `points` that are furthest out in some direction: enough to frame them all. */
-export function outermost(points: readonly Vec3[]): Vec3[] {
-  const out = new Set<Vec3>();
-  for (let i = 0; i < 96; i++) {
-    const z = 1 - (2 * (i + 0.5)) / 96, r = Math.sqrt(1 - z * z), a = i * 2.399963, d: Vec3 = [r * Math.cos(a), r * Math.sin(a), z];
-    let best = points[0]!, most = -Infinity;
-    for (const p of points) { const v = dot(p, d); if (v > most) { most = v; best = p; } }
-    out.add(best);
-  }
-  return [...out];
-}
-
 // -----------------------------------------------------------------------------
 // Listening
 // -----------------------------------------------------------------------------
@@ -155,7 +144,7 @@ export class Lead {
     const end = Math.max(0, ...players.map((p) => p.notes.at(-1)?.end ?? 0)), n = Math.min(4000, Math.ceil(end / STEP) + 2);
     const raw = Array.from({ length: n }, () => new Array<number>(players.length).fill(0));
     players.forEach((p, i) => {
-      const keeps = p.figure === "drums" || p.figure === "ebass" || p.program === 32 || p.program === 43 ? 0.12 : 1;
+      const keeps = instrumentOf(p).under ? 0.12 : 1;
       let last = NaN;
       for (const note of p.notes) {
         const row = raw[Math.floor(note.start / STEP)], goes = Number.isNaN(last) ? 1 : note.pitch === last ? 0.25 : Math.abs(note.pitch - last) <= 12 ? 1 : 0.4;
@@ -181,6 +170,9 @@ const STEP = 0.5;
 // -----------------------------------------------------------------------------
 // The camera
 // -----------------------------------------------------------------------------
+
+/** What a hand has made of a view: about one of them, or of `all` as they are seen from there. */
+export type Held = { tame: boolean; hand: View | null; about?: number; all?: View };
 
 export class Camera {
   aspect = 2.5;
@@ -233,6 +225,20 @@ export class Camera {
   /** Go to somebody, or (null) back to the band. */
   go(i: number | null, entire = false, mine: Near | null = null): void {
     this.to = i; this.entire = entire; this.mine = mine; this.hand = null; this.tame = true;
+  }
+
+  get held(): Held {
+    const { hand, tame, to } = this;
+    if (!hand) return { tame, hand };
+    const about = to ?? (this.isWhole(hand) ? undefined : this.inTheMiddle(hand)?.i);
+    return about === undefined ? { tame, hand, all: this.home(hand) } : { tame, hand, about };
+  }
+  /** The same people are back with something else: whoever had them in their hand goes on from there. `moved`: how far the one it is about stands from where they stood. */
+  keep({ hand, tame, all }: Held, moved: Vec3): void {
+    this.tame = tame; this.hand = hand;
+    if (hand && all) { const now = this.home(hand); this.hand = { ...hand, at: add(hand.at, sub(now.at, all.at)), away: hand.away * (now.away / all.away) }; }
+    // What is larger now than it was: the eye goes back until there is room for it.
+    else if (hand) this.hand = this.inTheAir({ ...hand, away: 0 }, { ...hand, at: add(hand.at, moved) });
   }
 
   /** What there is to be seen at `t`. Before the music has begun, everybody. */
@@ -326,13 +332,17 @@ export class Camera {
     const along = (dir: Vec3, most: number) => scale(dir, between(dot(off, dir), -most, most));
     return { ...v, at: add(h.at, add(along(right, room * this.aspect), add(along(up, room), along(ahead, (1 - part) * h.away * 0.5)))) };
   }
+  /** Who is nearest to the middle of the picture, and where in it. */
+  private inTheMiddle(v: View): { i: number; x: number; y: number; far: number } | undefined {
+    const shot = shotOf(v), seen = this.subjects.map(({ near }, i) => { const [x, y, far] = seenAt(shot, this.aspect, middleOf(near.points)); return { i, x, y, far }; });
+    return seen.filter(({ far }) => far > 0).sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y))[0];
+  }
   private isWhole = (v: View) => v.away >= this.home(v).away * 0.99;
 
   /** Closer (`factor` > 1) or further, from what is seen now, about a point of the picture (-1 to 1, right and up). */
   /** Closer to whoever is nearest to the middle, to what they play and not to their chair: half of the way there, and no nearer than an arm is long. */
   closer(shown: View, factor: number): void {
-    const shot = shotOf(shown), seen = this.subjects.map(({ near }) => seenAt(shot, this.aspect, middleOf(near.points))).filter(([, , far]) => far > 0);
-    const [x, y, far] = seen.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]))[0] ?? [0, 0, Infinity];
+    const { x, y, far } = this.inTheMiddle(shown) ?? { x: 0, y: 0, far: Infinity };
     const by = Math.min(factor, shown.away / Math.max(shown.away - Math.max(0, far - ARM), shown.away / factor));
     // The point that stays where it is, so that they come half of the way to the middle.
     if (by > 1.02) this.zoom(shown, by, (x * (by - 0.5)) / (by - 1), (y * (by - 0.5)) / (by - 1));

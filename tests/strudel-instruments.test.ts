@@ -54,7 +54,7 @@ function stage({ has = () => true, ms = 0, live = true }: { has?: (file: string)
     createStereoPanner: () => { const it = node({ pan: { set value(pan: number) { chairs.push(pan); } } }); return it; },
     createOscillator: () => { const it = node({ frequency: param("rate"), start: (at: number) => calls.push(["vibrato", it.frequency.value, at]), stop: () => calls.push(["vibrato over"]) }); return it; },
     createBufferSource: () => {
-      const it = node({ playbackRate: param("speed"), detune: param("detune"), start: (at: number, offset: number) => started.push({ file: it.buffer.file, at, offset, speed: it.playbackRate.value, stop: Infinity, detune: it.detune }), stop: (at: number) => { started.at(-1)!.stop = at; it.over = () => it.onended?.(); } });
+      const it = node({ addEventListener() {}, playbackRate: param("speed"), detune: param("detune"), start: (at: number, offset: number) => started.push({ file: it.buffer.file, at, offset, speed: it.playbackRate.value, stop: Infinity, detune: it.detune }), stop: (at: number) => { started.at(-1)!.stop = at; it.over = () => it.onended?.(); } });
       context.last = it;
       return it;
     },
@@ -65,7 +65,8 @@ function stage({ has = () => true, ms = 0, live = true }: { has?: (file: string)
     const name = url.split("/").pop()!.replace(".mp3", "");
     asked.push(name);
     if (ms) await new Promise((done) => setTimeout(done, ms));
-    return has(name) ? ({ name } as unknown as ArrayBuffer) : null;
+    const file = { name, slice: () => file };
+    return has(name) ? (file as unknown as ArrayBuffer) : null;
   });
   const shaping: Shaping = {
     getADSRValues: ([a, d, s, r]: any) => [a ?? 0.001, d ?? 0.001, s ?? (d === undefined ? 1 : 0.001), r ?? 0.01],

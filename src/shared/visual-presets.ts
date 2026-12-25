@@ -248,6 +248,9 @@ export function applyVisualPreset(
   return `${call};\n\n${code.trimStart()}`;
 }
 
+/** Whether the code still shows the preset. Who has taken it out of the text wants it gone. */
+export const stillShows = (code: string, preset: unknown): boolean => applyVisualPreset(code, preset) === code;
+
 /**
  * The raw play-live-pattern arguments, before they are reduced to a share.
  *

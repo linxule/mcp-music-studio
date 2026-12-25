@@ -9,8 +9,8 @@ this change does not revoke permissions already granted.
 ## Get the corresponding source
 
 The public repository is https://github.com/linxule/mcp-music-studio.
-Clean builds link to their exact Git commit from both widgets, standalone players,
-and the hosted landing page. Each published version also has a `vVERSION` tag;
+Clean builds link to their exact Git commit from both widgets and the standalone
+players. Each published version also has a `vVERSION` tag;
 use its **Download ZIP** action or `git clone` followed by `git checkout vVERSION`.
 The npm package contains the original TypeScript, HTML, build scripts, configuration,
 Worker source, and lockfiles alongside the built output. It does not contain secrets.
@@ -23,7 +23,7 @@ Dependencies are not relicensed by this application's license declaration.
 
 ## Build and run
 
-Use Bun 1.4.2 and Node.js 24 (the versions used by CI):
+Use Bun 1.5.0 and Node.js 24 (the versions used by CI):
 
 ```sh
 bun install --frozen-lockfile
@@ -31,9 +31,10 @@ bun run build
 bun run serve:stdio
 ```
 
-For the hosted service, install the Worker dependencies with
-`cd worker && bun install --frozen-lockfile`. Its checked-in `wrangler.jsonc`
-describes the bindings. Supply your own deployment bindings; credentials and stored
+For the hosted service use the repository: the npm package has the Worker's source, but
+not the sounds, pictures and scripts that its deployment needs. Install the Worker's
+dependencies with `cd worker && bun install --frozen-lockfile`. Its checked-in
+`cloudflare.config.ts` describes the bindings. Supply your own deployment bindings; credentials and stored
 user compositions are not part of the source distribution.
 
 Release checks from a repository checkout:

@@ -54,6 +54,8 @@ import {
   type SessionEvent,
 } from "../../src/shared/session.js";
 import type { SessionUpdateOutcome } from "../../src/shared/session-tools.js";
+import { injectTempo } from "../../src/shared/tempo.js";
+import { stillShows } from "../../src/shared/visual-presets.js";
 import { VERSION } from "../../src/version.js";
 
 export interface SessionStorage {
@@ -164,12 +166,7 @@ export class JamSession {
       const id = url.searchParams.get("id") ?? "";
       if (!SESSION_ID_RE.test(id)) return json({ error: "bad id" }, 400);
       if (!(await this.load())) {
-        let seed: string | undefined;
-        try {
-          const body = (await readJson(request, UPDATE_MAX_BYTES)) as { seed?: unknown } | null;
-          if (typeof body?.seed === "string") seed = body.seed;
-        } catch { /* no seed */ }
-        this.data = newSession(id, now, seed);
+        this.data = newSession(id, now, await readJson(request, UPDATE_MAX_BYTES).catch(() => null));
         await this.save();
       }
       return json({ id });
@@ -283,9 +280,14 @@ export class JamSession {
       const fromUpdate = data.pattern ? { code: data.pattern.code, at: data.pattern.at, source: "update" } : null;
       const fromEdit = edit?.code ? { code: edit.code, at: edit.at, source: "edit" } : null;
       const pick = fromUpdate && fromEdit ? (fromEdit.at > fromUpdate.at ? fromEdit : fromUpdate) : fromUpdate ?? fromEdit;
-      if (pick) return json({ ...pick, rev: data.pattern?.rev ?? 0 });
+      const visuals = edit?.code && !stillShows(edit.code, data.visuals) ? undefined : data.visuals ?? undefined;
+      if (pick) {
+        // Code without a tempo plays at the one that is going, as it does on the first screen.
+        const going = data.heartbeat?.cps ? data.heartbeat.cps * 240 : data.bpm, bpm = going && injectTempo(pick.code, going).policy === "inserted" ? going : undefined;
+        return json({ ...pick, rev: data.pattern?.rev ?? 0, bpm, visuals });
+      }
       // Nothing sent or edited yet: the piece the session opened with.
-      if (data.seed) return json({ code: data.seed, at: data.created, source: "seed", rev: 0 });
+      if (data.seed) return json({ code: data.seed, at: data.created, source: "seed", rev: 0, bpm: data.bpm ?? undefined, visuals });
       return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
     }
 

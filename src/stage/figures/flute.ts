@@ -1,204 +1,68 @@
-/** @file Stage figures: flute (split from src/stage/figures.ts; see its header for conventions). */
-import { box, decal, lathe, part, prism, rotate, translate, type Face, type Part, type Vec3 } from "../solids";
-import { FLUTE } from "../fingerings";
-import { RAD, cell, flatDecal, pCyl, pLathe, pRod, woodwindLight, woodwindPitch, type Figure, type P2 } from "./common";
-
 /**
- * The Boehm concert flute in C, C foot, closed G♯, French (open-hole) model,
- * silver throughout — GM 73 (and GM 72, the piccolo, which the room draws with
- * this same figure). Built along +x, crown at x = 0 (the left of the default
- * view), floating level at playing height, the player's side toward +y.
+ * @file Stage figures: the concert flute (Boehm system, C foot, closed G♯, the G keys set aside for the ring finger) and the piccolo.
  *
- * Dimensions (cm). Sources: VSL Academy "Concert flute" (tube 67–68 cm, bore
- * ≈ 19 mm); National Music Museum Boehm C flutes (embouchure 12.5 × 10.5 mm;
- * a Conn C flute: head 16.7, body 34.2, foot 13.4 without tenons); the rest
- * read off maker photographs and drawings — INFERRED, not measured:
+ * Measured on Yamaha's photograph of one from the front and the back (musical instrument guide, "The names of the parts of the
+ * flute"), against its length of 67.5 cm; which hole is for what: UNSW Music Acoustics, "Flute anatomy". It has 16 holes. From the
+ * top: two small ones on the back for trills, a small one for C♯, on the back the thumb's for C, B♭, A, G, G♯ twice, F♯, F, E, D; on the foot
+ * E♭, C♯, C. The index finger lies on the second plate, which has no hole of its own: the small cup above it goes down with it (US patent
+ * 4376403, and what teachers tell beginners: skip the first).
  *
- *   overall, crown to foot ring ............ 67      (true)
- *   crown + head ring ...................... 1.6
- *   head joint, tapering (parabolic) ....... 1.6 → 19.4; OD 1.75 at the cork → 1.97 at the tenon
- *   receiver ring (head into body) ......... 19.4 – 21.0
- *   body ................................... 21 – 53;   OD 1.97 (bore 1.9, wall 0.4 mm)
- *   foot socket ring ....................... 53 – 54.4
- *   foot (C foot) .......................... 54.4 – 66.9, end ring 65.9 – 66.9
- *   embouchure centre ...................... 6 from the crown tip (cork 1.7 above it, inside, unseen)
- *   lip plate .............................. 5.2 × 3.1, flatter than the tube; riser 0.42 high
- *   embouchure hole ........................ 1.25 × 1.05 (rounded rectangle, long along the tube)
- *   main key cups .......................... Ø 2.2 (r 1.55 here); foot cups Ø 2.1; trill/G♯/E♭ Ø 1.2–1.3
- *   cup centres (from the crown tip) ....... C♯ 23.4, L1 25.6, B 28.4, L2 31.5, L3 34.9, G♯ 37.8,
- *                                            R1 41.4, D-trill 43.5, R2 45.6, D♯-trill 47.7, R3 49.8,
- *                                            E♭ 55.4, C♯ 59.6, C 63.4 (inferred from photographs)
- *
- * Exaggerations, for legibility: every cross-section ×1.4 (tube, rings, cups,
- * lip plate across the tube) — a true 2 cm tube on a 67 cm instrument reads as
- * a wire; lengths along the tube are true. Trill cups are nearer true size
- * (×1.1) to fit between the plates, as they do on the real flute.
- *
- * Orientation. The rod line (posts, steel rods, hinge tubes, the G♯ and E♭
- * touches and the foot rollers) runs along the far side, as on a real flute;
- * its touches stand high enough to clear the tube's silhouette. The flute is
- * NOT rolled about its axis: a roll would give every key a loose, rotated box
- * (depth rule 3) and still hide what sits underneath. Instead the left-thumb
- * B and B♭ (Briccialdi) levers are drawn on the near, lower flank — where the
- * left thumb reaches them from the player's side — on their own hinge rod,
- * which shows below the tube's lower silhouette.
- *
- * Parts (95): crown, head joint, one curved lip plate, riser,
- * embouchure (blow), receiver ring, body, foot socket ring, foot, end ring
- * with the open bore; ten top cups (C♯ vent, L1, thumb-B cup, L2, L3, R1, R2,
- * R3, foot C♯, foot C) each on a tone-hole chimney, French ring keys with
- * their inner ring, hole and French point, closed keys with pearls; four side
- * cups (G♯, D-trill, D♯-trill, E♭) on chimneys with pearls; hinge tubes, one
- * per key, on three steel rods (upper stack, lower stack, foot) and a thumb
- * rod; turned posts (rod ends and shared middle post); cup arms; the G♯ and
- * E♭ touches and their arms; C♯ and C rollers and their long arms; thumb B
- * plate and B♭ lever with their arms.
- *
- * Lighting: every part that moves with a key carries that key's name (cup,
- * pearl, hinge tube, arm, touch, roller), so a lit key reads end to end.
+ * It is made standing on its foot, the keys in front. Its rods are at the side of whoever plays it, and there the thumb is too,
+ * further back; only the lever for G♯ is on the other side, where the little finger of the left hand comes from.
  */
+import type { Vec3 } from "../solids";
+import { FLUTE, PICCOLO, type FingeringChart } from "../fingerings";
+import { RAD, fold, loftRings, type Figure } from "./common";
+import { Bench, Tube } from "./keywork";
+import type { Instrument } from "../instruments";
+import { atTheLips } from "../hold";
 
-const Z = 60;
-/** Body/foot radius (OD 1.97 ×1.4) and the rod line: angle from +y (toward +z), radius. */
-const R = 1.38;
-const ROD_A = 140, ROD_R = 1.8;
-const THUMB_A = -55, THUMB_R = 1.8;
-const yz = (a: number, r: number): [number, number] => [Math.cos(a * RAD) * r, Z + Math.sin(a * RAD) * r];
-const pt = (x: number, a: number, r: number): Vec3 => [x, ...yz(a, r)];
+/** Left hand, right hand, and what only goes along; the thumb's two levers, B♭ above B; G♯; for trills, long rods to the top; the lever for A♯; the foot. */
+const KEYS = " -72 -72 29.4,-72 36.6,-72 43.6,-72 54;Vt -72 0 30.6 .66;L1 -72 0 33.6 .74 .74;As -72 0 35.6 .96;L2 -72 0 37.7 .96;L3 -72 20 40 .96;G2 -72 20 42.4 .96;Fs -72 0 44.8 .96;R1 -72 0 47.4 .96;R2 -72 0 50.3 .96;R3 -72 0 53.3 .96;" +
+  "Bt -114 -134 33.6 .72 .6;thumbB -114 -134 35.5 1 .4,-134 33.6 .74,-114 37;Gs -58 66 41.2 .85 .4 .5 66 0,-130 42.4 .84;trill1 -88 -12 48.9 .4 .28,-124 28.8 .6;trill2 -101 -12 51.9 .4 .28,-124 27.2 .6; -58 -24 46 .35 .26,-58 44;" +
+  "Eb -4 -40 55.2 .7 .45,44 56.3 .84;Cs -4 -34 57 .6 .38;C 10 -60 57 .85 .24,-62 63.2 1;Cc -4 -62 59.8 1; 0 0 58.4,0 64.6";
+/**
+ * The piccolo has no foot, and its lowest note is D. Measured on Yamaha's photograph of a YPC-82, 32 cm long, its body of wood: from
+ * the mouth on each hole is at 0.494 of the flute's place. They are so close together that three fingers have a plate between two cups.
+ */
+const SMALL = " -72 -72 13.8,-72 17.1,-72 29.2;L1 -72 0 16.5 .57;As -72 0 18.7 .5;L2 -72 0 19.4 .56 .56,0 20 .5;L3 -72 24 21.7 .56 .56,0 21.1 .5;G2 -72 0 22.2 .5;Fs -72 0 23.5 .5;R1 -72 0 24.2 .56 .56,0 24.8 .5;R2 -72 0 26.3 .57;R3 -72 0 27.9 .57;" +
+  "Bt -112 -136 16.8 .42 .42;thumbB -112 -136 18 .5;Gs -56 74 22.9 .78 .34 .42 74 0,-130 22.3 .5;trill1 -86 -46 25.6 .3 .18,-124 15.6 .38;trill2 -99 -46 27.1 .3 .18,-124 14.7 .38; -58 -40 23 .24 .24,-58 22.4;Eb -4 -48 30.5 .6 .42,46 29.3 .5";
+/** What closes along with a finger's key: that is how A closes the hole of B♭ too, and F, E and D that of F♯. A piccolo's index finger is on the small cup itself. */
+const ALONG = { L1: "Vt", L2: "As", L3: "G2", R1: "As Fs", R2: "Fs", R3: "Fs", Cs: "Cc", C: "Cc" };
 
-/** A turned part standing radially at angle `a`: its profile is [radius, distance from the tube axis]. */
-function radial(x: number, a: number, profile: readonly P2[], creases: number[] = [], n = 16): Face[] {
-  const f = lathe("z", [x, 0], profile.map(([r, s]) => [r, Z + s] as const), n, creases);
-  return a === 90 ? f : rotate(f, "x", a - 90, [x, 0, Z]);
+/** `mouth`: how far from the crown one blows; the lip plate is so long to both sides. */
+function blown(bench: Bench, tube: Tube, keys: string, chart: FingeringChart, high: number, mouth: number, long: number): Figure {
+  // The lip plate follows the tube, and rises to the hole that is blown across.
+  const oval = (wide: number, by: number, lift: number): Vec3[] => Array.from({ length: 28 }, (_, i) => { const a = (i * 360 * RAD) / 28; return tube.spot(wide * Math.sin(a), mouth + by * Math.cos(a), lift); }), blow = { key: "blow", cls: "blow" };
+  bench.put("silver", loftRings([oval(66, long, 0.02), oval(66, long, 0.26), oval(38, 1.35, 0.42)], { creases: [1] }));
+  bench.put("silver", loftRings([oval(38, 1.35, 0.42), oval(24, 0.72, 0.56)]), blow);
+  bench.put("hollow", [{ n: tube.out(0, mouth), pts: oval(24, 0.72, 0.54) }], blow);
+  bench.put("hollow", [{ n: tube.at(tube.long).t, pts: tube.ring(tube.long + 0.02, -0.08) }]);
+  bench.keys(tube, "silver", high, high * 0.22, keys);
+  // What each cup by itself is called after; the piccolo's sound an octave higher.
+  const up = -chart.writtenOffset, alone = Object.fromEntries(Object.entries({ thumbB: 71, Bt: 70, Vt: 72, As: 70, G2: 67, Fs: 66, Cc: 61 }).map(([key, p]) => [key, p + up]));
+  return bench.figure("flute", chart, tube.spot(-46, mouth, 0.5), alone, ALONG);
 }
-
-/** A flat plate (touch, lever) lying across angle `a` at radius `r`: x0..x1 long, `w` wide, `t` thick. */
-function plateAt(x0: number, x1: number, a: number, r: number, w: number, tilt = a, t = 0.16): Face[] {
-  const [y, z] = yz(a, r);
-  return rotate(box(x0, -w / 2, -t / 2, x1, w / 2, t / 2), "x", tilt - 90, [x0, 0, 0])
-    .map((f) => ({ ...f, pts: f.pts.map((q) => [q[0], q[1] + y, q[2] + z] as Vec3) }));
-}
-
-/** An arc band across the tube (a curved plate hugging it), as a prism along x. */
-function arcBand(x0: number, x1: number, a0: number, a1: number, r0: number, r1: number, cy = 0, cz = Z, steps = 8): Face[] {
-  const outer: [number, number][] = [], inner: [number, number][] = [];
-  for (let i = 0; i <= steps; i++) {
-    const a = (a0 + ((a1 - a0) * i) / steps) * RAD;
-    outer.push([cy + Math.cos(a) * r1, cz + Math.sin(a) * r1]);
-    inner.push([cy + Math.cos(a) * r0, cz + Math.sin(a) * r0]);
-  }
-  return prism([...outer, ...inner.reverse()], "x", x0, x1, true);
-}
-
-const ring = (x0: number, x1: number, r: number, inner: number) =>
-  pLathe("silver", "x", [0, Z], [[inner, x0], [r, x0 + 0.1], [r, x1 - 0.1], [inner, x1]], 22, [1, 2]);
 
 export function flute(): Figure {
-  const parts: Part[] = [];
-  const [hy, hz] = yz(ROD_A, ROD_R), [ty, tz] = yz(THUMB_A, THUMB_R);
-
-  // ---- The tube: crown, head joint, joints, body, foot ----
-  parts.push(pLathe("silver", "x", [0, Z], [[0.55, 0], [0.95, 0.12], [1.28, 0.42], [1.4, 0.72], [1.4, 1.2], [1.3, 1.24], [1.3, 1.6]], 22, [4, 5]));
-  const head: P2[] = Array.from({ length: 7 }, (_, i) => [1.22 + 0.16 * Math.sqrt(i / 6), 1.6 + (17.8 * i) / 6]);
-  parts.push(pLathe("silver", "x", [0, Z], head, 22, []));
-  parts.push(ring(19.4, 21.0, 1.52, 1.38));
-  parts.push(pCyl("silver", "x", [0, Z], R, R, 21.0, 53.0, 22));
-  parts.push(ring(53.0, 54.4, 1.5, R));
-  parts.push(pCyl("silver", "x", [0, Z], R, R, 54.4, 65.9, 22));
-  parts.push(pLathe("silver", "x", [0, Z], [[R, 65.9], [1.48, 66.0], [1.48, 66.8], [1.42, 66.9]], 22, [1, 2], {
-    decals: [decal([66.9, 0, Z], [0, -1, 0], [0, 0, -1], `<circle class="fl-bore" r="1.3"/>`, [-1.42, -1.42, 1.42, 1.42])],
-  }));
-
-  // ---- Lip plate (flatter than the tube, oval in plan), riser, embouchure ----
-  const EX = 6, RH = 1.25, PR = 2.4, PT = 0.13, pcz = Z + RH + 0.03 - PR;
-  parts.push(part("silver", arcBand(EX - 2.5, EX + 2.5, 90 - 40, 90 + 40, PR, PR + PT, 0, pcz, 12)));
-  const rise: P2[] = Array.from({ length: 20 }, (_, i) => {
-    const t = (i / 20) * Math.PI * 2, c = Math.cos(t), s = Math.sin(t);
-    return [EX + Math.sign(c) * Math.abs(c) ** 0.6 * 1.0, Math.sign(s) * Math.abs(s) ** 0.6 * 0.88];
-  });
-  const riseTop = Z + RH + 0.16 + 0.42;
-  parts.push(part("silver", prism(rise, "z", Z + RH + 0.1, riseTop, true)));
-  parts.push(cell("blow", "blow", [flatDecal([EX, 0, riseTop],
-    `<ellipse class="hit" rx="2.6" ry="1.7"/><rect class="mouth" x="-0.63" y="-0.53" width="1.26" height="1.06" rx="0.42"/><path class="fl-edge" d="M-0.63 -0.1V0.1M0.63 -0.1V0.1"/>`,
-    [-2.6, -1.7, 2.6, 1.7])]));
-
-  // ---- The mechanism ----
-  const cupTop = R + 0.8;
-  const cup = (key: string | undefined, x: number, r: number, a = 90, style: "ring" | "pearl" | "plain" = "pearl") => {
-    const opts = key ? { key, cls: "wkey" } : {};
-    parts.push(part("silver", radial(x, a, [[r * 0.78, R - 0.35], [r * 0.78, R + 0.2]], [], 20)));
-    const decals = a === 90 && style === "ring"
-      ? [flatDecal([x, 0, Z + cupTop], `<path class="fl-point" d="M-0.42 -${r * 0.97}L0 -${r * 0.42}L0.42 -${r * 0.97}Z"/><circle class="ring" r="${r * 0.52}"/><circle class="cuphole" r="${r * 0.36}"/>`, [-r, -r, r, r])]
-      : a === 90 && style === "plain"
-        ? [flatDecal([x, 0, Z + cupTop], `<circle class="fdot" r="0.12"/>`, [-r, -r, r, r])] : [];
-    parts.push(part("silver", radial(x, a, [[r - 0.1, R + 0.2], [r, R + 0.3], [r, R + 0.62], [r - 0.14, R + 0.77], [r * 0.82, cupTop]], [1], 24), {
-      ...opts, decals,
-    }));
-    if (style === "pearl") {
-      parts.push(part("silver", radial(x, a, [[0.36, cupTop], [0.36, cupTop + 0.07], [0.28, cupTop + 0.18], [0.1, cupTop + 0.25]], [1], 12), opts));
-    }
-    if (a === 90) parts.push(pRod("silver", [x, -r * 0.8, Z + R + 0.4], [x, hy + 0.15, hz + 0.05], 0.15, 0.15, 10, opts));
-  };
-  const hinge = (key: string | undefined, x0: number, x1: number, y = hy, z = hz) =>
-    parts.push(pCyl("silver", "x", [y, z], 0.28, 0.28, x0, x1, 12, { ...(key ? { key, cls: "wkey" } : {}) }));
-  const steel = (x0: number, x1: number, y = hy, z = hz) => parts.push(pRod("flsteel", [x0, y, z], [x1, y, z], 0.12, 0.12, 8));
-  const post = (x: number, a = ROD_A, r = ROD_R) =>
-    parts.push(part("silver", radial(x, a, [[0.42, R - 0.05], [0.42, R + 0.06], [0.24, R + 0.15], [0.22, r - 0.26], [0.31, r - 0.2], [0.31, r + 0.22], [0.18, r + 0.3]], [1, 2, 3, 4, 5], 12)));
-
-  // Upper stack, lower stack, and C foot keys (preserving original part order for tie-break stability).
-  type StackKey = [string | undefined, number, number, number, "ring" | "pearl" | "plain", number, number];
-  const pushStack = (items: StackKey[]) => {
-    for (const [k, x, r, a, st, h0, h1] of items) { cup(k, x, r, a, st); hinge(k, h0, h1); }
-  };
-  const touchArm = (key: string, x0: number, x1: number, tx: number, a: number) => {
-    parts.push(part("silver", plateAt(x0, x1, 135, 2.42, 1.1, 105), { key, cls: "wkey" }));
-    parts.push(pRod("silver", pt(tx, a, ROD_R + 0.2), pt(tx, 135, 2.34), 0.13, 0.13, 10, { key, cls: "wkey" }));
-  };
-
-  steel(22.2, 39.5); post(22.2); post(39.5);
-  pushStack([
-    [undefined, 23.4, 0.85, 90, "pearl", 22.55, 24.4], ["L1", 25.6, 1.5, 90, "pearl", 24.55, 26.75],
-    ["thumbB", 28.4, 1.3, 90, "pearl", 26.9, 29.75], ["L2", 31.5, 1.55, 90, "ring", 29.9, 33.15],
-    ["L3", 34.9, 1.55, 90, "ring", 33.3, 36.5], ["Gs", 37.8, 0.82, 108, "pearl", 36.65, 39.15],
-  ]);
-  touchArm("Gs", 36.7, 38.9, 37.8, 137);
-
-  steel(39.5, 51.3); post(51.3);
-  pushStack([
-    ["R1", 41.4, 1.55, 90, "ring", 39.85, 42.65], ["trill1", 43.5, 0.55, 110, "pearl", 42.8, 44.2],
-    ["R2", 45.6, 1.55, 90, "ring", 44.35, 46.85], ["trill2", 47.7, 0.55, 110, "pearl", 47.0, 48.4],
-    ["R3", 49.8, 1.55, 90, "ring", 48.55, 50.95],
-  ]);
-
-  steel(54.55, 64.95); post(54.55); post(56.55); post(64.95);
-  cup("Eb", 55.4, 0.8, 108); hinge("Eb", 54.9, 56.2);
-  touchArm("Eb", 53.4, 56.2, 55.7, 139);
-  pushStack([["Cs", 59.6, 1.45, 90, "plain", 56.9, 60.65], ["C", 63.4, 1.45, 90, "plain", 60.8, 64.6]]);
-  for (const [key, a, r, toX] of [["Cs", 124, 2.32, 57.5], ["C", 150, 2.5, 61.3]] as const) {
-    const [ry, rz] = yz(a, r);
-    parts.push(pCyl("silver", "x", [ry, rz], 0.42, 0.42, 56.7, 58.1, 14, { key, cls: "wkey" }));
-    parts.push(pRod("silver", [58.1, ry, rz], [toX, hy, hz + 0.2], 0.12, 0.12, 10, { key, cls: "wkey" }));
-  }
-
-  // Left thumb: the B lever (keyed) and the B♭ (Briccialdi) lever above it, on their own rod underneath.
-  steel(23.9, 31.1, ty, tz);
-  post(23.9, THUMB_A, THUMB_R); post(31.1, THUMB_A, THUMB_R);
-  hinge("thumbB", 24.3, 27.8, ty, tz);
-  hinge(undefined, 28.0, 30.7, ty, tz);
-  parts.push(part("silver", arcBand(24.5, 27.7, -40, -10, 1.45, 1.62), { key: "thumbB", cls: "wkey" }));
-  parts.push(pRod("silver", pt(26.1, -38, 1.5), [26.1, ty, tz + 0.15], 0.14, 0.14, 10, { key: "thumbB", cls: "wkey" }));
-  parts.push(part("silver", arcBand(27.9, 30.5, -36, -14, 1.68, 1.84)));
-  parts.push(pRod("silver", pt(29.2, -34, 1.7), [29.2, ty, tz + 0.15], 0.13, 0.13, 10));
-
-  const placed = translate(parts, [2, 6, 0]);
-  return {
-    kind: "flute",
-    parts: placed,
-    size: [71, 12, Z + 4],
-    light: woodwindLight(FLUTE),
-    pitchOf: woodwindPitch(FLUTE),
-    // Where the hands go: the left thumb and fingers from the receiver to the right little finger on the foot.
-    // From the embouchure (where the breath lights) to the foot rollers.
-    focus: { min: [2 + 4, 6 - 3, Z - 3], max: [2 + 67, 6 + 3, Z + 3] },
-  };
+  const bench = new Bench(), tube = new Tube(0, 0, 67.5, -90, 0.88, [[18.8, 0, 0.98], [48.7, 0, 0.98]]);
+  bench.put("silver", tube.wall());
+  for (const [from, to, more] of [[0, 0.7, 0.13], [18.7, 23, 0.1], [22.6, 23.2, 0.2], [54.3, 55, 0.16], [66.8, 67.5, 0.13]] as const) bench.put("silver", tube.wall(from, to, more));
+  return blown(bench, tube, KEYS, FLUTE, 0.5, 7.2, 2.45);
 }
+
+export function piccolo(): Figure {
+  const bench = new Bench(), tube = new Tube(0, 0, 32, -90, 0.6, [[10, 0, 0.62], [2.7, 0, 0.86], [19.3, 0, 0.7]]);
+  bench.put("silver", tube.wall(0, 12.7));
+  bench.put("ebony", tube.wall(12.7, 32));
+  for (const [from, to, more] of [[0, 0.5, 0.05], [10.4, 12.7, 0.1], [31.5, 32, 0.1]] as const) bench.put("silver", tube.wall(from, to, more));
+  // It cannot go below its D: what is lower is shown an octave higher, or two.
+  const figure = blown(bench, tube, SMALL, PICCOLO, 0.42, 5, 2.05);
+  return { ...figure, light: (pitches) => figure.light(pitches.map((p) => fold(p, 74, 108))) };
+}
+
+export const flutes: Instrument = {
+  kind: "flute", programs: { 73: [74, 86], 72: [86, 98] }, build: (small: boolean) => (small ? piccolo() : flute()), from: (p) => [p.program === 72], alone: 4,
+  // Its foot is to the right, its keys up.
+  hold: atTheLips([1, 0.2, 0.1], [0, -0.5, 1], [0.12, 1, -0.95]),
+};

@@ -13,36 +13,50 @@ const line = fc.array(fc.record({ rest: fc.constantFrom(0, 0, 0, 0.1, 0.5, 2), l
 const cello = bowed("cello");
 const stringOf = (pitch: number) => Number(/s(\d+)/.exec(cello.light([pitch])[0]!)![1]);
 
+/** Has bow enough, and never jumps. */
+function calmly(b: Bowing, end: number): void {
+  // Asked once, of the worst there is: `expect` ten thousand times a line takes longer than all the bowing.
+  let last = b.at(-1), wide = 0, [low, high] = [1, 0], [quick, when] = [0, 0];
+  for (let t = -1; t < end + 2; t += 0.004) {
+    const at = b.at(t);
+    wide = Math.max(wide, Math.abs(at.draw)); low = Math.min(low, at.near); high = Math.max(high, at.near);
+    // Half a bow is 30 centimetres: at the most two metres a second on the string, and four in the air.
+    // From a string that has just been plucked it is quicker.
+    const way = Math.abs(at.draw - last.draw) / (at.lift > 0.01 || last.lift > 0.01 ? 0.25 : 0.05);
+    if (!(way <= quick)) [quick, when] = [way, t];
+    last = at;
+  }
+  expect(wide).toBeLessThanOrEqual(0.94);
+  expect(low).toBeGreaterThanOrEqual(0); expect(high).toBeLessThanOrEqual(1);
+  expect(quick, `at ${when}`).toBeLessThan(1);
+}
+
 describe("a bow", () => {
   it("is on the string of every bowed note while it sounds, has bow enough, and never jumps", () => {
     fc.assert(fc.property(line, (notes) => {
-      const b = new Bowing(notes, (pitches) => pitches.map(stringOf));
+      const b = new Bowing(notes, (chord) => chord.map((n) => stringOf(n.pitch)));
       for (const n of notes) {
         if (n.plucked) { expect(b.at((n.start + n.end) / 2).lift).toBeGreaterThan(3); continue; }
         const middle = b.at(n.start + (n.end - n.start) * 0.4);
         expect(middle.lift).toBeLessThan(0.01);
         expect(middle.string).toBeCloseTo(stringOf(n.pitch), 5);
       }
-      // Asked once, of the worst there is: `expect` ten thousand times a line takes longer than all the bowing.
-      let last = b.at(-1), wide = 0, [low, high] = [1, 0], [quick, when] = [0, 0];
-      for (let t = -1; t < notes.at(-1)!.end + 2; t += 0.004) {
-        const at = b.at(t);
-        wide = Math.max(wide, Math.abs(at.draw)); low = Math.min(low, at.near); high = Math.max(high, at.near);
-        // Half a bow is 30 centimetres: at the most two metres a second on the string, and four in the air.
-        // From a string that has just been plucked it is quicker.
-        const way = Math.abs(at.draw - last.draw) / (at.lift > 0.01 || last.lift > 0.01 ? 0.25 : 0.05);
-        if (!(way <= quick)) [quick, when] = [way, t];
-        last = at;
-      }
-      expect(wide).toBeLessThanOrEqual(0.94);
-      expect(low).toBeGreaterThanOrEqual(0); expect(high).toBeLessThanOrEqual(1);
-      expect(quick, `at ${when}`).toBeLessThan(1);
+      calmly(b, notes.at(-1)!.end);
     }), { numRuns: 150 });
+  });
+
+  it("stays on the string as long as anything is held, whatever moves above it", () => {
+    fc.assert(fc.property(line, fc.array(fc.record({ at: fc.integer({ min: 0, max: 60 }), length: fc.constantFrom(0.5, 2, 9) }), { minLength: 1, maxLength: 4 }), (moving, held) => {
+      const notes = [...moving.map((n) => ({ ...n, plucked: undefined })), ...held.map(({ at, length }, i) => noteOf(at / 4, at / 4 + length, 40, 1, 100 + i))].sort((a, b) => a.start - b.start);
+      const b = new Bowing(notes, () => [1]);
+      for (const n of notes) for (const k of [0.1, 0.4, 0.7, 0.99]) expect(b.at(n.start + (n.end - n.start) * k).lift).toBeLessThan(0.01);
+      calmly(b, Math.max(...notes.map((n) => n.end)));
+    }), { numRuns: 100 });
   });
 
   it("turns on the string only where a note begins", () => {
     fc.assert(fc.property(line, (notes) => {
-      const b = new Bowing(notes, (pitches) => pitches.map(stringOf));
+      const b = new Bowing(notes, (chord) => chord.map((n) => stringOf(n.pitch)));
       let way = 0, last = b.at(0);
       for (let t = 0.001; t < notes.at(-1)!.end; t += 0.001) {
         const at = b.at(t), d = Math.sign(at.draw - last.draw);

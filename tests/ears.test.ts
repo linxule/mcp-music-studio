@@ -204,5 +204,5 @@ describe("sounds that are not there", () => {
     for (let i = 0; i < 64; i++) missing(`moogbass${i}_${"kickbasspad".repeat(100)}`);
     expect(performance.now() - began).toBeLessThan(2000);
   });
-  it("nothing is suggested for what is like nothing", () => expect(missing("definitely_not_a_sound")).toEqual({ sound: "definitely_not_a_sound" }));
+  it("nothing is suggested for what is like nothing", () => { for (const sound of ["definitely_not_a_sound", "superduper"]) expect(missing(sound)).toEqual({ sound }); });
 });

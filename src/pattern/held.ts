@@ -29,6 +29,8 @@ interface Door {
   length: number | null;
   /** Strudel has connected it: it is heard. */
   taken: boolean;
+  /** Told then: its recording may have been long on its way. */
+  heard(): void;
   /** Ends what Strudel did not take. */
   drop?(): void;
 }
@@ -63,7 +65,7 @@ export class Holds {
 }
 
 /** Plays `controls`, a note of the piece at whatever pitch it now has, and gives back how to let it go. */
-export function hold(engine: SoundEngine, controls: Record<string, unknown>, cps: number): () => void {
+export function hold(engine: SoundEngine, controls: Record<string, unknown>, cps: number, heard = () => {}): () => void {
   const context = engine.getAudioContext(), pressed = context.currentTime;
   const bank = typeof controls.bank === "string" && controls.bank ? `${controls.bank}_` : "", name = `${bank}${controls.s ?? "triangle"}`;
   const sound = engine.getSound(name);
@@ -85,14 +87,14 @@ export function hold(engine: SoundEngine, controls: Record<string, unknown>, cps
       }
       // Strudel uses some nodes again, so they are left as they were.
       const plain = () => { delete (node as { connect?: unknown }).connect; };
-      node.connect = ((to: AudioNode) => { plain(); door.taken = true; return node.connect(to); }) as AudioNode["connect"];
+      node.connect = ((to: AudioNode) => { plain(); door.taken = true; door.heard(); return node.connect(to); }) as AudioNode["connect"];
       door.drop = () => { plain(); handle.stop?.(engine.getAudioContext().currentTime); };
       return { ...handle, node };
     }, { type: "synth" });
   }
   // A recording plays to its end whatever its length in the pattern, unless the pattern clips it. So it does here.
   const whole = sound.data?.type === "sample" && controls.clip === undefined, { bank: _, ...rest } = controls;
-  const door: Door = { whole, gain: null, at: 0, length: null, taken: false };
+  const door: Door = { whole, gain: null, at: 0, length: null, taken: false, heard };
   const begin = async (soon: number, tries: number): Promise<void> => {
     const id = ++serial;
     doors.set(id, door);

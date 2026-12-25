@@ -8,10 +8,11 @@
 // built here, so the two cannot drift (tests/transport-parity.test.ts).
 // =============================================================================
 
+import { answering } from "./strays.js";
 import { quoted, theirs, thrown } from "./theirs.js";
 import { z } from "zod";
 import type { CallToolResult, ServerContext } from "@modelcontextprotocol/server";
-import { LOADED_STOPPED, SESSION_ID_RE, SESSION_MAX_QUANTIZE, staleWidgetHint, type QueuedPattern, type SessionEvent } from "./session.js";
+import { LOADED_STOPPED, SESSION_ID_RE, SESSION_MAX_QUANTIZE, staleWidgetHint, type QueuedPattern, type SessionEvent, type SessionOpens } from "./session.js";
 import type { StrudelValidation, ValidateOptions } from "./strudel-validation-types.js";
 import { MAX_SOURCE_CHARS, NO_INLINE_PLAYER_TAIL, validationWarnings } from "./tool-defs.js";
 
@@ -36,9 +37,8 @@ export interface SessionUpdateOutcome {
 }
 
 export interface SessionBackend {
-  /** Open a session; returns its id. */
-  /** `seed` is the code it opens with, so a second screen (/s/<id>) can load it. */
-  create(seed?: string): Promise<string>;
+  /** Open a session with what a second screen (/s/<id>) will load; returns its id. */
+  create(opens?: SessionOpens): Promise<string>;
   /** The model-facing description, advancing the read mark; null if unknown. */
   state(
     id: string,
@@ -301,10 +301,10 @@ export function registerSessionTools(
     {
       title: "Update Live Session",
       description: UPDATE_SESSION_DESCRIPTION,
-      inputSchema: updateSessionInputSchema,
+      inputSchema: updateSessionInputSchema.loose(),
       annotations: UPDATE_SESSION_ANNOTATIONS,
     },
-    async (args: { session: string; code: string; quantize?: number }): Promise<CallToolResult> => {
+    answering(updateSessionInputSchema, async (args) => {
       const checked = await check(args.code);
       if (!checked.ok) {
         const at =
@@ -329,7 +329,7 @@ export function registerSessionTools(
       if (result.isError || !checked.read || first?.type !== "text") return result;
       const reading = await checked.read(outcome && outcome !== "ended" ? outcome.cps : null);
       return reading ? { ...result, content: [{ ...first, text: `${first.text}\n${reading}` }] } : result;
-    },
+    }, { bpm: "the tempo goes on; another one goes into the code, as setcps(bpm/240)", visuals: "the picture goes on; another one goes into the code, as .pianoroll()" }),
   );
 }
 
@@ -342,11 +342,11 @@ export function httpSessionBackend(
   call: (path: string, init?: RequestInit) => Promise<Response>,
 ): SessionBackend {
   return {
-    async create(seed) {
+    async create(opens) {
       const res = await call("/session/new", {
         method: "POST",
         headers: { "content-type": "text/plain;charset=UTF-8" },
-        body: seed ? JSON.stringify({ seed }) : undefined,
+        body: opens ? JSON.stringify(opens) : undefined,
       });
       if (!res.ok) throw new Error(`session service answered ${res.status}`);
       const body = (await res.json()) as { id?: unknown };
@@ -383,14 +383,14 @@ export async function attachSession(
   result: CallToolResult,
   backend: SessionBackend,
   origin: string,
-  /** The code the piece starts with — what /s/<id> loads before any update. */
-  seed?: string,
+  /** What /s/<id> loads before any update. */
+  opens?: SessionOpens,
 ): Promise<CallToolResult> {
   if (result.isError) return result;
   let line: string;
   let meta: Record<string, unknown> = {};
   try {
-    const id = await backend.create(seed);
+    const id = await backend.create(opens);
     // A second screen: the same session in the full player, where tilt and
     // the microphone are allowed (a chat's widget frame blocks them).
     line = `${sessionNote(id)} The same session opens in a browser too (another device, sensors, fullscreen): ${origin}/s/${id}`;

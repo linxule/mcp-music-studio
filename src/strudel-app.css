@@ -78,7 +78,9 @@ body > canvas[style*="position"] { display: none !important; }
 
 .main > .foot { position: sticky; z-index: 3; bottom: 0; order: 1; margin-top: auto; padding-bottom: calc(6px + var(--safe-bottom, 0px)); background: var(--ground); }
 .main > .foot.over-more::after { content: ""; position: absolute; inset: auto 0 calc(100% + var(--open, 0px)); height: 44px; background: linear-gradient(transparent, var(--ground)); pointer-events: none; }
-.foot > .voice { min-height: 0; line-height: 16px; }
+/* Its line is there before it says a word, so that nothing under it moves when it does. */
+.foot > .voice { grid-area: 1 / 2; min-height: 16px; margin-bottom: -6px; line-height: 16px; }
+.main > .foot > :is(.play, .verbs) { grid-row: 2; }
 .foot > .voice .said { padding-left: 8px; background: var(--ground); }
 #session-badge:not([hidden]) { margin-right: 1.4em; color: var(--bloom-word); }
 .foot .answer { display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 1.6em; }
@@ -89,7 +91,6 @@ body > canvas[style*="position"] { display: none !important; }
 @media (max-width: 600px) {
   .foot .beat, .foot .equals { display: none; }
   /* There is no ruler over them, so they stand beside Play. */
-  .main > .foot > .play { grid-row: 1 / 3; }
   .main > .foot > .verbs { grid-column: 2; column-gap: 12px; padding: 0 2px 0 0; }
 }
 
@@ -138,14 +139,29 @@ strudel-editor { display: none; }
 
 .main.stage-on { height: var(--frame-max-height, var(--frame-height, 100vh)); }
 .stage-on > h1, .stage-on .strudel-container { display: none; }
-.main.stage-on > .over { position: static; display: flex; flex: 1; flex-direction: column; min-height: 0; padding-top: 0; }
-.stage-on .picture { flex: 1; height: auto; min-height: 0; }
-.stage-on .over > .stage { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+/* What is watched ends where the foot begins, and is not made fainter for the words beneath. */
+.stage-on > .foot.over-more::after { display: none; }
+.main.stage-on > .over { position: static; display: flex; flex: 1; flex-direction: column; padding-top: 0; }
+.stage-on .picture { flex: 1; height: auto; }
+/* It has its room first, all that is over the foot where that is little, and the words go below the edge. In a chat the band is as high as its drawing. */
+.stage-on .over > .picture, :root[data-frame="fill"] .stage-on .over > .stage { min-height: min(220px, calc(var(--frame) - 82px)); }
+.stage-on .over > .stage { display: flex; flex: 1; flex-direction: column; }
 .stage-on .stage-room { flex: 1; min-height: 0; }
+/* However large the drawing is by now, it asks for nothing: or a frame made lower would be held open by it. */
+:root[data-frame="fill"] .stage-on .stage-room { contain: size; }
 .stage-on .stage-picture { height: 100%; }
 /* A band is wider than high: in a chat the page is no longer than it needs. */
 :root:not([data-frame="fill"]) .main.stage-on:has(.over > .stage:not([hidden])) { height: auto; }
 :root:not([data-frame="fill"]) .stage-on .stage-picture { height: min(54vw, calc(var(--frame) - 260px)); }
+
+/* A phone on its side has width to give and no height. What one plays with stands beside what one looks at. */
+@media (max-height: 420px) and (min-width: 601px) {
+  :root[data-frame="fill"] .over:has(> :is(.picture, .stage):not([hidden])) { display: flex; flex-direction: row; align-items: flex-start; column-gap: 22px; }
+  :root[data-frame="fill"] .over > :is(.picture, .stage) { flex: 1; min-width: 0; }
+  :root[data-frame="fill"] .over > :is(.picture, .stage):not([hidden]) ~ .ms-controls { flex: none; align-self: center; width: 210px; margin-left: 0; padding: 0 6px 0 0; }
+  /* All that is over the foot. With more to play with than that is high, it stays while one goes to the last. */
+  :root[data-frame="fill"] .stage-on .over > :is(.picture, .stage) { position: sticky; top: 0; height: calc(var(--frame) - 82px); }
+}
 
 /* A page for watching begins with one large mark. */
 .watch-start { position: absolute; z-index: 30; inset: 0; margin: auto; width: 96px; height: 96px; }

@@ -26,7 +26,8 @@ export function planOf(abc: string, { transpose = 0, ...wishes }: ScoreWishes = 
   const fit = Math.max(1, lines.filter((line) => secondsAt(line) - first <= LONGEST_SECONDS + 1e-6).length), end = secondsAt(lines[fit - 1]!);
   if (fit < lines.length) problems.unshift(`Only its first ${fit} bars of ${lines.length}: a sound is a minute long at most.`);
   return {
-    sounds: sounds.filter((s) => s.at < end - 1e-6).map((s) => (s.at < first - 1e-6 ? { ...s, at: s.at + end - first } : s)), begins: first, seconds: end, bars: fit, round: end - first,
+    // The pickup is heard at the end, and stands there: whoever plays them hands them over one after the other.
+    sounds: sounds.filter((s) => s.at < end - 1e-6).map((s) => (s.at < first - 1e-6 ? { ...s, at: s.at + end - first } : s)).sort((a, b) => a.at - b.at), begins: first, seconds: end, bars: fit, round: end - first,
     parts: partsOf(performance.voices), problems: problems.slice(0, MOST_PROBLEMS),
   };
 }

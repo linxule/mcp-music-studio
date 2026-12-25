@@ -29,7 +29,7 @@ export function H(value: unknown): () => number {
 }
 
 export function createHydra({ place, onFrame }: HydraOptions) {
-  let hydra: any = null, wanted = "", canvas: HTMLCanvasElement | null = null, frame = 0;
+  let hydra: any = null, wanted = "", canvas: HTMLCanvasElement | null = null, chip: WEBGL_lose_context | null = null, frame = 0;
   /** Which start is the last one. Its script comes over the network, and by then it may be another. */
   let start = 0;
 
@@ -53,8 +53,10 @@ export function createHydra({ place, onFrame }: HydraOptions) {
     if (canvas) under(false);
     hydra?.hush();
     hydra?.regl.destroy();
+    // A browser that nobody tells keeps it, and has only so many.
+    chip?.loseContext();
     canvas?.remove();
-    hydra = canvas = null;
+    hydra = canvas = chip = null;
     wanted = "";
   }
 
@@ -67,7 +69,7 @@ export function createHydra({ place, onFrame }: HydraOptions) {
       own.id = "hydra-canvas";
       if (pixelated) own.style.imageRendering = "pixelated";
       place(own, own.id);
-      own.getContext(contextType as "webgl");
+      chip = own.getContext(contextType as "webgl")?.getExtension("WEBGL_lose_context") ?? null;
       await import(/* @vite-ignore */ src as string);
       if (mine !== start) throw new Error("Hydra was stopped before it had started");
       hydra = new (globalThis as any).Hydra({ detectAudio: false, ...more, autoLoop: false, canvas: own });

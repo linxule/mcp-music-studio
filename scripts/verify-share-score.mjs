@@ -5,7 +5,8 @@
 //   - the press reaches the widget's state (playPressed), which is what opens
 //     play-current-music to a browser agent on this page;
 //   - the MIDI and WAV exports save real files through this page's host;
-//   - a stored /p/<id> score gets the full player, and an old ?classic=1 link does too.
+//   - a stored /p/<id> score gets the full player, and an old ?classic=1 link does too;
+//   - on a phone one can play along on its side, reach every word, and write in every bar.
 //
 //   bun run build
 //   (cd worker && bunx cf dev -- --port 8798)
@@ -13,8 +14,10 @@
 import {
   localWorkerNoise,
   LEVEL_TAP,
+  ON_ITS_SIDE,
   createReporter,
   engine,
+  onPhone,
   openPage,
   sleep,
 } from "./lib/verify-harness.mjs";
@@ -153,6 +156,69 @@ if (!stored?.url) {
   const drawn = await pFrame.waitForSelector("#sheet-music svg", { timeout: 30000 }).then(() => true, () => false);
   drawn ? ok("a stored /p/<id> score opens in the full player") : fail("/p/<id> score: no notation");
   await pPage.close();
+}
+
+// ---- on a phone ----
+{
+  // Whoever has taken a part keeps the instrument when the phone is turned, with the line of music under it.
+  const phone = await onPhone(browser, `${ORIGIN}/score?a=${b64(ABC)}&style=folk`), { frame } = phone;
+  await frame.waitForSelector("#sheet-music svg", { timeout: 30000 });
+  await sleep(1000);
+  const line = () => frame.evaluate(() => { const { top, bottom } = document.querySelector(".system").getBoundingClientRect(); return { top: Math.round(top), bottom: Math.round(bottom), from: Math.round(document.querySelector(".stage-caption").getBoundingClientRect().bottom), to: Math.round(document.querySelector(".foot").getBoundingClientRect().top) }; });
+  const settled = async () => { let now; for (let i = 0; i < 30; i++) { now = [await phone.inSight(".stage-picture"), await line()]; if (now[0].seen >= 100 && now[1].top >= now[1].from - 1 && now[1].bottom <= now[1].to + 1) return [true, now]; await sleep(150); } return [false, now]; };
+  await phone.tap("#play-along");
+  await phone.tap("#play");
+  await sleep(1200);
+  await phone.page.setViewportSize(ON_ITS_SIDE);
+  const [there, saw] = await settled();
+  there ? ok(`playing along, the phone turned on its side: the instrument is there, ${saw[0].wide} by ${saw[0].seen} px, and a whole line of music under it`) : fail(`playing along on a phone on its side: ${JSON.stringify(saw)}`);
+  await phone.context.close();
+  // Or it is turned first. Given back, and back at the band, the music has the place again.
+  const side = await onPhone(browser, `${ORIGIN}/score?a=${b64(ABC)}&style=folk`, { viewport: ON_ITS_SIDE });
+  await side.frame.waitForSelector("#sheet-music svg", { timeout: 30000 });
+  await sleep(1000);
+  const before = await side.inSight(".stage-picture"), first = await side.inSight(".system");
+  await side.tap("#play-along");
+  await sleep(1200);
+  const sat = await side.inSight(".stage-picture");
+  await side.tap("#play-along");
+  await sleep(300);
+  await side.tap(".stage-caption .press:text-matches('back')");
+  await sleep(1200);
+  const up = await side.inSight(".stage-picture");
+  !before.seen && first.seen === first.high && sat.seen >= 100 && !up.seen && !side.errors.length ? ok("on its side the music has the page, and whoever sits down has an instrument") : fail(`a part taken on a phone's side: ${JSON.stringify({ before, first, sat, up, errors: side.errors })}`);
+  await side.context.close();
+}
+for (const [name, program] of [["Melody", 0], ["Right hand", 0], ["Lead", 25], ["Strings", 48], ["Flute", 73]]) {
+  const phone = await onPhone(browser, `${ORIGIN}/score?a=${b64(`X:1\nM:4/4\nL:1/4\nK:C\nV:1 name="${name}"\n%%MIDI program ${program}\nCEGc|c4|]\nV:2 name="Cello"\n%%MIDI program 42\nC,4|C,4|]`)}`);
+  await phone.frame.waitForSelector("#sheet-music svg", { timeout: 30000 });
+  await sleep(1000);
+  await phone.tap("#play-along");
+  await sleep(1200);
+  const words = await phone.frame.evaluate(() => [...document.querySelectorAll(".stage-caption .press")].filter((e) => e.checkVisibility()).map((e) => { const { left, right } = e.getBoundingClientRect(); return { word: e.textContent, left: Math.round(left), right: Math.round(right) }; }));
+  words.length >= 4 && words.every(({ left, right }) => left >= 0 && right <= 390) ? ok(`${name}: every word under the instrument is on the page`) : fail(`${name}, under the instrument on a phone: ${JSON.stringify(words)}`);
+  await phone.context.close();
+}
+{
+  // A finger writes in whichever bar it touches, and a note it touches raises no keyboard.
+  const phone = await onPhone(browser, `${ORIGIN}/score?a=${b64("X:1\nT:Little tune\nM:4/4\nL:1/4\nK:C\nCEGc|cGEC|CEGc|c4|\nCEGc|cGEC|CEGc|c4|]")}`), { frame } = phone;
+  await phone.tap("#edit");
+  await frame.waitForSelector(".cell", { timeout: 10000 });
+  await sleep(600);
+  const wrote = [];
+  for (const n of [1, 5]) {
+    await phone.tap(".cell", n);
+    await sleep(400);
+    await phone.page.keyboard.type("z");
+    await sleep(700);
+    wrote.push(await frame.locator(".cell").nth(n).textContent());
+  }
+  await frame.evaluate(() => document.activeElement.blur());
+  await phone.tap("rect[data-note]", 2);
+  await sleep(300);
+  const [on, chosen] = await frame.evaluate(() => [document.activeElement.id, document.querySelectorAll("#sheet-music .chosen").length]);
+  wrote.every((text) => text.length === 5 && text.includes("z")) && on !== "abc-editor" && !phone.errors.length ? ok(`a finger writes in the bar it touches: ${wrote.join(", ")}`) : fail(`writing with a finger: ${JSON.stringify({ wrote, on, chosen, errors: phone.errors })}`);
+  await phone.context.close();
 }
 
 const real = errors.filter((e) => !/favicon|AudioContext was not allowed/i.test(e) && !localWorkerNoise(e, ORIGIN));

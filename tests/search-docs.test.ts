@@ -138,6 +138,13 @@ describe("composers' questions", () => {
     expect(searchStrudel("connect my gamepad")).toContain("Input Devices, https://strudel.cc/learn/input-devices/");
   });
 
+  it.each([["moogbass", "sawtooth, gm_synth_bass_1:1 or gm_synth_bass_2:1"], ["superhat", "boom_hh, boom_oh or punch_hh"], ["arpy", "gm_kalimba"], ["superpiano", "piano"]])("a sound that nobody has, %s: what is near it", (query, near) => {
+    expect(searchStrudel(query)).toMatch(new RegExp(`^The player has no sound called "[a-z]+"\\. Near it: ${near}\\.`));
+  });
+  it("and what is near nothing is not said to be", () => {
+    for (const nothing of ["zzyzx", "superduper", "how do I cook rice", "x"]) expect(searchStrudel(nothing), nothing).not.toContain("Near it");
+  });
+
   it("a long question costs no more than a moment", () => {
     searchStrudel("warm up");
     soon(400, () => { for (const long of ["swing ".repeat(80), ".a(".repeat(160), "(".repeat(500), "a b c d e f g ".repeat(35)]) searchStrudel(long.slice(0, 500)); });

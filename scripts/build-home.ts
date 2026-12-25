@@ -69,7 +69,8 @@ console.error(`[build-home] ${pieces.map((p) => `${p.title} ${p.seconds} s, ${p.
 
 const sounds = await Promise.all(TWELVE.map(async ({ id, title, say, code }): Promise<SoundPiece> => {
   const file = `/listen/1/${id}.mp3`, outline = (outlines as Record<string, { seconds: number; strokes: number[] }>)[id];
-  if (!outline || !existsSync(new URL(`../worker/static${file}`, import.meta.url))) throw new Error(`${title}: there is no ${file}, or no outline of it (scripts/outline-sounds.mjs)`);
+  // The npm package has the pages and not their sounds: the hosted service is built from the repository.
+  if (!outline || (existsSync(new URL("../worker/static/listen", import.meta.url)) && !existsSync(new URL(`../worker/static${file}`, import.meta.url)))) throw new Error(`${title}: there is no ${file}, or no outline of it (scripts/outline-sounds.mjs)`);
   const { page, cps } = await lanesOf(code);
   return {
     id, title, say, file, ...outline, href: `/play?${playSearchParams({ code, title })}`,

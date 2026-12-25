@@ -109,12 +109,6 @@ check((await f.getAttribute(".stage-picture", "aria-label")) === "The band: Flut
 // is pressed only if it is not already playing (a press would pause it).
 const lit = async () => (await band()).players.flatMap((p) => p.sounds.map((key) => `${p.id}:${key}`));
 const playing = () => f.evaluate(() => document.getElementById("play")?.dataset.playing === "true");
-/** On a machine that is too busy for pictures the last one stands there with nobody lit, for two minutes at the most (src/stage/pace.ts), which is a question of its own: this waits until it moves again. */
-const moves = async () => {
-  const stands = () => f.evaluate(() => document.querySelector(".stage").stage.state.still), from = Date.now();
-  while (await stands()) { if (Date.now() - from > 140000) throw new Error("the picture has been standing still for longer than it ever should"); await sleep(100); }
-  return Date.now() - from;
-};
 // Autoplay waits for the samples, which takes seconds on a loaded runner; a
 // press while they load would pause it, so give autoplay the same 15 s the
 // score-click check does before pressing.
@@ -140,7 +134,7 @@ for (let i = 0; i < 40; i++) {
 check(seen.size >= 4, "playing lights at least four instruments", [...seen].join(", "));
 // One moment may have a single short note in it: the most of three seconds in which the picture moves.
 let most = 0;
-for (let i = 0; i < 30 && most <= 200; i++) { await moves(); most = Math.max(most, (await coloured()).sound); await sleep(100); }
+for (let i = 0; i < 30 && most <= 200; i++) { most = Math.max(most, (await coloured()).sound); await sleep(100); }
 check(most > 200, "…in vermilion, on the drawing", `${most} pixels`);
 check(hints === 0, "across the band, only what sounds is lit: nothing hints at the next note", `${hints} hints`);
 if (SHOT) await f.locator(".stage").screenshot({ path: SHOT });
@@ -163,7 +157,8 @@ await settled();
 check((await f.evaluate(() => document.querySelector(".stage").classList.contains("close"))) && (await f.evaluate(() => globalThis.__starts.length)) === before, "from the whole band a key is too small to be meant: the piano comes closer");
 await point("pointerdown", PIANO, { key: "k60" }, mouse);
 await sleep(60);
-check((await held(PIANO)) === "k60", "a mouse press goes down at once", await held(PIANO));
+// A grand's key, and the string that it strikes.
+check((await held(PIANO)) === "k60,w60", "a mouse press goes down at once", await held(PIANO));
 check((await coloured()).hand > 50, "…in violet, on the drawing", JSON.stringify(await coloured()));
 await point("pointerup", PIANO, { key: "k60" }, mouse);
 await sleep(2500);
@@ -185,7 +180,7 @@ if (BROWSER === "chromium") {
 // Slide along the keys without letting go.
 await point("pointerdown", PIANO, { key: "k60" }, mouse);
 await point("pointermove", PIANO, { key: "k62" }, mouse);
-check((await held(PIANO)) === "k62", "a mouse slides from key to key", await held(PIANO));
+check((await held(PIANO)) === "k62,w62", "a mouse slides from key to key", await held(PIANO));
 await point("pointerup", PIANO, { key: "k62" }, mouse);
 
 // Touch: a tap plays on lift; a finger that moves (a scroll) plays nothing.
@@ -237,7 +232,9 @@ const spot = async (who, what, room = 0) => {
   const at = await f.evaluate(([who, what, room]) => {
     const { stage } = document.querySelector(".stage"), b = document.querySelector(".stage-picture").getBoundingClientRect();
     for (let y = 0.88; y > 0.12; y -= 0.02) for (let x = 6; x < b.width - 6; x += 3) {
-      const on = stage.whoIsAt(b.left + x, b.top + b.height * y);
+      const [on, ...beside] = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => stage.whoIsAt(b.left + x + dx, b.top + b.height * y + dy));
+      // Not on its very edge: Safari's engine gives a mouse whole pixels.
+      if (beside.some((o) => o?.player !== on?.player || o?.key !== on?.key)) continue;
       if (x + room > 8 && x + room < b.width - 8 && (what === "paper" ? !on : on && (what === "own") === (on.player === who) && (what === "other" || on.key))) return { x, y: b.height * y, ...on };
     }
     return null;
@@ -528,6 +525,8 @@ check(await f.evaluate(() => document.activeElement?.classList.contains("stage")
 // every way out ends at the whole band, in the middle and uncut.
 const whereabouts = () => f.evaluate(() => {
   const panel = document.querySelector(".stage-picture").getBoundingClientRect(), { players, whole } = document.querySelector(".stage").stage.state, all = players.map((p) => p.box);
+  // They have just taken other seats, and there is no picture of that yet.
+  if (all.some((box) => !box)) return { whole: false };
   const [l, t, r, b] = [Math.min(...all.map((a) => a.left)), Math.min(...all.map((a) => a.top)), Math.max(...all.map((a) => a.right)), Math.max(...all.map((a) => a.bottom))];
   const cut = Math.max(panel.left - l, panel.top - t, r - panel.right, b - panel.bottom);
   const off = Math.max(Math.abs((l + r) / 2 - (panel.left + panel.right) / 2) / panel.width, Math.abs((t + b) / 2 - (panel.top + panel.bottom) / 2) / panel.height);
@@ -705,7 +704,7 @@ const onViolin = await down("voice A");
 await f.selectOption("#instrument-select", "Cello");
 for (let t = 0; t < 100 && (await drawn()) === violin; t++) await sleep(100);
 const cello = await drawn();
-check(violin === "bowed:violin" && cello === "bowed:cello" && !(await partOn("Vln I$")) && (await f.evaluate(() => document.querySelector(".stage").classList.contains("joined"))), "another instrument is another drawing, and the part is still yours", `${violin} / ${cello}`);
+check(violin === "violin" && /^cello:/.test(cello) && !(await partOn("Vln I$")) && (await f.evaluate(() => document.querySelector(".stage").classList.contains("joined"))), "another instrument is another drawing, and the part is still yours", `${violin} / ${cello}`);
 check(onViolin !== "" && (await down("voice A")) === "", "…and a note held on the old one is let go", `${onViolin} / ${await down("voice A")}`);
 await midi(OFF, A4, 0);
 await f.waitForFunction(() => document.querySelector(".stage").stage.state.players.some((p) => p.next.length), null, { polling: 50, timeout: 8000 }).then(() => check(true, "close up, the next note is shown a beat ahead"), () => check(false, "close up, the next note is shown a beat ahead"));
@@ -776,7 +775,6 @@ const wrong = (now) => {
 const right = async () => {
   let why = "never the middle of a bar with everybody drawn", good = 0;
   for (let end = Date.now() + 12000; Date.now() < end; await sleep(40)) {
-    end += await moves();
     const now = await look();
     if (!now) continue;
     why = wrong(now);
@@ -786,7 +784,7 @@ const right = async () => {
   return why;
 };
 /** The next middle of a bar. */
-const soon = async () => { for (let t = 0; t < 200; t++, await sleep(40)) { await moves(); const now = await look(); if (now) return now; } throw new Error("the music stands still"); };
+const soon = async () => { for (let t = 0; t < 200; t++, await sleep(40)) { const now = await look(); if (now) return now; } throw new Error("the music stands still"); };
 const nameOf = (id) => VOICES.find(([v]) => v === id)[1];
 const DO = {
   async join(id) {
@@ -913,54 +911,45 @@ await drawnIn(home);
   }
   check(by[0] > 0.01 && Math.abs(by[0] / by[1] - 1) < 0.25, "with WebGL and without, it is the same drawing", by.map((x) => `${(x * 100).toFixed(1)} % ink`).join(" and "));
 }
-// A machine that needs 400 ms for every picture, whoever draws it: the picture stands still, and says of nobody that they play.
+// A machine without a chip that needs 400 ms for every picture: they come as they come, everybody in them plays on, and the page has its thread to itself.
 {
   const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.addInitScript(() => {
     HTMLCanvasElement.prototype.getContext = ((get) => function (kind, ...rest) { return kind === "webgl2" ? null : get.call(this, kind, ...rest); })(HTMLCanvasElement.prototype.getContext);
-    const put = CanvasRenderingContext2D.prototype.putImageData;
-    CanvasRenderingContext2D.prototype.putImageData = function (...a) { for (const end = performance.now() + (window.__slow ?? 0); performance.now() < end;); return put.apply(this, a); };
+    window.Worker = class extends Worker { postMessage(...a) { if (a[0]?.asked) { window.__asked = (window.__asked ?? 0) + 1; setTimeout(() => super.postMessage(...a), window.__slow ?? 0); } else super.postMessage(...a); } };
   });
   await page.goto(new URL("widgets/home.html", HARNESS).href);
   await drawnIn(page);
   await sleep(500);
   const seen = () => page.evaluate(() => {
     const c = document.querySelector(".stage-picture"), d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
-    let red = 0, ink = 0, drawn = 0;
-    for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 128) { drawn++; if (d[i] - d[i + 2] > 90) red++; else if (d[i] + d[i + 1] + d[i + 2] < 300) ink++; }
+    let red = 0, drawn = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 128) { drawn++; if (d[i] - d[i + 2] > 90) red++; }
     const { pictures, players } = document.querySelector(".stage").stage.state;
-    return { red, ink, drawn, pictures, lit: players.filter((p) => p.sounds.length).length, playing: document.querySelector(".stage").dataset.state === "playing" };
+    return { red, drawn, pictures, lit: players.filter((p) => p.sounds.length).length, playing: document.querySelector(".stage").dataset.state === "playing", asked: window.__asked };
   });
   const before = await seen();
   await page.evaluate(() => { window.__slow = 400; });
   await page.click(".line .play");
   await page.waitForFunction(() => document.querySelector(".stage").dataset.state === "playing", null, { timeout: 20000 });
-  await sleep(4000);
-  const then = await seen();
-  await sleep(2000);
-  const later = await seen();
-  // Once in a while it is tried again.
-  check(later.playing && later.pictures - then.pictures <= 1 && later.red < before.red + 50 && later.lit === 0 && later.ink > before.ink * 0.8, "where every picture is too slow the band stands there, and nobody is lit for ever", JSON.stringify([before, then, later]));
-  // Whoever goes to somebody sees them, once and at once: the words are there already.
+  const looks = [];
+  for (let i = 0; i < 12; i++) { await sleep(500); looks.push(await seen()); }
+  const last = looks.at(-1);
+  check(last.playing && last.asked > 5 && last.pictures - looks[0].pictures >= 5 && looks.filter((l) => l.lit > 0 && l.red > before.red + 20).length >= 6, "where every picture takes long there are fewer of them, and who plays is lit", JSON.stringify([before, looks[0], last]));
+  // Whoever goes to somebody gets there.
   const who = await page.evaluate(() => { const { stage } = document.querySelector(".stage"), [{ id, box }] = stage.state.players; return { ...stage.whereIs(id, "sound"), wide: box.right - box.left }; });
-  const pressed = Date.now(), pictures = (await seen()).pictures;
   await page.mouse.click(who.x, who.y);
-  const there = await page.waitForFunction((n) => document.querySelector(".stage").stage.state.pictures > n, pictures, { timeout: 8000, polling: 20 }).then(() => Date.now() - pressed, () => Infinity);
-  const close = { ...(await seen()), wide: await page.evaluate(() => { const { left, right } = document.querySelector(".stage").stage.state.players[0].box; return right - left; }) };
-  check(there < 2000 && close.playing && close.lit === 0 && close.wide > who.wide * 1.3, "…and where somebody goes to one of them, that one is there at once", JSON.stringify([there, who.wide, close]));
+  await sleep(4000);
+  const wide = await page.evaluate(() => { const { left, right } = document.querySelector(".stage").stage.state.players[0].box; return right - left; });
+  check(wide > who.wide * 1.3 && (await seen()).playing, "…and whoever goes to one of them gets there", JSON.stringify([who.wide, wide]));
   await page.focus(".stage");
   await page.keyboard.press("Escape");
-  await sleep(2500);
-  // A copy fits as long as the page has the shape and the colours it had.
   await page.setViewportSize({ width: 500, height: 900 });
   await page.emulateMedia({ colorScheme: "dark" });
   await sleep(4000);
   const anew = await seen();
-  check(anew.playing && anew.lit === 0 && anew.red < before.red + 50 && anew.drawn > 5000, "…also in another shape and other colours", JSON.stringify([later, anew]));
-  await page.evaluate(() => { window.__slow = 0; });
-  const back = await page.waitForFunction((from) => document.querySelector(".stage").stage.state.pictures > from + 20, later.pictures, { timeout: 25000 }).then(() => true, () => false);
-  check(back && (await seen()).playing, "…and once the machine is quick again so is the picture, while the music goes on");
+  check(anew.playing && anew.drawn > 5000, "…also in another shape and other colours", JSON.stringify(anew));
   await page.close();
 }
 now = await rests(home);
@@ -1025,6 +1014,62 @@ if (BROWSER === "chromium") {
   const [now, without] = [await pinched(false), await pinched(true)];
   // Chromium without a screen of its own enlarges no page under Linux: there is nothing to keep it from.
   check(now.page === 1 && now.nearer && (without.page > 1.5 || process.platform === "linux"), "a pinch on the Stage brings the band closer and does not enlarge the page", `${JSON.stringify(now)}, and ${JSON.stringify(without)} without the Stage's own hands`);
+  await phone.close();
+}
+
+// What is lit is yours to play, on a phone and with a finger too: a violin's stop, a guitar's, and the red string of a cello, whose stop is above the picture.
+{
+  const phone = await browser.newPage({ viewport: { width: 1300, height: 1100 }, hasTouch: true });
+  phone.on("pageerror", (e) => errors.push(String(e)));
+  await phone.addInitScript(STARTS);
+  const show = async (args) => {
+    const { widget } = await loadHarness(phone, HARNESS, { preset: "abc-basic", frameMatch: "mcp-app", args });
+    await widget.waitForFunction(() => document.querySelector(".stage")?.stage?.state.players.length, null, { timeout: 20000 });
+    await phone.addStyleTag({ content: "#widget-frame { width: 390px !important; }" });
+    // Out of sight it sleeps.
+    await widget.locator(".stage-picture").scrollIntoViewIfNeeded();
+    await drawnIn(widget);
+    return widget;
+  };
+  const at = (w, what) => w.evaluate((what) => {
+    const { stage } = document.querySelector(".stage"), [player] = stage.state.players;
+    if (what !== "string") return stage.whereIs(player.id, what === "stop" ? { key: player.sounds.find((key) => /^s\d+f/.test(key)) } : what);
+    const { left, top, width, height } = document.querySelector(".stage-picture").getBoundingClientRect(), string = player.sounds.find((key) => /^s\d+$/.test(key));
+    for (let y = top + height * 0.1; y < top + height; y += 8) {
+      const on = Array.from({ length: Math.floor(width) }, (_, k) => left + k).filter((x) => stage.whoIsAt(x, y)?.key === string);
+      if (on.length) return { x: on[on.length >> 1], y };
+    }
+    return null;
+  }, what);
+  // A violin's strings are six pixels apart here: the frame's own border counts.
+  const tap = async (w, where) => { const [x, y] = await (await w.frameElement()).evaluate((frame) => { const { left, top } = frame.getBoundingClientRect(); return [left + frame.clientLeft, top + frame.clientTop]; }); await phone.touchscreen.tap(x + where.x, y + where.y); };
+  const heard = [];
+  for (const [who, program, note, what] of [["violin", 40, "A", "stop"], ["guitar", 24, "C", "stop"], ["cello", 42, "C,", "string"]]) {
+    const w = await show({ title: who, autoplay: false, abcNotation: `X:1\nT:${who}\nM:none\nL:1/4\nQ:1/4=3\nK:C\nV:1\n%%MIDI program ${program}\n${note}|\nV:2\n%%MIDI program 0\nz|\n` });
+    await w.click("#play");
+    await w.waitForFunction(() => document.querySelector(".stage").stage.state.players[0].sounds.length, null, { timeout: 20000 });
+    // Paused it stands on its note. While it plays, whoever bows sways with it.
+    await sleep(500);
+    await w.click("#play");
+    await w.focus(".stage");
+    await phone.keyboard.press("1");
+    await w.waitForFunction(() => { const { arrived, whole } = document.querySelector(".stage").stage.state; return arrived && !whole; }, null, { timeout: 10000 });
+    await sleep(800);
+    const red = await at(w, what), before = await w.evaluate(() => { globalThis.__down = []; const look = () => { const { stage } = document.querySelector(".stage"); globalThis.__down.push(...stage.state.players[0].held); requestAnimationFrame(look); }; look(); return globalThis.__starts.length; });
+    if (red) await tap(w, red);
+    await sleep(1200);
+    heard.push([who, ...(await w.evaluate(([before]) => { const { sounds } = document.querySelector(".stage").stage.state.players[0]; return [globalThis.__starts.length - before, sounds.every((key) => globalThis.__down.includes(key))]; }, [before]))]);
+  }
+  check(heard.every(([, starts, itself]) => starts === 1 && itself), "a finger on what is lit plays it, on a violin, a guitar and a cello's red string", JSON.stringify(heard));
+
+  // Played to its end a piece is over: what sounded last goes out, and nothing stays red.
+  const w = await show({ title: "Over", autoplay: false, abcNotation: "X:1\nT:Over\nM:4/4\nL:1/4\nQ:1/4=240\nK:C\nV:1\n%%MIDI program 40\nE G c2|\nV:2\n%%MIDI program 0\n[C,E,G,]4|\n" });
+  await w.click("#play");
+  await w.waitForFunction(() => document.querySelector(".stage").stage.state.players.every((p) => p.sounds.length), null, { timeout: 20000 });
+  await w.waitForFunction(() => document.getElementById("play").dataset.playing !== "true", null, { timeout: 20000 });
+  await sleep(1500);
+  const [lit, { sound: red }] = [await w.evaluate(() => document.querySelector(".stage").stage.state.players.flatMap((p) => p.sounds)), await coloured(w)];
+  check(!lit.length && red < 30, "a piece that has come to its end leaves nothing red", JSON.stringify([lit, red]));
   await phone.close();
 }
 

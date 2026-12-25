@@ -128,6 +128,8 @@ export function madeWithin<T>(cm: number, make: () => T): T {
   slack = cm;
   try { return make(); } finally { slack = before; }
 }
+/** So many times closer than whatever is made around it. */
+export const closer = <T>(times: number, make: () => T): T => madeWithin(slack / times, make);
 /** How many flat pieces a circle of radius `r` takes. */
 export const sidesOf = (r: number, least = 6) => Math.min(72, Math.max(least, Math.ceil(Math.PI / Math.acos(Math.max(0, 1 - slack / Math.max(r, 1e-6))))));
 /** The points of a curve that are needed to stay that close to it. Its ends stay. */
@@ -306,13 +308,13 @@ export function plate(pts: Vec3[], n: Vec3): Face[] {
 /** Rotate points and normals by `deg` about `axis` through `pivot`. */
 export function rotate(faces: Face[], axis: Axis, deg: number, pivot: Vec3): Face[] {
   const f = rotation(axis, deg, pivot);
-  return faces.map((face) => ({ ...face, pts: face.pts.map(f.point), n: f.dir(face.n) }));
+  return faces.map((face) => ({ pts: face.pts.map(f.point), n: f.dir(face.n), strip: face.strip }));
 }
 
 export function rotation(axis: Axis, deg: number, pivot: Vec3) {
   const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
   const dir = (v: Vec3): Vec3 => {
-    const [x, y, z] = v;
+    const x = v[0], y = v[1], z = v[2];
     if (axis === "x") return [x, y * c - z * s, y * s + z * c];
     if (axis === "y") return [x * c + z * s, y, -x * s + z * c];
     return [x * c - y * s, x * s + y * c, z];
@@ -335,7 +337,7 @@ export interface PartOptions {
 
 export function part(mat: string, faces: Face[], opts: PartOptions = {}): Part {
   const pts: Vec3[] = [];
-  for (const f of faces) pts.push(...f.pts);
+  for (const f of faces) for (const p of f.pts) pts.push(p);
   for (const s of opts.strokes ?? []) pts.push(...s.pts);
   for (const d of opts.decals ?? []) pts.push(...decalCorners(d));
   return {
@@ -350,12 +352,17 @@ export function part(mat: string, faces: Face[], opts: PartOptions = {}): Part {
 }
 
 export function bounds(pts: readonly Vec3[]): Box3 {
-  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
-  for (const p of pts) for (let i = 0; i < 3; i++) {
-    if (p[i] < min[i]) min[i] = p[i];
-    if (p[i] > max[i]) max[i] = p[i];
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  for (const p of pts) {
+    const x = p[0], y = p[1], z = p[2];
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+    if (z < z0) z0 = z;
+    if (z > z1) z1 = z;
   }
-  return { min: [min[0], min[1], min[2]], max: [max[0], max[1], max[2]] };
+  return { min: [x0, y0, z0], max: [x1, y1, z1] };
 }
 
 export function unionBox(boxes: readonly Box3[]): Box3 {
@@ -378,7 +385,7 @@ export function translate(parts: Part[], d: Vec3): Part[] {
   const t = (p: Vec3) => add(p, d);
   return parts.map((p) => ({
     ...p,
-    faces: p.faces.map((f) => ({ ...f, pts: f.pts.map(t) })),
+    faces: p.faces.map((f) => ({ pts: f.pts.map(t), n: f.n, strip: f.strip })),
     strokes: p.strokes.map((s) => ({ cls: s.cls, pts: s.pts.map(t) })),
     decals: p.decals.map((dc) => ({ ...dc, o: t(dc.o) })),
     box: { min: t(p.box.min), max: t(p.box.max) },

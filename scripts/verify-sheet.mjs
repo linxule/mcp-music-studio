@@ -941,6 +941,103 @@ check(await f().evaluate(() => { const e = document.getElementById("abc-editor")
   await context.close();
 }
 
+// ── What stands beside the music has its room there ────────────────────────
+for (const width of ["820", "380"]) {
+  const NAMES = ["Marimba", "Trombone", "Saxophone", "Violoncello", "Glockenspiel", "Clarinet in Bb", "Flute"];
+  const { context, page: narrow } = await openPage(browser, { viewport: { width: 1300, height: 900 }, initScripts: [PROBES] });
+  const abcNotation = `X:1\nT:Long Names\nM:4/4\nL:1/4\n%%score [${NAMES.map((_, i) => i + 1).join(" ")}]\nK:C\n${NAMES.map((name, i) => `V:${i + 1} nm="${name}"\nCDEF|GFED|`).join("\n")}\n`;
+  const { frame: inside } = await loadHarness(narrow, HARNESS, { preset: "abc-basic", args: { title: "Long Names", abcNotation, autoplay: false }, frameMatch: "mcp-app" });
+  await narrow.selectOption("#frame-width", width);
+  await until(async () => (await inside().locator(".name.part").count()) === NAMES.length && (await inside().evaluate((w) => innerWidth === w, Number(width))));
+  await sleep(700);
+  const names = await inside().evaluate(() => [...document.querySelectorAll(".name.part")].map((name) => {
+    const text = document.createRange(), staff = Math.min(...[...name.closest(".system").querySelectorAll(".slW")].map((it) => it.getBoundingClientRect().left));
+    text.selectNodeContents(name.firstElementChild);
+    const [word, sign] = [text, name.querySelector(".sign")].map((it) => it.getBoundingClientRect());
+    return { name: name.innerText.trim(), from: Math.round(word.left), to: Math.round(Math.max(word.right, sign.right) - staff), size: parseFloat(getComputedStyle(name.firstElementChild).fontSize) };
+  }));
+  const ends = names.map((it) => it.to);
+  check(names.every((it) => it.from >= 0 && it.size >= 9) && Math.max(...ends) - Math.min(...ends) <= 1 && Math.max(...ends) < 0, `long names keep to the margin, and to one edge in ${width} px`, JSON.stringify(names));
+  await context.close();
+}
+// ── The score is seen first, and then the band. Nothing under it moves ─────
+for (const many of [4, 8, 20]) {
+  const PROGRAMS = [73, 40, 42, 0, 71, 41, 24, 56, 72, 68, 70, 65, 60, 57, 58, 47, 12, 46, 43, 11];
+  // After each picture of the page: where its first staff is, and whether the band is there.
+  const watch = `(() => {
+    const seen = globalThis.__staff = [], after = new MessageChannel();
+    after.port1.onmessage = () => {
+      const staff = document.querySelector("#sheet-music svg"), stage = document.querySelector(".stage")?.stage;
+      if (staff?.getBoundingClientRect().height > 4) seen.push([Math.round(staff.getBoundingClientRect().top), stage?.state.pictures ?? 0]);
+    };
+    const next = () => { after.port2.postMessage(0); requestAnimationFrame(next); };
+    requestAnimationFrame(next);
+  })()`;
+  const { context, page: narrow } = await openPage(browser, { viewport: { width: 1300, height: 900 }, initScripts: [PROBES, watch] });
+  const abcNotation = `X:1\nT:Many\nM:4/4\nL:1/4\nK:C\n${PROGRAMS.slice(0, many).map((p, i) => `V:${i + 1}\n%%MIDI program ${p}\nCDEF|GFED|\n`).join("")}`;
+  // As narrow as a phone before there is anything in it.
+  await narrow.goto(HARNESS);
+  await narrow.waitForFunction(() => document.getElementById("state").textContent.startsWith("connected"));
+  await narrow.evaluate(() => __harness.usePreset("abc-basic"));
+  await narrow.selectOption("#frame-width", "380");
+  await narrow.evaluate((args) => { __harness.setArgs(args); return __harness.send(); }, { title: "Many", abcNotation, autoplay: false });
+  const inside = () => narrow.frames().find((it) => it.url().includes("mcp-app"));
+  const came = await until(() => inside().evaluate(() => (__staff.at(-1)?.[1] ?? 0) > 0), 20000);
+  await sleep(700);
+  const { stood, before, wide } = await inside().evaluate(() => ({ stood: [...new Set(__staff.map(([top]) => top))], before: __staff.filter(([, pictures]) => !pictures).length, wide: innerWidth }));
+  check(came && before > 0 && wide < 420 && stood.length === 1, `the staves stand still on a phone when ${many} players come`, JSON.stringify({ stood, before, wide }));
+  await context.close();
+}
+{
+  // The sign of a repeat, at every bar and in the middle of one: at the beginning of a row and after a bar line, before a note and before an accidental.
+  ({ frame } = await load({ autoplay: false, abcNotation: `X:1\nT:Room for the Sign\nM:4/4\nL:1/4\nQ:1/4=120\nK:C\n${"BAcB|BcAB|^Bcd=B|_BA,cB|B/A/c/B/ cc|".repeat(4)}\n` }));
+  await until(async () => (await f().locator("rect[data-note]").count()) === 88);
+  /** How many of its dots and lines, the heavy one too, lie on something that is printed in a staff. */
+  const onInk = () => f().evaluate(() => {
+    const box = (e) => e.getBoundingClientRect(), staves = [...document.querySelectorAll(".page .slW")].map(box);
+    const ink = [...document.querySelectorAll(".page path:not(.slW, .bW, .bthW, .sW, .stroke, .halo, .round *)")].map(box).filter((q) => q.width && staves.some((s) => q.top < s.bottom - 1 && q.bottom > s.top + 1));
+    const heavy = [...document.querySelectorAll("#sheet-music > .end")].map((end) => { const { right, top, bottom } = box(end); return { left: right - 2, right, top: top + 24, bottom }; });
+    return [...[...document.querySelectorAll(".page .round :is(circle, path)")].map(box), ...heavy].filter((it) => ink.some((q) => q.left < it.right - 0.3 && q.right > it.left + 0.3 && q.top < it.bottom && q.bottom > it.top)).length;
+  });
+  await press("loop");
+  await playing();
+  const from = f().locator('.ruler .end[data-side="from"]'), to = f().locator('.ruler .end[data-side="to"]'), bad = [];
+  for (let bar = 4; bar < 20; bar++) await to.press("ArrowRight");
+  for (let bar = 1; bar <= 20; bar++) {
+    const [dots, on] = [await f().locator(".page .round circle").count(), await onInk()];
+    if (dots !== 4 || on) bad.push(`bar ${await from.getAttribute("aria-valuenow")}: ${on} of ${dots}`);
+    if (bar < 20) await from.press("ArrowRight");
+  }
+  check(bad.length === 0 && (await from.getAttribute("aria-valuenow")) === "20", "the sign of a repeat stands beside the notes at every bar, and never on one", bad.join(", "));
+  await press("loop");
+  await press("play");
+  // From one note to another within a bar: quarters, an accidental, eighths.
+  const boxes = f().locator("rect[data-note]"), within = [];
+  for (const [a, b] of [[1, 2], [9, 11], [17, 18]]) {
+    await frameSettled();
+    await boxes.nth(a).click();
+    await sleep(600); // two presses, not a double one
+    await boxes.nth(b).click();
+    await press("loop");
+    within.push([await f().locator(".page .round circle").count(), await onInk()].join());
+    await press("loop");
+    await press("let-go");
+  }
+  check(within.every((it) => it === "4,0"), "…and so it does in the middle of a bar", within.join(" "));
+  if (await isPlaying()) await press("play");
+  // How loud it is begins to the left of the note, and is no reason to stand on the metre.
+  for (const metre of ["4/4", "12/8"]) {
+    ({ frame } = await load({ autoplay: false, abcNotation: `X:1\nT:Loud and Soft\nM:${metre}\nL:1/4\nK:D\nV:1\n!mf!f4|!p!e4|f4|e4|\nV:2 clef=bass\n!mp!D,4|A,,4|D,4|A,,4|\n` }));
+    await until(async () => (await f().locator("rect[data-note]").count()) === 8);
+    await press("loop");
+    await playing();
+    const [dots, on] = [await f().locator(".page .round circle").count(), await onInk()];
+    check(dots === 8 && on === 0, `…and at the beginning, between the metre ${metre} and the first note`, `${on} of ${dots}`);
+    await press("loop");
+    await press("play");
+  }
+}
+
 // ── The notation: as one text, and under the bars ───────────────────────────
 await page.selectOption("#frame-width", { index: 0 });
 {
@@ -1091,6 +1188,33 @@ check(Boolean(inStudio), "the studio shows its score");
 if (inStudio) {
   const bad = await unreadable(inStudio);
   check(bad.length === 0, "…and every control in it can be read", bad.join(", "));
+}
+
+// ── A slow connection, and a player made further down the chat ──────────────
+{
+  const { context, page: slow } = await openPage(browser, { viewport: { width: 1000, height: 900 }, initScripts: [PROBES] });
+  let asked = 0, lag = 0;
+  await slow.route(/\.mp3/, async (route) => { asked++; await sleep(lag); await route.continue().catch(() => {}); });
+  // Out of sight from the beginning, until somebody comes to it.
+  await slow.addInitScript(() => { if (top === self) addEventListener("DOMContentLoaded", () => document.head.append(Object.assign(document.createElement("style"), { textContent: "iframe { margin-top: 4000px !important; }" }))); });
+  const far = Array(23).fill("C2 E2 G2 c2").join(" | ");
+  const { widget: w } = await loadHarness(slow, HARNESS, { preset: "abc-basic", args: { title: "Far down", abcNotation: `X:1\nM:4/4\nL:1/8\nQ:1/4=100\nK:C\n%%MIDI program 73\n${far} | _b2 _a2 _g2 _e2 |]`, autoplay: false }, frameMatch: "mcp-app" });
+  await w.waitForFunction(() => document.querySelectorAll("[data-note]").length > 60, null, { timeout: 30_000 });
+  await sleep(1500);
+  const before = asked;
+  await slow.evaluate(() => document.querySelector("iframe").scrollIntoView());
+  check((await until(() => asked > 0, 5000)) && before === 0, "a player that comes into sight gets its first sounds ready, and not before", `${before}, then ${asked}`);
+  // Longer than the clock of the sound stays awake for nothing.
+  lag = 4000;
+  await w.evaluate(() => [...document.querySelectorAll("[data-note]")].at(-2).scrollIntoView({ block: "center" }));
+  const { x, y } = await w.evaluate(() => { const b = [...document.querySelectorAll("[data-note]")].at(-2).getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; });
+  const frame = await (await slow.$("iframe")).boundingBox();
+  await slow.mouse.click(frame.x + x, frame.y + y);
+  await sleep(1000);
+  await w.evaluate(() => { __peak = 0; });
+  const late = await until(async () => (await w.evaluate(() => __peak)) > 0.005, 8000);
+  check(late, "a note whose recording takes four seconds is heard when it comes", JSON.stringify(await w.evaluate(() => ({ peak: __peak, starts: __starts.length, clock: __contexts.map((c) => c.state) }))));
+  await context.close();
 }
 
 // ── A browser that lets nothing sound until it is touched, as most do ───────

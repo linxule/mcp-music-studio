@@ -118,8 +118,9 @@ export function choice(id: string, label: string, options: readonly (readonly [v
   const word = el("span", { attrs: { "aria-hidden": "true" } });
   const select = el("select", { id, attrs: { "aria-label": label } }, ...options.map(([value, text]) => el("option", { text, attrs: { value } })));
   const show = () => {
-    const chosen = options[select.selectedIndex];
-    word.textContent = chosen ? (chosen[2] ?? chosen[1]) : "";
+    const chosen = options[select.selectedIndex], text = chosen ? (chosen[2] ?? chosen[1]) : "";
+    // Written again, even the same word has the whole page laid out anew.
+    if (word.textContent !== text) word.textContent = text;
   };
   select.addEventListener("change", show);
   show();

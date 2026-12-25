@@ -132,22 +132,23 @@ function loudness(events: { note: ScoreNote; start: number; written: number }[])
   const last = () => points.at(-1)?.[0] ?? -Infinity;
   let now = UNMARKED;
   let ramp: { rising: boolean; niente: boolean } | null = null;
+  /** The hairpin that is closed on the note that begins at `start` ends at `until`. */
+  const end = ({ rising, niente }: NonNullable<typeof ramp>, start: number, until: number) => {
+    const goal: [number, number] = niente
+      ? [until, NIENTE]
+      : marks.find(([t, level]) => t > start - 1e-6 && t <= until + 0.95 && level !== now && level > now === rising) ??
+        [until, Math.min(2, Math.max(-40, now + (rising ? 6 : -6)))];
+    const next = marks.find(([t]) => t > start)?.[0];
+    const at = next !== undefined && goal[0] > start ? Math.min(goal[0], next - 2e-3) : goal[0];
+    points.push([Math.max(at, last() + 1e-3), goal[1]]);
+    now = goal[1];
+    ramp = null;
+  };
 
   for (const { note, start, written } of events) {
-    const words = note.text.join(" ").toLowerCase();
-    if (ramp && note.marks.some(closes)) {
-      const until = start + written;
-      const goal: [number, number] = ramp.niente
-        ? [until, NIENTE]
-        : marks.find(([t, level]) =>
-            t > start - 1e-6 && t <= until + 0.95 && level !== now && level > now === ramp!.rising) ??
-          [until, Math.min(2, Math.max(-40, now + (ramp.rising ? 6 : -6)))];
-      const next = marks.find(([t]) => t > start)?.[0];
-      const at = next !== undefined && goal[0] > start ? Math.min(goal[0], next - 2e-3) : goal[0];
-      points.push([Math.max(at, last() + 1e-3), goal[1]]);
-      now = goal[1];
-      ramp = null;
-    }
+    const words = note.text.join(" ").toLowerCase(), closing = note.marks.filter(closes).length, open = ramp;
+    // With this note, unless the note has one of its own.
+    if (open && closing) end(open, start, closing > 1 ? start : start + written);
     for (const mark of note.marks) {
       if (!(mark in LEVEL)) continue;
       if (last() < start - 1e-3) points.push([start - 1e-3, now], [start, LEVEL[mark]!]);
@@ -165,6 +166,8 @@ function loudness(events: { note: ScoreNote; start: number; written: number }[])
     if (opening) {
       points.push([Math.max(start, last() + 1e-3), now]);
       ramp = { rising: rises(opening), niente: words.includes("niente") };
+      // One that begins and ends on this note: a long note that swells, a last one that fades.
+      if (closing > (open ? 1 : 0)) end(ramp, start, start + written);
     }
   }
   return (points.length ? points : [[0, now] as [number, number]]).sort((a, b) => a[0] - b[0]);
@@ -239,6 +242,10 @@ const ORNAMENTS: Record<string, (up: number, down: number) => NonNullable<Planne
   turnx: (up, down) => ({ kind: "before", steps: [up, 0, down] }),
   invertedturn: (up, down) => ({ kind: "before", steps: [down, 0, up] }),
 };
+
+/** The kit, timpani, agogô, woodblocks, taiko, toms and the synthetic ones. */
+const STRUCK: ReadonlySet<number> = new Set([DRUMS, 47, 113, 115, 116, 117, 118]);
+const ROLLS = ["trill", "roll", "gmark"];
 
 function ornamentOf(marks: ReadonlySet<string>, note: ScoreNote, spelt: ReadonlyMap<string, number>): PlannedNote["ornament"] {
   const mark = Object.keys(ORNAMENTS).find((m) => marks.has(m));
@@ -361,12 +368,13 @@ export function perform(written: Score): Performance {
         if (slidInto) arriving!.slideTo = pitches[0]!;
         const stroke = bow(marks, style, written, slidInto);
         const harmonic = marks.has("open");
-        const tremolo = marks.has("//") || marks.has("///");
+        // On a drum the note beside it is another drum: whatever shakes or rolls is a roll on this one.
+        const drum = STRUCK.has(note.program), tremolo = marks.has("//") || marks.has("///") || (drum && ROLLS.some((mark) => marks.has(mark)));
         marksOf.push(marks);
         notes.push({
           id: note.id, start, written, pitches, program: note.program, volume: note.volume ?? 95,
-          grace: note.grace, ornament: ornamentOf(marks, note, spelt), place, plucked,
-          snap: marks.has("snap"), harmonic, tremolo, trill: marks.has("trill"), ...stroke,
+          grace: note.grace, ornament: drum ? null : ornamentOf(marks, note, spelt), place, plucked,
+          snap: marks.has("snap"), harmonic, tremolo, trill: !drum && marks.has("trill"), ...stroke,
           short: !harmonic && !tremolo && (stroke.hold < 0.16 || marks.has("dot") || (style === "mart" && stroke.hold < 0.33)),
           slideTo: null, slidInto, vibrato,
         });

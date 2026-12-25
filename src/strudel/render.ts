@@ -1,10 +1,9 @@
 /** @file A piece as sound, faster than it plays, in a context of its own. */
+import { cutOut, renderBit } from "../sound/offline.js";
 import { breathing } from "./breath.js";
 import type { Note, Piece, RenderOptions } from "./engine.js";
 import type { Setting, Sound } from "./sound.js";
 
-/** Notes are given to the context a few seconds at a time: a thousand that wait cost as much as a thousand that sound. */
-const AT_ONCE_SECONDS = 2;
 /** Strudel moves some notes forward a little, and a limiter begins shut (src/sound/ceiling.ts). The first notes need somewhere to go; it is cut off again. */
 const LEAD_SECONDS = 0.25;
 /** The most that a master may be behind. */
@@ -62,7 +61,9 @@ export async function render(piece: Piece, { from, to, cps, sampleRate = 48000, 
   let next = 0;
   const breath = breathing();
   /** In the order they come: one can cut another off. */
-  const give = async (until: number) => {
+  const rendered = await renderBit(context, async (until, from) => {
+    signal?.throwIfAborted();
+    if (from) onProgress?.(from / seconds);
     const some = due.slice(next, (next = due.findIndex(({ at }) => at >= until)) < 0 ? (next = due.length) : next);
     for (const { note, at, cps } of some) {
       await breath();
@@ -73,30 +74,12 @@ export async function render(piece: Piece, { from, to, cps, sampleRate = 48000, 
       if (end !== "played") onLeftOut?.(note, "no sound");
     }
     await sound.rooms();
-  };
-
-  // Firefox cannot stop on the way.
-  const stops = typeof context.suspend === "function";
-  await give(stops ? AT_ONCE_SECONDS * 2 : Infinity);
-  const rendered = await new Promise<AudioBuffer>((resolve, reject) => {
-    const stopAt = (at: number) => {
-      if (next >= due.length || at >= LEAD_SECONDS + seconds) return;
-      void context.suspend(at).then(async () => {
-        signal?.throwIfAborted();
-        onProgress?.(at / seconds);
-        await give(at + AT_ONCE_SECONDS * 2);
-        stopAt(at + AT_ONCE_SECONDS);
-        await context.resume();
-      }).catch(reject);
-    };
-    if (stops) stopAt(AT_ONCE_SECONDS);
-    context.startRendering().then(resolve, reject);
+    return next < due.length;
   });
+  // Chromium never lets go of a context that has had worklets, nor of what leads to it.
+  sound.output.disconnect();
   signal?.throwIfAborted();
   onProgress?.(1);
 
-  const skip = Math.round((LEAD_SECONDS + sound.late) * sampleRate), length = Math.ceil(seconds * sampleRate);
-  const cut = new AudioBuffer({ numberOfChannels: rendered.numberOfChannels, length, sampleRate });
-  for (let c = 0; c < rendered.numberOfChannels; c++) cut.copyToChannel(rendered.getChannelData(c).subarray(skip, skip + length), c);
-  return cut;
+  return cutOut(rendered, Math.round((LEAD_SECONDS + sound.late) * sampleRate), Math.ceil(seconds * sampleRate));
 }

@@ -1,13 +1,11 @@
 /** @file The lanes as the Stage's players: who stands there, and what each of them plays. */
 import { DRUMS } from "../sound/gm";
-import { figureFor, type Player } from "../stage/stage-model";
+import { instrumentOf } from "../stage/instruments";
+import { inChords, type Player } from "../stage/stage-model";
 import type { Note } from "../strudel/engine";
 import { litAt, type Lane } from "./lanes";
 import { instrumentNamed, seatOf } from "../strudel/instrument-names";
-import { wordFor } from "./words";
-
-/** One player with two hands and one instrument, however many lines are written for it. */
-const TWO_HANDS = new Set(["grand", "keys", "mallets", "drums"]);
+import { unsaid, wordFor } from "./words";
 
 const PIZZICATO = 45;
 /** With the finger: the bow is in the air meanwhile. */
@@ -17,8 +15,9 @@ const plucks = (note: Note, program: number) => program === PIZZICATO || Boolean
 function playedBy(lane: Lane, note: Note) {
   const { word, program, key } = wordFor(note.sound, note.pitch !== null);
   if (program === null) return null;
-  const figure = figureFor(program);
-  return { id: !TWO_HANDS.has(figure) ? `${lane.id} ${program}` : program === DRUMS ? "drums" : word, word, program, figure, pitch: program === DRUMS ? key! : Math.round(note.pitch ?? 48) };
+  const pitch = program === DRUMS ? key! : Math.round(note.pitch ?? unsaid(note.sound)), { kind, together } = instrumentOf({ program, low: pitch });
+  // A grand and an electric piano are both a piano, and two that stand there.
+  return { id: !together ? `${lane.id} ${program}` : program === DRUMS ? "drums" : `${word} ${kind}`, word, program, pitch };
 }
 
 /** What is struck in one place on the kit, by General MIDI's keys, and what Strudel's kits call it. */
@@ -44,8 +43,8 @@ export class Band {
       for (const n of lane.sounds) {
         const who = playedBy(lane, n);
         if (!who) continue;
-        const { id, word, program, figure, pitch } = who, [low, high] = program === DRUMS || !lane.range ? [pitch, pitch] : lane.range.map(Math.round) as [number, number];
-        const p = this.known.get(id) ?? { id, program, label: lane.name, named: true, figure, low, high, longest: 0, parts: [], seat: seatOf(n.sound, n.controls) };
+        const { id, word, program, pitch } = who, [low, high] = program === DRUMS || !lane.range ? [pitch, pitch] : lane.range.map(Math.round) as [number, number];
+        const p = this.known.get(id) ?? { id, program, label: lane.name, named: true, low, high, longest: 0, parts: [], seat: seatOf(n.sound, n.controls) };
         if (!p.parts.includes(lane.id)) p.parts.push(lane.id);
         if (shared || p.parts.length > 1) p.label = program === DRUMS ? "drums" : word;
         [p.low, p.high] = [Math.min(p.low, low), Math.max(p.high, high)];
@@ -60,7 +59,16 @@ export class Band {
         (notes.get(who.id) ?? notes.set(who.id, []).get(who.id)!).push(note);
       }
     }
-    return [...this.known.values()].map((p) => ({ ...p, notes: (notes.get(p.id) ?? []).sort((a, b) => a.start - b.start || a.pitch - b.pitch) }));
+    return [...this.known.values()].map((p) => {
+      const page = (notes.get(p.id) ?? []).sort((a, b) => a.start - b.start || a.pitch - b.pitch);
+      const { met = [] } = p, pitches = new Set(met.map((n) => n.pitch));
+      if (page.some((n) => !pitches.has(n.pitch)) || (inChords(page) && !inChords(met))) {
+        // Behind all the others, wherever in the music it is: or notes of two pages would sound together.
+        const later = met.reduce((end, n) => Math.max(end, n.end), 0) - (met.length ? page[0]!.start : 0);
+        p.met = [...met, ...page.map((n) => ({ ...n, start: n.start + later, end: n.end + later }))];
+      }
+      return { ...p, notes: page };
+    });
   }
 
   /**

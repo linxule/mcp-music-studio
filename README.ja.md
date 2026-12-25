@@ -6,7 +6,7 @@
 
 チャットで音楽をお願いすると、バンドが来て演奏してくれます。誰が演奏しているかが見え、鳴っているあいだに音楽を変えられ、あなたの席もあります。
 
-<a href="https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4"><img src="https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/everybody-loud.jpg" alt="鮮やかな赤い床に並ぶ33の楽器を上から見たところ。弦楽器と管楽器が大きな輪をつくり、その中にグランドピアノ、ドラム、コントラバス、ギター、ビブラフォンがある。画面いっぱいに白い大きな文字で Everybody. Loud." width="800"></a>
+<a href="https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4"><img src="https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/everybody-loud.jpg" alt="鮮やかな赤い床に並ぶ約30の楽器を上から見たところ。弦楽器と管楽器が大きな輪をつくり、その中にグランドピアノ、ドラム、コントラバス、ギター、ビブラフォンがある。画面いっぱいに白い大きな文字で Everybody. Loud." width="800"></a>
 
 [映像を見る（音声あり）](https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4)。楽器とその音は、プレイヤーのものです。映像のために、席の配置とカメラの動きは私たちが決めました。
 
@@ -36,7 +36,7 @@ Music Studio の MCP サーバーを追加して、私のすべてのプロジ�
 ## 作れるもの
 
 - **楽譜。** ABC記譜法のスコアを楽譜として描き、本物の楽器を録音した音で演奏します。弦楽器、木管楽器、金管楽器、ピアノ、ギター、ハープ、打楽器があり、強弱は楽譜のとおりです。128種の楽器の残りは General MIDI の音で鳴ります。ロック、ジャズ、ボサノヴァなどのスタイルを足すと、バンドが加わります。[楽譜について](https://github.com/linxule/mcp-music-studio/blob/main/docs/sheet-music.md)（英語）
-- **バンド。** Stage（ステージ）にはパートごとの楽器が並び、鳴っているところが、鍵盤の一つ、弦の一本まで光ります。楽譜の横にある名前を押すと、その奏者は休みます。部屋を回したり、好きな奏者に近づいたりできます。
+- **バンド。** Stage（ステージ）にはバイオリンからシタール、パイプオルガン、オルゴールまで、パートごとの楽器が並び、鳴っているところが、鍵盤の一つ、弦の一本まで光ります。楽譜の横にある名前を押すと、その奏者は休みます。部屋を回したり、好きな奏者に近づいたりできます。
 - **あなたの席。** Play along（一緒に演奏）を押してパートを一つ引き受け、パソコンのキーボード、指、マウス、MIDIキーボードで弾けます。練習のあいだは、テンポを落としたり、数小節を繰り返したりできます。
 - **ライブコーディング。** [Strudel](https://strudel.cc)（TidalCycles の JavaScript 版）のパターンを、再生しながら書き換えられるエディタで扱えます。コードの各行の下に、その行が鳴らす音が見えます。エフェクト、ピアノロール、Hydra のシェーダー映像が音楽に追従します。[ライブコーディングについて](https://github.com/linxule/mcp-music-studio/blob/main/docs/live-coding.md)（英語）
 - **曲づくりのための音。** ドラムキットが10種類、楽器、声、場所、部屋の響きが25種類。タッカーの音から太陽風まであります。どれも自分の音楽に無料で使えます。作者名の表示が必要なものもあります。[短い例を12曲聴く](https://music-studio.linxule.com/listen)（英語）

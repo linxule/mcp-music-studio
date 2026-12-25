@@ -325,7 +325,7 @@ function read(text: string) {
 }
 
 /** What in a name says that a synthesiser is meant. Most of these are played with a sawtooth and a filter. */
-const SYNTHETIC = /moog|analog|synth|saw|acid|303|reese|wobble|juno|jupiter|prophet|super/;
+const SYNTHETIC = /moog|analog|synth|saw|acid|303|reese|wobble|juno|jupiter|prophet|super(?=saw|sq|bass|lead)/;
 /** Words for a sound that are the name of no sound here. */
 const CALLED: Record<string, string> = { reese: "synth bass", wobble: "synth bass", acid: "acid bass", sub: "sub bass", vox: "voice", vocal: "voice", vocals: "voice", riser: "noise", sweep: "noise" };
 const LONGEST_NAME = 40, LEAST = 3;

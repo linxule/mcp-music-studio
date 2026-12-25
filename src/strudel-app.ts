@@ -1,4 +1,5 @@
 import { alone, beItsOwnHost } from "./alone";
+import { atRest, watchSight } from "./at-rest";
 import { ceiling } from "./sound/ceiling";
 import { loadEngine, prepareEngine, type Editor, type Engine, type Piece, type Problem } from "./strudel/engine";
 import { run, type Ran, type RunOptions } from "./strudel-app/run";
@@ -60,8 +61,8 @@ import { describeSung } from "./shared/sing";
 import { sourceLineNote } from "./shared/line-map";
 import { DEFAULT_SHARE_ORIGIN } from "./shared/share-url";
 import { SessionClient, type ApplyOutcome, type SessionStatus } from "./session-client";
-import { nextBoundary, SESSION_ID_RE, SESSION_SWAP_LEAD_S, type QueuedPattern } from "./shared/session";
-import { applyVisualPreset } from "./shared/visual-presets";
+import { SESSION_ID_RE, swapBar, type QueuedPattern } from "./shared/session";
+import { applyVisualPreset, stillShows } from "./shared/visual-presets";
 import { COMBINERS, Listener, Reading, type Trace } from "./lanes";
 import { rewrite } from "./lanes/editor";
 import { LanesView } from "./lanes/view";
@@ -256,6 +257,7 @@ function loadStrudel(): Promise<typeof sheet> {
       onShaderFrame: paintVideoFrameAfterHydraTick,
       master: ceiling,
       even: true,
+      sight,
       onPlaying: followMusic,
       onNote: (note) => noteSounds(engine!.sounds.taken(note)),
       onMissing: noteMissingSound,
@@ -276,6 +278,8 @@ function loadStrudel(): Promise<typeof sheet> {
       onEvaluate: () => void evaluate(true),
       onStop: sheet.stop,
     });
+    // Whoever changes the piece from outside meanwhile finds the piece, and not an empty page.
+    putCode(text, currentCode);
     applyEditorTheme();
     syncEditorToWidth();
     // The names `a`, `bass`… are there for the first piece too.
@@ -287,12 +291,23 @@ function loadStrudel(): Promise<typeof sheet> {
   }));
 }
 
+const sight = watchSight();
+const rest = atRest({
+  sight,
+  context: () => watchedAudioContext,
+  out: () => engine!.output,
+  plays: () => widgetState.isPlaying || widgetState.isRecording,
+  leave: () => engine?.rest(),
+  back: () => { if (piece) void engine!.sounds.load(piece, 0, 1); },
+});
+
 /** The music has begun, or stopped, whoever did it: Play, the editor's key, a `hush()` in the code. */
 function followMusic(playing: boolean): void {
   if (playing === widgetState.isPlaying) return;
   widgetState.setIsPlaying(playing);
   const nobodyMisses = !playing && stopMissingSounds();
   if (playing) watchAudioContext(replAudioContext()), lanes.run(), band.wake();
+  rest();
   widgetState.setAudioBlocked(playing && audioIsBlockedNow());
   if (!playing) {
     audibleStatus = null;
@@ -420,6 +435,7 @@ function watchAudioContext(ctx: AudioContext | null): void {
 function ensureAudioRunning(timeoutMs = AUDIO_RESUME_TIMEOUT_MS): Promise<boolean> {
   const ctx = replAudioContext();
   watchAudioContext(ctx);
+  rest();
   return resumeAudioContext(ctx, timeoutMs);
 }
 
@@ -554,6 +570,7 @@ const lanes = new LanesView({
   },
   covered: () => ({ top: Math.max(0, overEl.getBoundingClientRect().bottom - main.getBoundingClientRect().top) + 8, bottom: main.getBoundingClientRect().bottom - controls.top() + 8 }),
   bar: controls.showBar,
+  silent: (note) => engine?.sounds.silent(note) ?? false,
   turned(page) {
     band.show(page, patternTitle, page.reading !== seatedFor);
     if (page.reading !== seatedFor) shownSounds.clear();
@@ -577,7 +594,7 @@ const band = new BandFigure({
     noteSounds(engine.sounds.taken({ ...like, pitch }));
     // As it sounds in the piece, but at this pitch, and nobody else gives way to it.
     const { freq: _, duckorbit: __, cut: ___, ...sound } = like.controls;
-    return hold(window as any, { ...sound, ...(pitch === null ? {} : { note: pitch }), velocity }, tempoNow());
+    return hold(window as any, { ...sound, ...(pitch === null ? {} : { note: pitch }), velocity }, tempoNow(), rest);
   },
   fetch: (notes) => void engine?.sounds.load({ cps: tempoNow(), notes: () => ({ notes, until: 1, problem: null }) }, 0, 1),
   played(player, press) {
@@ -595,6 +612,7 @@ const band = new BandFigure({
     void evaluate(isSchedulerStarted(), { own });
     return true;
   },
+  sight,
   sits(on) {
     controls.show({ along: on });
     if (on) main.scrollTo({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" }); // where the instrument is
@@ -635,9 +653,13 @@ const shownSounds = new Set<string>();
 /** Put away by hand. */
 let withoutBand = false;
 overEl.append(band.el);
-const standOver = new ResizeObserver(() => overEl.classList.toggle("tall", overEl.offsetHeight > main.clientHeight * 0.62));
+/** A line of code, with its lane. */
+const LANE_PX = 70;
+/** What stands over the code would leave nothing to see of it: not much more than a third of the page, or on a phone's side not one lane. */
+const tall = () => overEl.offsetHeight > Math.min(main.clientHeight * 0.62, main.clientHeight - controls.foot.offsetHeight - LANE_PX);
+const standOver = new ResizeObserver(() => overEl.classList.toggle("tall", tall()));
 standOver.observe(overEl);
-standOver.observe(main);
+for (const part of [main, controls.foot]) standOver.observe(part);
 
 /** One thing stands over the code: what the pattern draws, or else the band. */
 function syncFigure(): void {
@@ -655,6 +677,8 @@ function leadToMusic(): void {
   const which = lead;
   lead = null;
   requestAnimationFrame(() => {
+    // What stands over the code would go out of sight for it, just when it begins to move.
+    if (which === "first" && tall()) return;
     const below = (lanes.foot(which) ?? 0) - controls.top();
     if (below > 0) main.scrollBy({ top: below + main.clientHeight * 0.15, behavior: prefersReducedMotion() ? "auto" : "smooth" });
   });
@@ -706,6 +730,8 @@ const stopGestureUnlock = listenForAudioGestures(document, {
 
 /** The bpm of the last tool call, when its code could not carry it. */
 let leftTempo: LeftTempo | null = null;
+/** The `visuals` of the last tool call. When Claude sends new code the tempo goes on, and so does the picture. */
+let picture: unknown;
 
 /** Cycles a second. */
 function tempoNow(): number { return engine?.cps ?? 0.5; }
@@ -1102,6 +1128,7 @@ async function renderPattern(args: Record<string, unknown>, permit?: Promise<boo
       widgetState.setSentCode(code);
       leftTempo = nextLeftTempo && { ...nextLeftTempo, code: finalCode };
       widgetState.setHydraPresetSkippedForMotion(skippedForMotion);
+      picture = args.visuals;
       currentCode = finalCode;
       pendingPartialCode = "";
       forgetPlayed();
@@ -1135,7 +1162,11 @@ async function renderPattern(args: Record<string, unknown>, permit?: Promise<boo
     controls.foot.classList.remove("empty");
     controls.show({ ready: true, saved: null });
     const beats = nextLeftTempo ? beatsOf(nextLeftTempo.cps) : writtenBeats(finalCode);
-    if (beats && !isSchedulerStarted()) controls.showPace(beats, beats);
+    if (beats && !isSchedulerStarted()) {
+      controls.showPace(beats, beats);
+      // Not only shown: code that comes before the first Play, and has no tempo, goes on at this one.
+      engine!.cps = beats / beatsOf(1);
+    }
 
     const mayAutoplay = autoplay !== false && (permit ? await permit : true);
     if (superseded()) return;
@@ -1576,22 +1607,25 @@ function startSession(id: string, origin: string, startRev = 0): void {
 }
 
 async function applySessionPattern(pattern: QueuedPattern): Promise<ApplyOutcome> {
-  const outcome = await quantizedSwap(pattern.code, pattern.quantize, () => (widgetState.session ? null : "the player closed"), {
+  if (!stillShows(getLiveCode(), picture)) picture = undefined;
+  const code = applyVisualPreset(pattern.code, picture, { allowHydra: !prefersReducedMotion() });
+  const outcome = await quantizedSwap(code, pattern.quantize, () => (widgetState.session ? null : "the player closed"), {
     // Tell the service at once which bar THIS player picked: update-session
     // reports it instead of the server's estimate (a field run said "cycle 40"
     // for a swap the player put on 48).
     onQueued: (boundary) => widgetState.session?.log({ t: "scheduled", rev: pattern.rev, boundary }, true),
-  });
-  if (outcome.ok) noteSetlistChange({ by: "claude", rev: pattern.rev, cycle: outcome.cycle, code: pattern.code });
+  }, pattern.code);
+  if (outcome.ok) noteSetlistChange({ by: "claude", rev: pattern.rev, cycle: outcome.cycle, code });
   return outcome;
 }
 
 /**
  * The swap that update-session and the swap-pattern tool share: the code goes into the text at once and is run at
- * once, so a mistake is known at once; it is heard from the next bar on that `quantize` allows. The newest swap of
- * either kind wins, and so does whatever a person does meanwhile. `cancelled` says why the caller has gone away.
+ * once, so a mistake is known at once; it is heard from the next bar on that `quantize` allows once it is ready. The newest swap of
+ * either kind wins, and so does whatever a person does meanwhile. `cancelled` says why the caller has gone away; `sent`
+ * is what the caller wrote, for the lines of a mistake.
  */
-async function quantizedSwap(code: string, quantize: number, cancelled: () => string | null, hooks: StudioSwapHooks = {}): Promise<ApplyOutcome> {
+async function quantizedSwap(code: string, quantize: number, cancelled: () => string | null, hooks: StudioSwapHooks = {}, sent = code): Promise<ApplyOutcome> {
   const not = (error: string): ApplyOutcome => ({ ok: false, cycle: null, error });
   const REPLACED = "replaced before it played by a newer edit, swap, update, play, undo or stop";
   const mine = standDown();
@@ -1601,23 +1635,26 @@ async function quantizedSwap(code: string, quantize: number, cancelled: () => st
   hooks.beforeLoad?.();
   lastProgrammaticCode = code;
   by = "model";
-  widgetState.setSentCode(code);
+  widgetState.setSentCode(sent);
   currentCode = code;
   putCode(editor, code);
   if (!isSchedulerStarted()) {
     return { ok: true, cycle: null, report: "Loaded into the editor, but the player is stopped — it plays when the user taps Play." };
   }
-  const heard = engine.clock.heard() ?? 0, at = quantize > 0 ? nextBoundary(heard, quantize, SESSION_SWAP_LEAD_S * engine.cps) : undefined;
-  if (at !== undefined) {
-    hooks.onQueued?.(at, Math.max(0, (at - heard) / engine.cps));
+  let at: number | undefined;
+  const bar = () => {
+    const { clock, cps } = engine!, heard = clock.heard();
+    at = swapBar({ asked: clock.asked(), heard, cps }, quantize);
+    hooks.onQueued?.(at, (at - (heard ?? 0)) / cps);
     setStatus(`the next one comes in at bar ${Math.round(at) + 1}…`, "playing");
-  }
+    return at;
+  };
   widgetState.setLastReportText("");
-  const { signal } = (waiting = new AbortController());
-  const watch = setInterval(() => { if (cancelled()) waiting?.abort(); }, 250);
-  const { mistake, arrived } = await evaluate(true, { at, signal });
-  clearInterval(watch);
-  if (mistake) return not(mistake.message + sourceLineNote(mistake.message, code, code));
+  // It gives up itself and nobody else: by then `waiting` may be a newer one, and this code may still be running.
+  const own = (waiting = new AbortController()), watch = setInterval(() => { if (cancelled()) own.abort(); }, 250);
+  own.signal.addEventListener("abort", () => clearInterval(watch));
+  const { mistake, arrived } = await evaluate(true, { at: quantize > 0 ? bar : undefined, signal: own.signal }).finally(() => clearInterval(watch));
+  if (mistake) return not(mistake.message + sourceLineNote(mistake.message, code, sent));
   if (arrived) return { ok: true, cycle: at ?? stageEnv.audibleCycle(), report: widgetState.lastReportText || undefined };
   if (cancelled()) return not(cancelled()!);
   if (getLiveCode() !== code) return not("the code was edited before the bar; not swapped");

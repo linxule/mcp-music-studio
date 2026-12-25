@@ -33,3 +33,16 @@ export function chair(ctx: BaseAudioContext, pan: number, out: AudioNode): Stere
   seat.connect(out);
   return seat;
 }
+
+/** On one chair a mono sound is 3 dB louder while a stereo one plays there, or waits to. So who has recordings of both kinds has two. */
+export const chairKey = (voice: number, { numberOfChannels }: AudioBuffer): string => `${voice} ${numberOfChannels}`;
+
+/** The chairs of a rendering, each made when somebody plays on it. */
+export function chairs(ctx: BaseAudioContext, seated: ReadonlyMap<number, number>, outOf: (voice: number) => AudioNode): (voice: number, recording: AudioBuffer) => AudioNode {
+  const all = new Map<string, AudioNode>();
+  return (voice, recording) => {
+    const key = chairKey(voice, recording), there = all.get(key) ?? chair(ctx, seated.get(voice) ?? 0, outOf(voice));
+    all.set(key, there);
+    return there;
+  };
+}

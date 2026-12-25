@@ -28,6 +28,20 @@ const apart: Plugin = {
   resolveId: (source, importer) => (source === "./player.js" && importer?.endsWith("src/strudel/engine.ts") ? resolve(import.meta.dirname, "src/strudel/fetched.ts") : null),
 };
 
+/**
+ * The library writes every message to the console, and a browser keeps what is written there for as long as the
+ * page is open, a saved sound file as well.
+ */
+const silent: Plugin = {
+  name: "silent",
+  transform(code, id) {
+    if (!/@modelcontextprotocol\/ext-apps\/dist\/src\/app(-bridge)?\.js$/.test(id)) return null;
+    const LOGS = /console\.debug\("(?:Sending|Parsed) message",[\w$.]+\)/g, found = code.match(LOGS)?.length;
+    if (found !== 2) this.error(`The library writes messages to the console in ${found ?? 0} places, and not in 2: look at them`);
+    return { code: code.replace(LOGS, "void 0"), map: null };
+  },
+};
+
 /** Writes down what went into the page, for scripts/collect-licenses.mjs. */
 const record: Plugin = {
   name: "record",
@@ -40,7 +54,7 @@ const record: Plugin = {
 };
 
 export default defineConfig({
-  plugins: [apart, engine, shaders(), record, viteSingleFile()],
+  plugins: [apart, engine, silent, shaders(), record, viteSingleFile()],
   build: {
     sourcemap: isDevelopment ? "inline" : undefined,
     cssMinify: !isDevelopment,

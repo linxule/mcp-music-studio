@@ -327,7 +327,7 @@ function once(faults: readonly Fault[], parts: readonly Part[], name: Name): Fau
 /** An instrument that is told when to play, and not what. */
 function noNote({ parts }: Heard, _key: Key | null, name: Name): Fault[] {
   return parts.flatMap((part) => {
-    const mute = part.notes.filter((n) => { const { program } = wordFor(n.sound, true); return n.pitch === null && program !== null && program < 112; });
+    const mute = part.notes.filter((n) => { const { program } = wordFor(n.sound, true); return n.pitch === null && program !== null && program < 112 && !wordFor(n.sound, false).noteless; });
     if (part.kit || mute.length < part.notes.length / 2) return [];
     // `.as('note:velocity')` in single quotes is one control by that name, and nobody reads it.
     const lost = Object.keys(mute[0]!.controls).filter((k) => /^\w+(:\w+)+$/.test(k)).sort();

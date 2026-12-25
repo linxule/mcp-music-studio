@@ -39,7 +39,7 @@ export class UnderBars {
     at.sheet.addEventListener("click", (event) => {
       if (!this.under(event)) return;
       event.stopImmediatePropagation();
-      if ((event as PointerEvent).pointerType !== "mouse") this.press(event);
+      if (!at.view.byMouse(event)) this.press(event);
     }, { capture: true });
     at.sheet.addEventListener("dblclick", (event) => {
       const at = this.offsetAt(event);

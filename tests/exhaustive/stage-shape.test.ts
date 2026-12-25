@@ -76,8 +76,9 @@ for (const playing of [false, true]) it(`ends at the whole band, ${playing ? "wh
 
 it("asking where somebody will stand leaves the camera as it is", () => {
   Object.assign(page, { width: 612, height: 250 });
+  // Two of them: four are as wide as the picture, whatever its height.
   const picture = new Picture();
-  picture.setPlayers(BANDS[0]!, false);
+  picture.setPlayers(band(0, 40), false);
   picture.draw({ t: 0, running: false, begun: false, waiting: true });
   const before = picture.camera!.view(0, false), here = picture.footOf(picture.seats[0]!.player.id, true)!;
   page.height = 330;

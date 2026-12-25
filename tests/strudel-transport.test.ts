@@ -12,19 +12,21 @@ const { s, note, slowcat, stack } = core as any;
 const piece = (pattern: Pattern, cps: number | null = null) => pieceOf({ code: "", cps, parts: [], pattern });
 
 /** A clock that is moved by hand. */
-function booth() {
+function booth(away = () => false) {
   let seconds = 5, tick: (() => void) | null = null;
-  const notes: { at: number; what: string; cps: number }[] = [], problems: string[] = [], onPlaying = vi.fn();
+  const notes: { at: number; what: string; cps: number }[] = [], passed: [from: number, to: number, at: number][] = [], problems: string[] = [], onPlaying = vi.fn();
   const transport = new Transport({
     now: () => seconds,
     onNote: (hap, at, cps) => notes.push({ at: +(at - LATENCY - 5.01).toFixed(4), what: String((hap.value as any).s ?? (hap.value as any).note), cps }),
+    onPassed: (from, to, at) => passed.push([from, to, +(at - LATENCY - 5.01).toFixed(4)]),
     onPlaying,
+    away,
     onProblem: (message) => problems.push(message),
     setInterval: (f) => (tick = f),
     clearInterval: () => (tick = null),
   });
   const run = (time: number, step = 0.1) => { for (const end = seconds + time - 1e-9; seconds < end; ) { seconds += step; tick?.(); } };
-  return { transport, notes, problems, onPlaying, run, at: () => seconds - 5 };
+  return { transport, notes, passed, problems, onPlaying, run, at: () => seconds - 5 };
 }
 
 it("a picture that looks ahead sees each piece on its side of the bar, and a note that rings across it once", () => {
@@ -48,6 +50,38 @@ describe("the transport", () => {
     expect(notes.length).toBe(before);
     expect(onPlaying.mock.calls).toEqual([[true], [false]]);
     expect([transport.heard(), transport.asked(), transport.playing]).toEqual([null, null, false]);
+  });
+
+  it("hands on every note in time on a page that nobody sees, though that is woken once a second, and when somebody looks again", () => {
+    let away = false;
+    const { transport, notes, run, at } = booth(() => away), late: number[] = [];
+    const goOn = (times: number, step: number) => { for (let i = 0; i < times; i++) { const before = notes.length; run(step, step); late.push(...notes.slice(before).filter((n) => n.at + LATENCY < at() - 0.01).map((n) => n.at)); } };
+    transport.play(piece(s(mini("hh*8"))));
+    goOn(20, 0.1);
+    away = true;
+    goOn(1, 0.001); // told at once
+    goOn(20, 1);
+    away = false;
+    goOn(20, 0.1);
+    expect(late).toEqual([]);
+    expect(notes.length).toBeGreaterThan(24 * 4);
+    expect(notes.map((n) => n.at)).toEqual(notes.map((_, i) => i / 4));
+  });
+
+  it("hands over no further ahead when somebody has come back than before they went, however long the timer waited meanwhile", () => {
+    fc.assert(fc.property(fc.array(fc.double({ min: 0.05, max: 3, noNaN: true }), { minLength: 1, maxLength: 12 }), fc.constantFrom(0.001, 0.1, 1), (waits, back) => {
+      let away = false;
+      const { transport, run, at } = booth(() => away), reach = () => { let most = 0; for (let i = 0; i < 20; i++) run(0.1), most = Math.max(most, transport.asked()! / transport.cps - at()); return most; };
+      transport.play(piece(s("hh")));
+      const before = reach();
+      away = true;
+      for (const wait of waits) run(wait, wait);
+      away = false;
+      run(back, back);
+      run(2); // what was handed over for nobody to look at
+      // It goes in steps of a twentieth of a second.
+      expect(reach()).toBeLessThan(before + 0.051);
+    }), { numRuns: 30 });
   });
 
   it("asks for the same notes however irregular the timer is", () => {
@@ -202,5 +236,30 @@ describe("the transport", () => {
     expect(times.every((t, i) => !i || t > times[i - 1]!)).toBe(true);
     expect(times.some((t) => t > 1.3 && t < 3.9)).toBe(false);
     expect(times.at(-1)).toBeGreaterThan(4);
+  });
+
+  it("gives each note, or says that it was too late for it: never both, and never neither", () => {
+    fc.assert(fc.property(fc.array(fc.double({ min: 0.02, max: 1.5, noNaN: true }), { minLength: 1, maxLength: 12 }), (waits) => {
+      const { transport, notes, passed, run } = booth();
+      transport.play(piece(s(mini("a*8"))));
+      for (const wait of waits) run(wait, wait);
+      const given = new Set(notes.map(({ at }) => Math.round(at * 4)));
+      // Strudel makes a fraction of a number: a note on the very edge may be on either side of it.
+      const isPassed = (cycle: number, edge: number) => passed.some(([from, to]) => cycle >= from - edge && cycle < to + edge);
+      for (let i = 0; i / 8 < transport.asked()! - 1e-6; i++) expect(given.has(i) ? !isPassed(i / 8, -1e-6) : isPassed(i / 8, 1e-6)).toBe(true);
+    }), { numRuns: 60 });
+  });
+
+  it("says of a piece that came meanwhile only what was its own", () => {
+    const { transport, passed, run } = booth();
+    transport.play(piece(s(mini("a*8"))));
+    run(1);
+    transport.play(piece(s(mini("b*8"))), { at: 2 });
+    run(6, 6);
+    expect(passed).toHaveLength(1);
+    // It is due in the fourth second, however late it is said.
+    expect([passed[0]![0], passed[0]![2]]).toEqual([2, 4]);
+    expect(passed[0]![1]).toBeGreaterThan(3);
+    expect(transport.turns).toEqual([]);
   });
 });

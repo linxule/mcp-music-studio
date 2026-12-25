@@ -1,16 +1,16 @@
 # Changelog
 
-Notable changes per release, newest first. Every release, including those not listed here, also has notes on [GitHub Releases](https://github.com/linxule/mcp-music-studio/releases).
+Notable changes per release, newest first. Nearly every release, including those not listed here, also has notes on [GitHub Releases](https://github.com/linxule/mcp-music-studio/releases).
 
-## 0.16.0 — December 24, 2026
+## 0.16.0 — December 25, 2026
 
 Ask for music in a chat, and a band comes to play it. [See and hear it](https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4).
 
-**You see who plays.** Every part has a player on the Stage, from the strings to saxophones, brass and a harp, drawn in ink, in a room you can turn. What sounds is lit, down to the key and the string. Press a name beside the music, and that player rests.
+**You see who plays.** Every part has its own instrument on the Stage, from a violin to a church organ, a sitar and a music box, drawn in ink, in a room you can turn. What sounds is lit, down to the key and the string. Press a name beside the music, and that player rests.
 
 **There is a seat for you.** Press Play along, and your computer keyboard, a MIDI keyboard, the mouse or a finger plays with the band.
 
-**One look for everything.** The sheet player, the live-coding player, shared pages and the front page are made of the same few marks: ink, a serif, and one red for what sounds. What you need most stands on one line at the foot.
+**One look for everything.** The sheet player, the live-coding player, shared pages and the front page are made of the same few marks: ink, a serif, and one red for what sounds. What you need most stands on one line at the foot. The icon is new, too: a note of red glass strikes the staff, and its lines give way.
 
 **The live player is new, and so is the engine under it.** Patterns run on our own build of Strudel 1.4.0; it was a ready-made 1.3.0 before.
 
@@ -37,7 +37,17 @@ What you will notice:
 - **Players sit from left to right** in the order of the score. Two violins are heard as two.
 - **The Stage has a figure for each player**, standing where it is heard. A quartet is four people, not a violin, a viola and a cello, and joining the second violin leaves the first one playing. The staves of a piano (`%%score {R L}`) are one piano. Nothing is lit until you press Play.
 - **The Stage is a room, and its instruments are played.** The players sit together on a floor, and you can look at them from every side. Bows draw for as long as a note lasts, sticks and mallets land on the beat, keys go down. The view goes up to whoever plays alone and is back before the others come in. Press an instrument to go up to it yourself, and press its keys, strings or drums there. However you zoom and turn, going out ends at the whole band. It used to leave the picture cut off.
-- **Woodwinds, brass and a harp have their own instruments on the Stage**: soprano, alto, tenor and baritone saxophone, oboe, English horn, bassoon, trumpet, trombone, horn, tuba, and a harp with 47 strings. The keys, the valves and the slide take the fingering of the note. All of these used to be a keyboard with a name on it.
+- **Every instrument is drawn as itself.** The Stage knew fourteen, and everybody else borrowed one of them: a sitar was a guitar, a music box a marimba, and a trumpet a keyboard with its name on it. Now there are 72, for the 128 General MIDI sounds and the drums:
+  - keys: a grand, an old upright with its front off, a Rhodes, a clavinet, a harpsichord, a celesta, organs from a Hammond with its rotating speaker to a church organ, an accordion and a bandoneon
+  - strings: the violin family, a harp, nylon, steel, jazz and electric guitars, basses, a banjo, a sitar, a shamisen, a koto and a dulcimer
+  - winds: flute, piccolo, recorders, oboe, English horn, clarinet, bassoon, four saxophones, the brass, a bagpipe, a shanai, a shakuhachi, a pan flute, an ocarina, a tin whistle, a harmonica, and bottles filled to the height that their note needs
+  - and things one strikes or turns: timpani, bells, vibraphone, marimba, xylophone, glockenspiel, steel pan, taiko, toms, a kalimba, and a music box whose pins are the notes of your piece
+  - a choir is a row of microphones, one for each singer, with the notes of that voice on the page before it. Pads, leads and synthetic brass are played on a synthesizer.
+- **They are played the way one plays them.** The keys, holes, valves, strings, pedals and pipes that light are the ones a player would use. Each figure was held against photographs, patents and fingering charts by somebody who had not drawn it. A piccolo is no longer drawn as a flute, a baritone saxophone is as long as its low notes ask, and a bow never plays two strings with a silent one between them.
+- **Red is what sounds, and nothing else.** The wood and the brass stay quiet, and on a phone too one sees which key is down. Every usual note of every instrument can be seen from the audience.
+- **What is lit is yours to play.** Press the keys, strings or drums that light, on a phone with a finger, and you hear the note that lit them. On a flute, a trombone, a harmonica or a set of toms the same press used to give another note.
+- **No beat without a drummer.** What a drum kit does not have is played where a drummer plays it: a clap on the snare, a tambourine on the hi-hat, congas on the toms.
+- Two voices of one instrument may play the same note: its string stays lit until the longer one has ended.
 - **A voice plays the instrument it is called after.** A quartet written as Vln I, Vln II, Vla and Cello used to be four pianos unless each voice also had a `%%MIDI program` line, which still decides where there is one. The AI is told who plays what.
 - **Lines break better on a phone.** The bars of a line that is too wide are shared out evenly, instead of filling each line and leaving one bar over.
 - **Nothing falls off the page.** On narrow screens notes could disappear or be drawn twice under very long words, or after a tempo change beside a repeat sign, and some scores never finished drawing. Of 12,000 random scores made to be hard, 0.15.0 damaged 439 and hung on 17; this one damages 4 and hangs on none.
@@ -56,6 +66,15 @@ What you will notice:
 - In patterns, `sing()` no longer cuts off a short word with another right behind it, and visuals written after a regular expression are seen.
 - Play and Pause do what they say for screen readers too.
 
+**The whole band, for less work.** The same instruments and the same movements.
+
+- **The band moves without a graphics chip too.** Its picture is worked out beside the page and not in its way. Without a chip a duo went from about ten pictures a second to more than fifty, and eight players from nine to nearly sixty.
+- **Music plays on when you scroll away.** In Safari it broke up as soon as its player left the window: a sheet played fewer than two of its four notes a second.
+- **A chat full of players is quiet when nobody plays.** The clock of a player's sound stops a few seconds after the last note once nobody looks at it any more, and goes again as soon as somebody does. When it gets dark, a player is drawn anew when you look at it, and not all of them at once.
+- **An evening of pieces takes no more memory than one.** Recordings that nobody needs any more are let go, in both players: after eight pieces a page holds 130 MB of them and not 575. A file that you have saved is not kept by the player either.
+- **A long piece is saved in seconds.** Ten minutes as a WAV file take less than half a minute; before, they had not come after four.
+- One stereo note no longer makes the whole part 3 dB louder in a saved file.
+
 **Patterns: the AI is told what it wrote.** The server on your own computer (`npx mcp-music-studio`) now reads every pattern note by note before it answers. The AI learns who plays what under the names in its code, the key and the chords, the form with its bars, and what is likely to go wrong when you listen: a part nobody will hear, a drum line of sixteen steps of which one is played, a tune that got lost on its way, two parts that share one echo and want two. Before, it was told only that the code can be read. The hosted server, as in claude.ai, still says no more than that; what a pattern does there, the player reports once it plays.
 
 **A pattern runs behind a seal before you hear it.** To find out what a pattern plays, a server has to run it, and it is a program that somebody else wrote. 0.15.2 stopped doing that. Now it runs again, inside a second JavaScript (QuickJS) that has no files, no network and nothing else of the computer it is on. Its time and its memory have a limit, and the next pattern finds nothing of the one before. What the pattern itself writes, throws or names stands in quotes in the answer. Where the reader has less than a browser (`Intl`, for one), or a piece replaces a part of the language itself, the answer says that the piece could not be read here, and does not call it a mistake. The hosted server runs no patterns, as before. A piece that would take too long to read to its end is read as far as it goes, and the AI is told how many bars that is.
@@ -73,6 +92,11 @@ What you will notice:
 
 What was wrong and is put right:
 
+- **No score can keep the reader busy without end.** The hosted server reads the scores of many people, and one that never came to an end kept the others waiting. What asks for more than any music does is given up after a moment now, and nothing of it stays behind.
+- **A long note swells, and a last one fades:** a hairpin that begins and ends on one note did nothing, or came out the wrong way round.
+- A roll on timpani or on a drum stays on that drum. It used to shake to the one beside it.
+- "Double Basses", "Upright Bass" and "Bass Trombone" play what they say, and no longer a piano. A part for a string section is drawn as what it is called: cellos are cellos, however high they play.
+- On a slow connection a note that you press is heard when its recording comes.
 - **A slash chord converts to code that runs.** `D/F#` became a pattern that failed and took the tune with it; it is a chord and a bass line now. A blues in C is no longer called F major.
 - An AI that sent a score under a misspelt name was told that all was well, and you got Twinkle, Twinkle. It is told now, and sends it again.
 - Two of the ABC guide's templates taught wrong notes: the blues had no blue note and its band no chords, and the rock tune rubbed against its last chord but one.
@@ -81,7 +105,7 @@ For those who install it:
 
 - **`npx mcp-music-studio` fetches one package instead of 186**, 19 MB instead of 74. TypeScript projects that import it need `zod` and `@modelcontextprotocol/server` of their own.
 - `--render-mode browser` and `html` give a pattern the whole player too: stage, visuals, controls and recording. The lighter page they used is gone, and an old "Simple player" link opens the full one. That page can join a live session as well, which these two modes used to leave out without a word.
-- The live player is 0.9 MB, and Strudel is a file beside it that browsers keep. It comes from our Worker, or from this release's npm package if that does not answer, and the player runs it only if it is the very file it was built with. If neither answers it says so and offers to try again. A player saved with `--render-mode browser` has it inside.
+- The live player is 1.1 MB, and Strudel is a file beside it that browsers keep. It comes from our Worker, or from this release's npm package if that does not answer, and the player runs it only if it is the very file it was built with. If neither answers it says so and offers to try again. A player saved with `--render-mode browser` has it inside.
 - Patterns may fetch sound files from `paulrosen.github.io`, on shared pages too: the General MIDI recordings that sheet music already plays, for a score inside a pattern. The page's security policy names that one address.
 - Audio files never go above -1 dBTP, and begin with their first sound. MIDI files keep the rests at their end.
 - A MIDI file has room for fifteen instruments. What there is no room for shares with a part that rests, or the player says which part it is.

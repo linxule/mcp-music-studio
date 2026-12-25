@@ -1,3 +1,4 @@
+import { goes } from "../at-rest";
 import { AUDIO_ANALYSER, bandLevels, stepBands } from "../shared/audio-bands";
 import * as widgetState from "./state";
 
@@ -239,6 +240,11 @@ export function startAnalyserLoop(): void {
       // Keep the window open while something can react; close it once not.
       analyserDeadline = now + 1000;
       if (analyserNode || ensureAnalyser()) audioApi?.tick();
+      // While the clock of the sound stands there is nothing to hear.
+      if (analyserNode && analyserNode.context.state !== "running") {
+        analyserRaf = null;
+        return void goes(analyserNode.context).then(startAnalyserLoop);
+      }
     } else if (now > analyserDeadline) {
       analyserRaf = null;
       return;

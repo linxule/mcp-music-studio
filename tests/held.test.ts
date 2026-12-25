@@ -87,6 +87,15 @@ test("let go before its recording had come, it is as long as it was held; after 
   }
 });
 
+test("whoever keeps the clock is told when a note sounds, however long its recording was on its way, and never of one that does not", async () => {
+  for (const [fetched, times] of [[20, 1], [900, 1], [4000, 1]] as const) {
+    const told = vi.fn(), engine = new Slow([[0, fetched]]);
+    hold(engine, { s: "triangle" }, 0.5, told);
+    await settled();
+    expect([told.mock.calls.length, engine.heard.length], `${fetched} ms`).toEqual([times, times]);
+  }
+});
+
 test("a recording that is not clipped plays to its end", async () => {
   const engine = new Slow([[0, 20]], "sample"), letGo = hold(engine, { s: "triangle" }, 0.5);
   await settled();

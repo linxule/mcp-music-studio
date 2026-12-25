@@ -8,6 +8,7 @@ src/generated/abc2svg.js
 src/generated/reader-js.ts
 src/generated/hearing-js.ts
 src/generated/score-js.ts
+src/generated/raster-js.ts
 src/generated/strudel-file.ts
 .mcpregistry_*
 

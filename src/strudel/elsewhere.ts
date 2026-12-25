@@ -10,6 +10,7 @@
  * with us, so a pattern sounds the same there and here.
  * Built into worker/static/strudel.js (scripts/build.mjs).
  */
+import { kept } from "../sound/kept.js";
 import { RECORDED_ONLY, Samples } from "../sound/samples.js";
 import type { Hap, Others } from "./engine.js";
 import { recordedInstruments, type Shaping } from "./instruments.js";
@@ -45,7 +46,7 @@ const others: Others = {
 // What is one recording and nothing more, Strudel plays as well as we do; the others are put in their places after it.
 await strudel.samples(shelfSounds, SHELF_URL);
 const context = () => strudel.getAudioContext();
-const instruments = new Map([...recordedInstruments(strudel, new Samples(context, RECORDED_ONLY)), ...shelfInstruments(strudel, (url) => loaders.sample(url, context()))]);
+const instruments = new Map([...recordedInstruments(strudel, new Samples(context, RECORDED_ONLY, undefined, kept)), ...shelfInstruments(strudel, (url) => loaders.sample(url, context()))]);
 for (const [name, instrument] of instruments) {
   strudel.registerSound(name, async (atSeconds, value, onEnded, cps) => {
     const { pitch, variant, controls } = noteOf({ value, whole: { begin: 0, end: 0 }, endClipped: 0, context: {} } as unknown as Hap, null, false)!;

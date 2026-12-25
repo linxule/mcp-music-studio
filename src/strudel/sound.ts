@@ -3,6 +3,7 @@
  * All of them know the same sounds.
  */
 import { getSoundIndex } from "@strudel/core";
+import { goes } from "../at-rest.js";
 import { createSuperdough, type Superdough } from "virtual:superdough";
 import * as heard from "superdough";
 import type { Cue, EngineOptions, Hap, Instrument, Note, Others, Piece } from "./engine.js";
@@ -57,6 +58,10 @@ const LAST_SECONDS = 0.3;
 const ENDED = -1e9;
 /** What a code says of filters and echoes. Those are the orbit's, and not the note's. */
 const ofOrbits = (code: string) => code.match(/\.(?:djf|delay\w*|dt|dfb|ds)\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/g)?.join() ?? "";
+
+/** The name of a sound that such a note asks for and nobody has. */
+export const missingFrom = (getSound: (name: string) => unknown, note: Note): string | null =>
+  NOTHING.has(note.controls.s as string) || getSound(note.sound) ? null : note.sound;
 
 export class Sound {
   readonly output: AudioNode;
@@ -185,6 +190,16 @@ export class Sound {
     }
     return orbit;
   }
+  /** A filter is the orbit's and not the note's. It stands from then on, though the note itself may come too late to be heard. */
+  private put(name: string, filter: number, atSeconds: number): void {
+    const orbit = this.controller.nodes[name];
+    if (orbit) orbit.getDjf((orbit.filter = filter), atSeconds);
+    else this.filters.set(name, filter);
+  }
+  /** What was said of filters while nobody was handed any notes, from this moment on. The note before may still have its own to come. */
+  passed(filters: ReadonlyMap<string, number>, atSeconds: number): void {
+    for (const [name, filter] of filters) this.put(name, filter, Math.max(atSeconds, this.context.currentTime));
+  }
   /** What stays behind goes when it has rung out: its notes, its rooms and its echoes. */
   private leave(orbits: readonly Orbit[], over = () => {}): void {
     const { context, voices, atSeconds } = this;
@@ -192,6 +207,8 @@ export class Sound {
     const look = () => {
       const now = context.currentTime;
       if (!voices || context.state === "closed") return;
+      // While the clock stands, nothing rings out.
+      if (context.state !== "running") return void goes(context).then(look);
       if (orbits.some((orbit) => voices.ringIn(orbit, atSeconds))) sounds = Math.max(sounds, now);
       if (now <= sounds + Math.max(0, ...orbits.map(({ rooms, echo = 0 }) => Math.max(echo, rooms?.ring() ?? 0)))) return void setTimeout(look, LOOK_SECONDS * 1000);
       for (const { summingNode } of orbits) summingNode.gain.setTargetAtTime(0, now, LAST_SECONDS / 5);
@@ -251,9 +268,7 @@ export class Sound {
   }
 
   /** The name of a sound that a note asks for and nobody has. */
-  missing(note: Note): string | null {
-    return NOTHING.has(note.controls.s as string) || this.s.getSound(note.sound) ? null : note.sound;
-  }
+  missing(note: Note): string | null { return missingFrom((name) => this.s.getSound(name), note); }
 
   /** Asked for in the way in which `play` chooses, for a name says nothing of what a piece has put behind it. */
   taken(note: Note, cps: number): string[] {
@@ -276,8 +291,8 @@ export class Sound {
     const value = { ...note.controls };
     const played = this.s.superdough(value, atSeconds, (note.to - note.from) / cps, cps, note.from);
     // Its orbit is there now, and its voice will be when its sound is.
-    const orbit = this.begin(orbitOf(note)), filter = filterOf(note);
-    if (orbit && filter !== null) orbit.filter = filter;
+    const name = orbitOf(note), orbit = this.begin(name), filter = filterOf(note);
+    if (filter !== null) this.put(name, filter, atSeconds);
     this.voices?.expect(value, note, orbit);
     return played;
   }

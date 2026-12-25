@@ -4,32 +4,40 @@ import type { Sound } from "../../src/score/sounds.js";
 import { levelOf } from "../../src/sound/level.js";
 import { Player, type PlayerEvent } from "../../src/sound/player.js";
 import type { Samples } from "../../src/sound/samples.js";
+import type { Sight } from "../../src/at-rest.js";
 import { FakeAudio } from "./fake-audio.js";
 
 const STEP = 0.02;
 
+/** Somebody who looks, or goes. */
+function somebody() {
+  const told = new Set<() => void>(), it = { away: false, onTurn: (tell: () => void) => (told.add(tell), () => told.delete(tell)), told };
+  return Object.assign(it, { goes(away: boolean) { it.away = away; for (const tell of told) tell(); } });
+}
+
 /** A player with a clock we move by hand. Each sound has a pitch of its own, so what is heard can be named. */
-function studio(sounds: Sound[], { late = new Set<number>(), begins = 0, level = undefined as ((gain: number) => void) | undefined } = {}) {
+function studio(sounds: Sound[], { late = new Set<number>(), begins = 0, level = undefined as ((gain: number) => void) | undefined, sight = undefined as Sight | undefined } = {}) {
   const audio = new FakeAudio();
   const arrived = new Set<number>();
   const waiting = new Map<number, (() => void)[]>();
   const events: PlayerEvent[] = [];
   const samples = {
-    anew() {},
+    anew() {}, need: () => () => true, leave() {},
+    ahead(piece: Sound[]) { for (const { pitch } of piece) this.load(0, pitch).catch(() => {}); },
     get: (_: number, pitch: number) => (arrived.has(pitch) ? { buffer: { pitch }, detune: 0, offset: 0, gain: 1 } : null),
     load: (_: number, pitch: number) => {
       if (!late.has(pitch)) { arrived.add(pitch); return Promise.resolve(); }
       return new Promise<void>((done) => waiting.set(pitch, [...(waiting.get(pitch) ?? []), done]));
     },
   } as unknown as Samples;
-  const player = new Player({ context: () => audio as unknown as AudioContext, output: () => audio.destination, samples, on: (e) => events.push(e), ...(level ? { level } : {}) });
+  const player = new Player({ context: () => audio as unknown as AudioContext, output: () => audio.destination, samples, on: (e) => events.push(e), ...(level ? { level } : {}), ...(sight ? { sight } : {}) });
   player.load({ sounds, begins, seconds: Math.max(...sounds.map((s) => s.at + s.hold)) });
   return {
-    player, audio, events,
-    async run(seconds: number) {
-      for (let i = 0; i < Math.round(seconds / STEP); i++) {
-        audio.currentTime += STEP;
-        await vi.advanceTimersByTimeAsync(STEP * 1000);
+    player, audio, events, samples,
+    async run(seconds: number, step = STEP) {
+      for (let i = 0; i < Math.round(seconds / step); i++) {
+        if (audio.state === "running") audio.currentTime += step;
+        await vi.advanceTimersByTimeAsync(step * 1000);
       }
     },
     arrive(pitch: number) { late.delete(pitch); arrived.add(pitch); for (const done of waiting.get(pitch) ?? []) done(); },
@@ -47,15 +55,29 @@ describe("the player", () => {
     await fc.assert(fc.asyncProperty(gaps, fc.constantFrom(0.5, 1, 1.5, 2), async (g, rate) => {
       const { player, audio, events, run } = studio(tune(g));
       player.setRate(rate);
+      expect(player.over).toBe(false);
       await player.play();
       const total = g.reduce((a, b) => a + b);
-      await run(total / rate + 0.5);
+      await run(total / rate / 2);
+      expect(player.over).toBe(false);
+      await run(total / rate / 2 + 0.5);
+      expect(player.over).toBe(true);
       const zero = audio.heard[0]!.when;
       expect(audio.heard.map((h) => h.pitch)).toEqual(g.map((_, i) => i));
       tune(g).forEach((s, i) => expect(audio.heard[i]!.when - zero).toBeCloseTo(s.at / rate, 6));
       expect(events).toEqual(["loading", "playing", "finished"]);
       expect(player.playing).toBe(false);
     }), { numRuns: 60 });
+  });
+
+  it("shows a piece, seeks in it and takes another tempo before there is any clock of the sound", () => {
+    const context = vi.fn((): AudioContext => { throw new Error("nobody has pressed Play"); });
+    const player = new Player({ context, output: context as never, samples: {} as Samples, on() {} });
+    player.load({ sounds: tune([1, 1, 1]), begins: 0, seconds: 3 });
+    player.setRate(1.5);
+    player.setLoop({ from: 1, to: 2 });
+    player.load({ sounds: tune([1]), begins: 0, seconds: 1 }, 0.5);
+    expect(context).not.toHaveBeenCalled();
   });
 
   // Whatever is pressed, in whatever order: between two presses the music that passes is the music that is heard.
@@ -259,6 +281,43 @@ describe("the player", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("leaves no hole when somebody scrolls on in the middle of it, though the browser then wakes it once a second", async () => {
+    await fc.assert(fc.asyncProperty(gaps, fc.integer({ min: 1, max: 60 }), async (g, first) => {
+      const sight = somebody(), { player, audio, run } = studio(tune(g), { sight }), total = g.reduce((a, b) => a + b);
+      await player.play();
+      await run(first * STEP);
+      sight.goes(true);
+      await run(Math.ceil(total) + 1, 1);
+      const zero = audio.heard[0]!.when;
+      expect(audio.heard.map((h) => h.pitch)).toEqual(g.map((_, i) => i));
+      tune(g).forEach((s, i) => expect(audio.heard[i]!.when - zero).toBeCloseTo(s.at, 6));
+      expect([player.playing, vi.getTimerCount(), sight.told.size]).toEqual([false, 0, 0]);
+    }), { numRuns: 60 });
+  });
+
+  it("begins no note and wakes nobody while the clock of the sound stands, whoever looks or goes: a browser takes a note for leave to sound", async () => {
+    const sight = somebody(), { player, audio, run } = studio(tune(Array(20).fill(0.1)), { sight });
+    audio.state = "suspended";
+    await player.play();
+    const begun = audio.started.length;
+    for (const away of [true, false, true]) { sight.goes(away); await run(5); }
+    expect([audio.started.length, vi.getTimerCount(), player.position]).toEqual([begun, 0, 0]);
+    audio.is("running");
+    await run(1);
+    expect(audio.heard.map((h) => h.pitch).slice(0, 10)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  });
+
+  it("sends for no more than the first notes as long as nobody hears it", async () => {
+    const { player, audio, run, samples } = studio(tune(Array(20).fill(1)));
+    audio.state = "suspended";
+    await player.play();
+    const here = () => tune(Array(20).fill(1)).filter((s) => samples.get(0, s.pitch)).length;
+    expect(here()).toBe(5);
+    audio.is("running");
+    await run(0.1);
+    expect(here()).toBe(20);
+  });
+
   it("does not start after all if it was paused while loading", async () => {
     const { player, events, run, arrive } = studio(tune([1]), { late: new Set([0]) });
     const starting = player.play();
@@ -313,6 +372,18 @@ describe("the player", () => {
     for (const n of [46, 47, 48]) waiting.get(n)?.();
     await run(0.1);
     expect([ready, player.playing]).toEqual([true, true]);
+  });
+
+  it("a clicked note that comes when the music has begun meanwhile takes nothing from it", async () => {
+    const { player, audio, run, arrive } = studio(tune([...Array(20).fill(0.1), 1]), { late: new Set([0, 20]) });
+    void player.play();
+    const clicked = player.hear(20);
+    arrive(0);
+    await run(0.5);
+    arrive(20);
+    await clicked;
+    await run(2.5);
+    expect(audio.heard.map((h) => h.pitch)).toEqual(Array.from({ length: 21 }, (_, i) => i));
   });
 
   it("does not sound a clicked note that comes after Stop, Play or another click", async () => {

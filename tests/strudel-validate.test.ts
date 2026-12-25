@@ -282,3 +282,20 @@ describe("a mistake in mini-notation", () => {
     expect((await wrong("s(mini('bd' + ' $ sd'))")).message).toBe('[mini] parse error: a "$" that does not belong where it stands');
   });
 });
+
+describe("a sound that nobody has", () => {
+  const later = (bars: number) => `arrange([${bars}, s("bd*4")], [8, stack(s("bd*4"), note("c3").s("moogbass"))])`;
+  it.each([0, 1, 4, 8, 16, 32, 64])("is named when it comes in after %i bars", async (bars) => {
+    const v = await validateStrudelInProcess(bars ? later(bars) : 'note("c3").s("moogbass")');
+    expect(v.unregistered).toEqual(["moogbass"]);
+    expect(v.instead?.moogbass).toMatch(/^sawtooth/);
+    expect(v.sounds).toContain("moogbass");
+  });
+  it("is asked for with its bank, late too, and what the code brings along is there", async () => {
+    expect((await validateStrudelInProcess('arrange([8, s("bd*4")], [8, s("cb*4").bank("RolandTR909")])')).unregistered).toEqual(["RolandTR909:cb"]);
+    expect((await validateStrudelInProcess('arrange([8, s("bd*4")], [8, s("bd*4").bank("RolandTR909")])')).unregistered).toEqual([]);
+    const tune = "score('mine', `X:1\nM:4/4\nL:1/4\nK:C\nC D E F|`)";
+    expect((await validateStrudelInProcess(`${tune}\narrange([8, s("bd*4")], [8, s("mine")])`)).unregistered).toEqual([]);
+    expect((await validateStrudelInProcess("samples('github:tidalcycles/dirt-samples')\n" + later(8))).unregistered).toBeUndefined();
+  });
+});

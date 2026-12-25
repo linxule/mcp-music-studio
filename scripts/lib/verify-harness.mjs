@@ -1,4 +1,5 @@
 import { readFileSync, readdirSync } from "node:fs";
+import { devices } from "playwright";
 import { BROWSER, engine } from "./engine.mjs";
 
 export { BROWSER, engine };
@@ -49,12 +50,13 @@ export function createReporter() {
   };
 }
 
-/** Init script tapping every AudioContext's destination and tracking peak in `globalThis.__peak`. */
+/** Init script tapping every AudioContext's destination and tracking peak in `globalThis.__peak`; the contexts are in `__peakOf`. */
 export const LEVEL_TAP = `(() => {
   if (!globalThis.BaseAudioContext) return;
   const desc = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'destination');
   const taps = new WeakMap();
   globalThis.__peak = 0;
+  globalThis.__peakOf = [];
   Object.defineProperty(BaseAudioContext.prototype, 'destination', { configurable: true, get() {
     if (typeof this.createAnalyser !== 'function' || this instanceof OfflineAudioContext) return desc.get.call(this);
     let t = taps.get(this);
@@ -69,7 +71,7 @@ export const LEVEL_TAP = `(() => {
         for (const v of buf) p = Math.max(p, Math.abs(v));
         globalThis.__peak = Math.max(globalThis.__peak, p);
       }, 10);
-      t = g; taps.set(this, t);
+      t = g; taps.set(this, t); globalThis.__peakOf.push(this);
     }
     return t;
   } });
@@ -115,7 +117,7 @@ export function sessionApi(origin) {
     });
     return [res.status, await res.json()];
   };
-  const create = async () => (await post("/session/new"))[1].id;
+  const create = async (opens) => (await post("/session/new", opens))[1].id;
   const state = async (id, query = "") =>
     (await (await fetch(`${origin}/session/${id}/state${query}`)).json()).text;
   const update = (id, body) => post(`/session/${id}/update`, body);
@@ -158,6 +160,36 @@ export async function openPage(
   if (Number(process.env.SLOW) > 1) await (await context.newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: Number(process.env.SLOW) });
   page.on("console", (message) => { const [, what] = /^\[refused\] (.*)/.exec(message.text()) ?? []; if (what) refused.add(what); });
   return { context, page };
+}
+
+/** Safari on its side leaves a page this much of an iPhone. */
+export const ON_ITS_SIDE = { width: 844, height: 340 };
+/** A shared page on an iPhone, with the player in it. `tap` is a finger's, on what is in sight once it has been scrolled to. */
+export async function onPhone(browser, url, { viewport = devices["iPhone 14"].viewport } = {}) {
+  const { defaultBrowserType: _, ...iPhone } = devices["iPhone 14"];
+  const context = await browser.newContext({ ...iPhone, viewport }), page = await context.newPage(), errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.goto(url);
+  const frame = await (await page.waitForSelector("#stage iframe", { timeout: 20000 })).contentFrame();
+  const tap = async (selector, n = 0) => {
+    const one = frame.locator(selector).nth(n);
+    await one.waitFor({ timeout: 20000 });
+    await one.evaluate((e) => {
+      const foot = document.querySelector(".foot"), { top, bottom } = e.getBoundingClientRect();
+      if (!foot.contains(e) && (top < 0 || bottom > foot.getBoundingClientRect().top)) e.scrollIntoView({ block: "end" });
+      const under = e.getBoundingClientRect().bottom - foot.getBoundingClientRect().top;
+      if (!foot.contains(e) && under > 0) document.querySelector(".main").scrollBy({ top: under + 8, behavior: "instant" });
+    });
+    await sleep(150);
+    const { x, y, width, height } = await one.boundingBox();
+    await page.touchscreen.tap(x + width / 2, y + height / 2);
+  };
+  /** Which part of it is between the top of the player and its foot. */
+  const inSight = (selector) => frame.evaluate((selector) => {
+    const { top, bottom, left, right } = document.querySelector(selector).getBoundingClientRect(), foot = document.querySelector(".foot").getBoundingClientRect().top;
+    return { wide: Math.round(right - left), high: Math.round(bottom - top), seen: Math.round(Math.max(0, Math.min(bottom, foot) - Math.max(0, top))) };
+  }, selector);
+  return { context, page, frame, tap, inSight, errors };
 }
 
 export async function waitForWidgetFrame(page, match = "/widgets/", timeoutMs = 10000) {

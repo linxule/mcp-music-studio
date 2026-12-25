@@ -5,15 +5,15 @@
 import { describe, expect, it } from "vitest";
 import type { Sound } from "../src/score/sounds";
 import { Camera, shotOf } from "../src/stage/camera";
-import { kindOf } from "../src/stage/ensemble";
 import { inSpace } from "../src/stage/hold";
 import { placed, seenAt } from "../src/stage/ink/space";
+import { INSTRUMENTS, instrumentOf } from "../src/stage/instruments";
 import { Scene } from "../src/stage/scene";
 import { add, scale } from "../src/stage/solids";
-import { figureFor, playersFrom } from "../src/stage/stage-model";
+import { playersFrom } from "../src/stage/stage-model";
 
-/** What each usually plays, low and high. */
-const RANGE: Record<number, number[]> = { 73: [74, 86], 72: [86, 98], 68: [67, 79], 69: [60, 72], 71: [60, 74], 70: [43, 58], 60: [53, 65], 56: [62, 74], 57: [46, 58], 58: [34, 46], 46: [48, 72], 40: [67, 81], 41: [55, 67], 42: [41, 55], 43: [29, 43], 33: [29, 43], 64: [65, 77], 65: [58, 70], 66: [51, 63], 67: [42, 54], 0: [48, 72], 24: [48, 64], 27: [48, 64], 4: [48, 72], 11: [60, 77], 78: [72, 84], 59: [62, 74], 128: [36, 38, 42] };
+/** What each usually plays, low and high: from the list, so that whoever is new there is seated here too. */
+const RANGE: Record<number, readonly number[]> = { ...Object.assign({}, ...INSTRUMENTS.map((i) => i.programs)), 128: [36, 38, 42] };
 /** The Stage in a chat on a page and on a phone, and drawn up tall. */
 const PICTURES = [[752, 238], [382, 177], [390, 420]] as const;
 const bandOf = (programs: readonly number[], by = 0, silent?: (voice: number) => boolean) => playersFrom(programs.flatMap((program, voice) => (RANGE[program] ?? [60, 72]).map((pitch, i): Sound => ({ id: voice * 100 + i, voice, program, pitch: pitch + (program === 128 ? 0 : by), at: i, hold: 0.95, release: 0.2, gain: 1, fades: 1 }))), silent);
@@ -22,8 +22,9 @@ const sceneOf = (programs: readonly number[], wide: number) => {
   return { players, scene: new Scene(players, wide) };
 };
 /** The largest part of anybody that is where somebody else is, and who they are. */
-function most(programs: readonly number[], [W, H]: (typeof PICTURES)[number]): { share: number; who: string } {
-  const wide = W / H, { players, scene } = sceneOf(programs, wide), camera = new Camera(scene.seats, players, 17 + 6 * (scene.rows - 1));
+const most = (programs: readonly number[], picture: (typeof PICTURES)[number]) => mostOf(sceneOf(programs, picture[0] / picture[1]).scene, picture);
+function mostOf(scene: Scene, [W, H]: (typeof PICTURES)[number]): { share: number; who: string } {
+  const wide = W / H, players = scene.seats.map((s) => s.player), camera = new Camera(scene.seats, players, 17 + 6 * (scene.rows - 1));
   camera.aspect = wide;
   const shot = shotOf(camera.view(0, false));
   const drawn = scene.seats.map((seat) => {
@@ -50,7 +51,7 @@ function most(programs: readonly number[], [W, H]: (typeof PICTURES)[number]): {
 const BANDS: Record<string, number[]> = {
   "string quartet": [40, 40, 41, 42], "string quintet": [40, 40, 41, 42, 43], "piano quintet": [40, 40, 41, 42, 0], "brass quartet": [56, 56, 60, 57], "brass quintet": [56, 56, 60, 57, 58], "wind quintet": [73, 68, 71, 70, 60], "saxophone quartet": [64, 65, 66, 67],
   "flute, harp, viola": [73, 46, 41], "harp and strings": [46, 40, 40, 41, 42], "strings, bass and piano": [40, 40, 41, 42, 43, 0], "brass and piano": [56, 56, 60, 57, 58, 0], "wind octet": [68, 68, 71, 71, 60, 60, 70, 70],
-  "flute, piano, guitar, bass, drums": [73, 0, 24, 33, 128], "trumpet, trombone, tenor, bass, drums": [56, 57, 66, 33, 128], "tenor, piano, bass, drums": [66, 0, 43, 128], rock: [27, 27, 33, 128, 4], "tenor and drums": [66, 128],
+  "flute, piano, guitar, bass, drums": [73, 0, 24, 33, 128], "trumpet, trombone, tenor, bass, drums": [56, 57, 66, 33, 128], "tenor, piano, bass, drums": [66, 0, 43, 128], rock: [27, 27, 33, 128, 4], "tenor and drums": [66, 128], "toms, woodblocks, agogo, violin, drums": [117, 115, 113, 40, 128], "toms and piano": [117, 0], "agogo and flute": [113, 73],
   nine: [40, 40, 41, 42, 43, 60, 56, 57, 58], ten: [73, 73, 68, 68, 71, 71, 70, 70, 60, 60], twelve: [56, 56, 60, 57, 58, 40, 40, 41, 42, 43, 73, 71], "big band": [56, 56, 56, 57, 57, 65, 66, 66, 67, 0, 33, 128], "small orchestra": [73, 68, 71, 70, 60, 56, 57, 58, 46, 40, 40, 41, 42, 43],
   twenty: [73, 72, 68, 71, 70, 60, 56, 57, 58, 47, 46, 9, 40, 40, 41, 42, 43, 65, 24, 0],
 };
@@ -60,7 +61,7 @@ describe("the seats of a band", () => {
     for (const picture of PICTURES) { const { share, who } = most(programs, picture); expect(share, `${who} at ${picture[0]}`).toBeLessThan(0.1); }
   });
 
-  it("nobody lies on anybody in a hundred bands of four to thirteen, whoever comes together", { timeout: 60_000 }, () => {
+  it("nobody lies on anybody in a hundred bands of four to thirteen, whoever comes together", () => {
     let seed = 7;
     const any = (n: number) => { seed = (seed * 16807) % 2147483647; return seed % n; }, programs = Object.keys(RANGE).map(Number);
     for (let k = 0; k < 100; k++) {
@@ -68,11 +69,6 @@ describe("the seats of a band", () => {
       const { share, who } = most(band, PICTURES[k % 3]!);
       expect(share, `${who} of ${band} at ${PICTURES[k % 3]![0]}`).toBeLessThan(0.1);
     }
-  });
-
-  it("with every figure there is", () => {
-    const drawn = new Set(Object.keys(RANGE).map((p) => figureFor(Number(p))));
-    for (let program = 0; program <= 128; program++) expect(drawn, `${program}`).toContain(figureFor(program));
   });
 
   it("the same band keeps its seats, whoever rests and whatever it plays", () => {
@@ -88,6 +84,23 @@ describe("the seats of a band", () => {
     const three = sceneOf([40, 41, 42], 2).scene;
     expect(new Scene(bandOf([40, 41, 42, 43]), 2, three).seats).toHaveLength(4);
     expect(new Scene(bandOf([40, 73, 42]), 2, three).seats.map((s) => s.kind)).toEqual(["violin", "flute", "cello"]);
+  });
+
+  it.each([
+    ["bells", 112, 112, true], ["bells and a piano", 112, 0, true], ["bottles", 76, 76, true], ["choirs", 52, 52, true],
+    ["bottles and a violin", 76, 40, false], ["a vibraphone and a piano", 11, 0, false], ["kettledrums and a flute", 47, 73, false], ["recorders", 74, 74, false],
+  ] as const)("%s: a part that comes to have more notes has a larger instrument, and only if that lies on somebody do they sit anew", (_, one, other, anew) => {
+    const [low, high] = RANGE[one] as [number, number], mid = Math.round((low + high) / 2), few = [mid, mid + 1], many = [Math.max(0, low - 12), Math.min(127, high + 12)];
+    const band = (notes: number[]) => playersFrom([[one, notes], [other, one === other ? notes : [60, 72]], [33, [36, 43]]].flatMap(([program, pitches], voice) => (pitches as number[]).map((pitch, i): Sound => ({ id: voice * 100 + i, voice, program: program as number, pitch, at: i, hold: 0.8, release: 0.1, gain: 1, fades: 1 }))));
+    const moved = PICTURES.map((picture) => {
+      const wide = picture[0] / picture[1], before = new Scene(band(few), wide), after = new Scene(band(many), wide, before), { share, who } = mostOf(after, picture);
+      expect(after.seats.map((s) => s.key)).not.toEqual(before.seats.map((s) => s.key));
+      expect(share, `${who} at ${picture[0]}`).toBeLessThan(0.01);
+      // Fewer again: nobody goes back.
+      expect(new Scene(band(few), wide, after).seats.map((s) => s.at)).toEqual(after.seats.map((s) => s.at));
+      return after.seats.some((s, i) => s.at !== before.seats[i]!.at);
+    });
+    expect(moved.some(Boolean)).toBe(anew);
   });
 
   it("nobody runs to and fro while a window is drawn over a border", () => {
@@ -124,8 +137,8 @@ describe("the seats of a band", () => {
   it("whoever cannot stand has a chair, and a piano is left of everybody small", () => {
     for (const programs of Object.values(BANDS)) for (const [W, H] of PICTURES) {
       const { players, scene } = sceneOf(programs, W / H);
-      players.forEach((p, i) => { if (["cello", "tuba"].includes(kindOf(p))) expect(scene.seats[i]!.held.things.length).toBe(1); });
-      const piano = scene.seats.find((s) => s.kind === "grand"), small = scene.seats.filter((s) => !["grand", "keys", "mallets", "harp", "bass", "drums"].includes(s.kind));
+      players.forEach((p, i) => { if (instrumentOf(p).sits) expect(scene.seats[i]!.held.things.length).toBe(1); });
+      const piano = scene.seats.find((s) => s.kind === "grand"), small = scene.seats.filter((s) => !s.instrument.large);
       if (piano) for (const s of small) expect(s.place[3]!).toBeGreaterThanOrEqual(piano.place[3]!);
     }
   });

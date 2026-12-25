@@ -12,8 +12,6 @@ import {
   planRecordingExport,
 } from "../src/recording-export";
 import {
-  audioBufferToWavBase64,
-  audioBufferToWavBytes,
   audioBufferToWavBytesAsync,
   wavByteLength,
 } from "../src/wav-encoder";
@@ -78,8 +76,8 @@ describe("WAV encoding, sizes & export policy (#32)", () => {
     expect((wavBytes - 44) / (RATE * 2 * 2)).toBeCloseTo(131.07, 1);
   });
 
-  it("writes canonical mono/stereo 16-bit PCM WAV headers, interleaving, and clamping", () => {
-    const mono = Buffer.from(audioBufferToWavBase64(stubAudioBuffer([new Float32Array([0, 0.5, -0.5, 1])], 44100)), "base64");
+  it("writes canonical mono/stereo 16-bit PCM WAV headers, interleaving, and clamping", async () => {
+    const mono = Buffer.from(await audioBufferToWavBytesAsync(stubAudioBuffer([new Float32Array([0, 0.5, -0.5, 1])], 44100)));
     expect(mono.toString("ascii", 0, 4)).toBe("RIFF");
     expect(mono.toString("ascii", 8, 12)).toBe("WAVE");
     expect(mono.toString("ascii", 12, 16)).toBe("fmt ");
@@ -92,17 +90,14 @@ describe("WAV encoding, sizes & export policy (#32)", () => {
     expect(mono.readUInt32LE(4)).toBe(44);
     expect(mono.length).toBe(52);
 
-    const stereo = Buffer.from(
-      audioBufferToWavBase64(stubAudioBuffer([new Float32Array([0, 1, -1, 0.25]), new Float32Array([-1, 0, 0.75, -0.25])], 44100)),
-      "base64",
-    );
+    const stereo = Buffer.from(await audioBufferToWavBytesAsync(stubAudioBuffer([new Float32Array([0, 1, -1, 0.25]), new Float32Array([-1, 0, 0.75, -0.25])], 44100)));
     expect(stereo.readUInt16LE(22)).toBe(2);
     expect(stereo.readUInt32LE(28)).toBe(44100 * 4);
     expect(stereo.readUInt16LE(32)).toBe(4);
     expect(stereo.readInt16LE(44)).toBe(0);
     expect(stereo.readInt16LE(46)).toBe(-32768);
 
-    const clamped = Buffer.from(audioBufferToWavBase64(stubAudioBuffer([new Float32Array([1, -1, 2, -2])], 44100)), "base64");
+    const clamped = Buffer.from(await audioBufferToWavBytesAsync(stubAudioBuffer([new Float32Array([1, -1, 2, -2])], 44100)));
     expect([clamped.readInt16LE(44), clamped.readInt16LE(46), clamped.readInt16LE(48), clamped.readInt16LE(50)]).toEqual([
       32767, -32768, 32767, -32768,
     ]);
@@ -180,12 +175,10 @@ describe("WAV encoding, sizes & export policy (#32)", () => {
     const buf = sineBuffer(40_000, 2);
     const wavYields = counter();
     const asyncWav = await audioBufferToWavBytesAsync(buf, wavYields.yieldFn);
-    expect(Buffer.from(asyncWav).equals(Buffer.from(audioBufferToWavBytes(buf)))).toBe(true);
+    expect(Buffer.from(asyncWav).equals(Buffer.from(await audioBufferToWavBytesAsync(buf, async () => {})))).toBe(true);
     expect(asyncWav.length).toBe(wavByteLength(40_000, 2));
     expect(wavYields.count).toBe(2);
 
-    const monoBuf = sineBuffer(1234, 1);
-    expect(audioBufferToWavBase64(monoBuf)).toBe(await bytesToBase64Async(await audioBufferToWavBytesAsync(monoBuf)));
   });
 
   it("strudel widget export uses async export path and pickRecordingMime handles missing MediaRecorder", () => {
@@ -197,7 +190,7 @@ describe("WAV encoding, sizes & export policy (#32)", () => {
     expect(handler).toContain("await audioBufferToWavBytesAsync(decoded)");
     expect(handler).toContain("await bytesToBase64Async(bytes)");
     expect(handler).toContain("mimeType: plan.mimeType");
-    expect(SRC).not.toContain("audioBufferToWavBase64(");
+    expect(SRC).not.toContain("bytesToBase64("); // that one holds up the page
 
     // pickRecordingMime undeclared MediaRecorder guard (Audit finding 19)
     const CANDIDATES = /const RECORDING_MIME_CANDIDATES = (\[[\s\S]*?\n\]);/.exec(SRC)?.[1];

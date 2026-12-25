@@ -85,14 +85,27 @@ async function player(code, { routes = {}, args = {} } = {}) {
   check(await drawn.until(() => drawn.inFrame(() => globalThis.a?.vol > 0.05)), "visuals that are there from the start move to the music");
   await drawn.close();
 
+  /** All that is red in two seconds: lanes, words of the code, names under the Stage, and players on it. */
+  const red = (q) => q.inFrame(async () => {
+    const lanes = new Set(), words = new Set(), names = new Set(), players = new Set();
+    for (const end = performance.now() + 2100; performance.now() < end; await new Promise(requestAnimationFrame)) {
+      for (const lane of document.querySelectorAll(".lane")) if ([...lane.querySelectorAll(".lit")].some((path) => path.getAttribute("d"))) lanes.add(lane.querySelector(".name").innerText.trim());
+      for (const range of CSS.highlights?.get("sounding") ?? []) words.add(String(range));
+      for (const name of document.querySelectorAll(".stage-name.lit")) names.add(name.innerText.split("\n")[0].trim());
+      for (const player of document.querySelector(".stage")?.stage?.state.players ?? []) if (player.sounds.length) players.add(player.id);
+    }
+    return Object.entries({ lanes, words, names, players }).map(([what, all]) => `${what}: ${[...all].sort().join(", ")}`).join("; ");
+  });
   // The server of a sound has it no more, or cannot be reached. The tones beside it play.
   for (const [how, answer] of [["a server that has a sound no more", (route) => route.fulfill({ status: 404, headers: { "access-control-allow-origin": "*" }, body: "no" })], ["a server that cannot be reached", (route) => route.abort()]]) {
-    const q = await player(`stack(note("c4 e4").s("gm_flute"), s("bd*2"), note("a3*4").s("sine").gain(.3))`, { routes: { "**/*": (route) => (/^(127\.0\.0\.1|localhost)$/.test(new URL(route.request().url()).hostname) ? route.continue() : answer(route)) } });
+    const q = await player(`tune: note("c4 e4").s("gm_flute")\nbeat: s("bd triangle")\ntone: note("a3*4").s("sine").gain(.3)`, { routes: { "**/*": (route) => (/^(127\.0\.0\.1|localhost)$/.test(new URL(route.request().url()).hostname) ? route.continue() : answer(route)) } });
     const said = () => q.inFrame(() => { const line = document.getElementById("mistake"); return line.hidden ? "" : line.textContent; });
     await q.until(async () => /could not be fetched/.test(await said()), 12000);
     await sleep(2500);
     check(/could not be fetched, so silent: (?=.*gm_flute)(?=.*bd)/.test(await said()) && (await q.playing()) && (await q.peak(500)) > 0.05, `${how} is named, and stays named while the rest plays`, await said());
     check(/could not be fetched: (?=[^.]*gm_flute)(?=[^.]*bd)[^.]*\. The pattern is running/.test(await q.told()), "to the model as well");
+    const lit = await red(q);
+    check(lit === "lanes: beat, tone; words: 4, a3, sine, triangle; names: sine, triangle; players: sine keys, triangle keys", "and what is silent is red nowhere: not its notes, its words, its name or its player", lit);
     await q.close();
   }
 
@@ -100,23 +113,30 @@ async function player(code, { routes = {}, args = {} } = {}) {
     // It comes at the second try, a quarter of a minute later. And one that fails only when nobody plays any more.
     let there = false;
     const tone = () => { const rate = 44100, bytes = Buffer.alloc(44 + rate); bytes.write("RIFF", 0); bytes.writeUInt32LE(36 + rate, 4); bytes.write("WAVEfmt ", 8); [16, 1 | (1 << 16), rate, 2 * rate, 2 | (16 << 16)].forEach((x, i) => bytes.writeUInt32LE(x, 16 + 4 * i)); bytes.write("data", 36); bytes.writeUInt32LE(rate, 40); for (let i = 0; i < rate / 2; i++) bytes.writeInt16LE(Math.round(20000 * Math.sin((2 * Math.PI * 330 * i) / rate)), 44 + 2 * i); return bytes; };
-    const headers = { "access-control-allow-origin": "*" }, list = `samples({ ${["one", "slow"].map((name) => `${name}: 'https://raw.githubusercontent.com/test/${name}.wav'`).join(", ")} })\nsetcps(1)\n`;
-    const q = await player(`${list}stack(s("one*2"), note("a3*4").s("sine").gain(.1))`, { routes: {
-      "**/test/one.wav": (route) => route.fulfill(there ? { headers, contentType: "audio/wav", body: tone() } : { headers, status: 404, body: "no" }),
+    const headers = { "access-control-allow-origin": "*" }, list = `samples({ ${["marimba", "slow"].map((name) => `${name}: 'https://raw.githubusercontent.com/test/${name}.wav'`).join(", ")} })\nsetcps(1)\n`;
+    const q = await player(`${list}wood: s("marimba*2")\ntone: note("a3*4").s("sine").gain(.1)`, { routes: {
+      "**/test/marimba.wav": (route) => route.fulfill(there ? { headers, contentType: "audio/wav", body: tone() } : { headers, status: 404, body: "no" }),
       "**/test/slow.wav": async (route) => { await sleep(4000); await route.fulfill({ headers, status: 404, body: "no" }).catch(() => {}); },
     } });
     const said = () => q.inFrame(() => { const line = document.getElementById("mistake"); return line.hidden ? "" : line.textContent; }), times = async (what) => (await q.told()).split(what).length - 1;
-    await q.until(async () => /silent: one$/.test(await said()), 12000);
-    const named = await said();
+    await q.until(async () => /silent: marimba$/.test(await said()), 12000);
+    const named = await said(), silent = await red(q);
     there = true;
-    const gone = await q.until(async () => (await said()) === "", 25000), heard = await times("are heard from now on: one"), missed = await times("could not be fetched: one");
-    check(/silent: one$/.test(named) && gone && heard === 1 && missed === 1, "a sound that comes at the second try is taken off the line, and the model hears it once", JSON.stringify([named, gone, heard, missed]));
+    const gone = await q.until(async () => (await said()) === "", 25000), heard = await times("are heard from now on: marimba"), missed = await times("could not be fetched: marimba");
+    check(/silent: marimba$/.test(named) && gone && heard === 1 && missed === 1, "a sound that comes at the second try is taken off the line, and the model hears it once", JSON.stringify([named, gone, heard, missed]));
+    const back = await red(q);
+    check(!/wood|marimba/.test(silent) && /lanes: tone, wood; .*marimba.*names: .*wood.*players: marimba/.test(back), "and only then it is red", JSON.stringify([silent, back]));
     await q.run(`${list}stack(s("slow*2"), note("a3*4").s("sine").gain(.1))`);
     await sleep(500);
     await q.frame().click("#play-btn");
     await sleep(5500);
     const after = await q.inFrame(() => [globalThis.__player.playing, document.getElementById("status").textContent, document.getElementById("mistake").hidden]);
     check(JSON.stringify(after) === '[false,"Ready",true]' && (await times("could not be fetched: slow")) === 0, "what fails after Stop is not reported, and the page does not say that it plays", JSON.stringify(after));
+    // The same name with another file behind it, which is there.
+    await q.run(`samples({ slow: 'https://raw.githubusercontent.com/test/marimba.wav' })\nsetcps(1)\nwood: s("slow*2")`);
+    await q.until(q.playing);
+    const other = await red(q);
+    check(/^lanes: wood; words: .*slow/.test(other), "a sound that gets a file that is there is red again", other);
     await q.close();
   }
 
@@ -265,6 +285,26 @@ note("c3 e3").s('sawtooth').pianoroll()`);
     check(heard > 0.1 && there, `the bands hear the music behind ${visuals}`, `${heard.toFixed(2)}, shader ${there}`);
     await p.close();
   }
+}
+
+{
+  // While somebody looks, the clock of the sound goes on after Stop, however long: WebKit takes a second to set going one that
+  // has stood for half a minute, and the beats of that second are lost. Where nobody looks it stands.
+  const p = await player(`s("bd*2")`, { args: { autoplay: false } }), clock = () => p.inFrame(() => globalThis.__peakOf.map((context) => context.state).join());
+  await p.until(() => p.inFrame(() => !!globalThis.__player && !document.getElementById("play-btn").disabled));
+  const press = async () => (await p.frame().$("#play-btn")).click();
+  await press();
+  await p.until(p.playing);
+  await sleep(1000);
+  await press();
+  await sleep(9000);
+  const seen = await clock();
+  await p.page.evaluate(() => { document.querySelector("iframe").style.marginTop = "9000px"; });
+  const stands = await p.until(async () => (await clock()) === "suspended", 15_000);
+  await p.page.evaluate(() => { document.querySelector("iframe").style.marginTop = ""; });
+  const again = await p.until(async () => (await clock()) === "running", 3000);
+  check(seen === "running" && stands && again, "the clock of a player that has stopped goes on while somebody looks, stands when nobody does, and goes again before Play is pressed", JSON.stringify({ seen, stands, again }));
+  await p.close();
 }
 
 await browser.close();

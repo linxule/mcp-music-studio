@@ -7,7 +7,6 @@ import type { PlannedVoice } from "../score/perform";
 import type { Sound } from "../score/sounds";
 import { DRUMS } from "../sound/gm";
 import { seats } from "../sound/seats";
-import type { FigureKind } from "./figures";
 import { labelOf, shortName } from "./labels";
 
 export interface StageNote {
@@ -25,6 +24,9 @@ export interface StageNote {
   plucked?: true;
 }
 
+/** Whether any of them sound together, and not only for a moment, as one goes over into the next. */
+export const inChords = (notes: readonly StageNote[]) => notes.some((n, i) => i > 0 && n.start < notes[i - 1]!.end - 0.1);
+
 export interface Player {
   /** The part it plays (see `partKey`): the same whatever it plays on, and whatever is arranged around it. */
   id: string;
@@ -34,9 +36,10 @@ export interface Player {
   label: string;
   /** It is the part's own name, to be shown as it is written. */
   named: boolean;
-  figure: FigureKind;
   /** Sorted by start. */
   notes: StageNote[];
+  /** Of a pattern `notes` are only a page. This is every page so far that brought a new pitch, or the first chord, one after another: by it their figure is made. */
+  met?: StageNote[];
   low: number;
   high: number;
   /** The longest note, which bounds how far back a sounding note can have started. */
@@ -45,45 +48,9 @@ export interface Player {
   parts: string[];
   /** From -1 at the left to 1 at the right, as it is heard. */
   seat: number;
-  /** Of a harpist: the key of the piece, in sharps or (below zero) flats. It says which string has the note. */
+  /** The key of the piece, in sharps or (below zero) flats: a harp has its strings tuned to it. */
   fifths?: number;
 }
-
-/** GM program → the figure that draws it. Anything without its own figure plays on a keyboard with its name on the screen. */
-export function figureFor(program: number): FigureKind {
-  if (program === DRUMS) return "drums";
-  if (program <= 3 || program === 6) return "grand";
-  if (program >= 9 && program <= 15) return "mallets";
-  if (program === 24 || program === 25 || (program >= 104 && program <= 107)) return "guitar";
-  if (program >= 26 && program <= 31) return "guitar";
-  if (program >= 33 && program <= 39) return "ebass";
-  if (program === 32 || (program >= 40 && program <= 45) || (program >= 48 && program <= 51) || program === 110) return "bowed";
-  if (program === 108 || program === 112 || program === 114) return "mallets";
-  if (program === 72 || program === 73) return "flute";
-  if (program === 78) return "whistle";
-  if (program === 71) return "clarinet";
-  if (program >= 64 && program <= 67) return "sax";
-  if (program === 68 || program === 69) return "oboe";
-  if (program === 70) return "bassoon";
-  if (program === 46) return "harp";
-  if (program === 56 || program === 59 || program === 61) return "trumpet";
-  if (program === 57) return "trombone";
-  if (program === 58) return "tuba";
-  if (program === 60) return "horn";
-  if (program === 113 || (program >= 115 && program <= 119)) return "drums";
-  return "keys";
-}
-
-/** Which member of the violin family a bowed program draws. */
-export function bowedKind(program: number): "violin" | "viola" | "cello" | "bass" {
-  if (program === 40 || program === 110) return "violin";
-  if (program === 41) return "viola";
-  if (program === 43 || program === 32) return "bass";
-  return "cello";
-}
-
-/** Is it an electric guitar (a solid body) rather than an acoustic one? */
-export const isElectric = (program: number) => program >= 26 && program <= 31;
 
 export type Voice = Pick<PlannedVoice, "id" | "name" | "over" | "band" | "brace">;
 
@@ -133,8 +100,8 @@ const takesStaves = (program: number) => program <= 21 || program === 23 || prog
 const whose = (name: string) =>
   name.replace(/\b(?:[rl]\.? ?h|(?:right|left)(?:[ -]hand)?)\b/gi, "").replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "").replace(/^\p{L}?\d*$/u, "");
 
-/** A violin that plucks or trembles is the same violin. */
-const VIOLINS = [40, 41, 42, 43];
+/** A violin that plucks or trembles is the same violin, and so is a fiddle, or a section of them. */
+const VIOLINS = [40, 41, 42, 43, 110, 48, 49, 50, 51];
 const WAYS_TO_PLAY_ONE = [44, 45];
 
 const unnamed = (sounds: readonly Sound[]): Voice[] =>
@@ -185,7 +152,7 @@ export function playersFrom(sounds: readonly Sound[], silent: (voice: number) =>
         const instrument = labelOf(program);
         p = {
           id: here.size ? `${key} ${program}` : key, program, label: !name ? instrument : here.size ? `${name} (${instrument})` : name, named: name !== "", names: new Set(), brace: voice.brace,
-          figure: figureFor(program), notes: [], low: Infinity, high: -Infinity, longest: 0, parts: [key], seat: chairs.get(v) ?? 0,
+          notes: [], low: Infinity, high: -Infinity, longest: 0, parts: [key], seat: chairs.get(v) ?? 0,
         };
         players.push(p);
       }
@@ -211,7 +178,7 @@ export function playersFrom(sounds: readonly Sound[], silent: (voice: number) =>
 }
 
 /** Where the music is. `begun`: this piece has been heard, whether or not it is playing now. */
-export interface Position { t: number; running: boolean; begun: boolean; /** Paused, nothing is lit: so it is with the code and the lanes of a pattern, which the band stands over. */ dark?: boolean }
+export interface Position { t: number; running: boolean; begun: boolean; /** Paused, nothing is lit: so it is with the code and the lanes of a pattern, which the band stands over. */ dark?: boolean; /** The piece has come to its end: what sounded last dies away. */ over?: boolean }
 
 /** Nothing has sounded yet, or the music is back at its beginning. Paused anywhere else, a score stands on the notes it stopped at. */
 export const waiting = ({ t, running, begun, dark = false }: Position) => !running && (dark || !(begun && t > 0));

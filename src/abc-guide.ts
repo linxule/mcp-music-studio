@@ -3,6 +3,8 @@
 // Extracted from server.ts for shared use by local server + Cloudflare Worker.
 // =============================================================================
 
+import { INSTRUMENTS } from "./music-logic.js";
+
 export const ABC_GUIDE_TOPICS = [
   "instruments",
   "drums",
@@ -15,50 +17,20 @@ export const ABC_GUIDE_TOPICS = [
 
 export type AbcGuideTopic = (typeof ABC_GUIDE_TOPICS)[number];
 
+/** All 128, from the table that the player reads them by: in eights, as General MIDI has them. */
+const families = (): string => {
+  const names = Object.entries(INSTRUMENTS).sort((a, b) => a[1] - b[1]).map(([name, program]) => `${program} ${name}`);
+  return ["Piano", "Chromatic Percussion", "Organ", "Guitar", "Bass", "Strings", "Ensemble", "Brass", "Reed", "Pipe", "Synth Lead", "Synth Pad", "Synth Effects", "From many countries", "Percussive", "Noises"]
+    .map((family, i) => `## ${family} (${8 * i}-${8 * i + 7})\n${names.slice(8 * i, 8 * i + 4).join(" | ")}\n${names.slice(8 * i + 4, 8 * i + 8).join(" | ")}`).join("\n\n");
+};
+
 export const ABC_GUIDES: Record<AbcGuideTopic, string> = {
   instruments: `# General MIDI Instruments
 
 Use %%MIDI program N in ABC notation to set the instrument for a voice.
 The instrument parameter on play-sheet-music sets the default for the main voice.
 
-## Piano & Chromatic Percussion (0-15)
-0 Acoustic Grand Piano | 1 Bright Acoustic Piano | 4 Electric Piano 1 | 6 Harpsichord
-8 Celesta | 9 Glockenspiel | 10 Music Box | 11 Vibraphone | 12 Marimba | 13 Xylophone
-
-## Organ (16-23)
-16 Hammond Organ | 19 Church Organ | 20 Reed Organ | 21 Accordion | 22 Harmonica
-
-## Guitar (24-31)
-24 Acoustic Guitar (Nylon) | 25 Acoustic Guitar (Steel) | 26 Electric Guitar (Jazz)
-27 Electric Guitar (Clean) | 29 Overdriven Guitar | 30 Distortion Guitar
-
-## Bass (32-39)
-32 Acoustic Bass | 33 Electric Bass (Finger) | 34 Electric Bass (Pick) | 36 Slap Bass
-
-## Strings (40-49)
-40 Violin | 41 Viola | 42 Cello | 43 Contrabass | 44 Tremolo Strings
-45 Pizzicato Strings | 46 Orchestral Harp | 48 String Ensemble 1
-
-## Brass (56-63)
-56 Trumpet | 57 Trombone | 58 Tuba | 59 Muted Trumpet | 60 French Horn
-61 Brass Section
-
-## Reed (64-71)
-64 Soprano Sax | 65 Alto Sax | 66 Tenor Sax | 67 Baritone Sax
-68 Oboe | 69 English Horn | 70 Bassoon | 71 Clarinet
-
-## Pipe (72-79)
-73 Flute | 74 Recorder | 75 Pan Flute | 76 Blown Bottle | 78 Whistle | 79 Ocarina
-
-## Synth (80-103)
-80 Square Lead | 81 Sawtooth Lead | 88 New Age Pad | 89 Warm Pad | 94 Halo Pad
-
-## Ethnic (104-111)
-104 Sitar | 105 Banjo | 106 Shamisen | 107 Koto | 108 Kalimba
-109 Bagpipe | 110 Fiddle | 111 Shanai
-
-## Percussive (112-119)
-114 Steel Drums | 115 Woodblock | 116 Taiko Drum
+${families()}
 
 ## Instrument Combos That Work Well
 - Jazz combo: Piano(0) + Acoustic Bass(32) + Drums
@@ -181,7 +153,7 @@ C-C    tie (same pitch)
 !p! !pp! !f! !ff! !mf! !mp! !sfz!    dynamics
 !<(! !<)!  !>(! !>)!                  hairpins, opening and closing
 .C = staccato   !accent!  !tenuto!  !marcato!  !fermata!
-!trill! !mordent! !uppermordent! !turn! !roll! (~C)   ornaments
+!trill! !mordent! !uppermordent! !turn! !roll! (~C)   ornaments; on drums and timpani !trill! is a roll
 All of these are played, not only printed.
 
 ## Lyrics

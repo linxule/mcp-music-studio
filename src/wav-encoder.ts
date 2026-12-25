@@ -1,4 +1,4 @@
-import { bytesToBase64, timeSlicer } from "./bytes-to-base64";
+import { timeSlicer } from "./bytes-to-base64";
 
 /** The canonical PCM header: RIFF + fmt + data chunk headers. */
 export const WAV_HEADER_BYTES = 44;
@@ -10,27 +10,13 @@ export function wavByteLength(frames: number, channels: number): number {
   return WAV_HEADER_BYTES + frames * channels * BYTES_PER_SAMPLE;
 }
 
-/**
- * Encode an AudioBuffer as a base64 WAV string (16-bit PCM).
- */
-export function audioBufferToWavBase64(buffer: AudioBuffer): string {
-  return bytesToBase64(audioBufferToWavBytes(buffer));
-}
-
-/** Encode an AudioBuffer as WAV bytes (16-bit PCM). */
-export function audioBufferToWavBytes(buffer: AudioBuffer): Uint8Array {
-  const { view, bytes, channels } = startWav(buffer);
-  writeFrames(view, channels, 0, buffer.length);
-  return bytes;
-}
-
 /** Frames interleaved between checks of the time budget. */
 const FRAMES_PER_SLICE = 16384;
 
 /**
- * audioBufferToWavBytes() for long recordings: the interleave loop yields to
+ * Encode an AudioBuffer as WAV bytes (16-bit PCM). The interleave loop yields to
  * the event loop between time slices, so the frame keeps painting and taking
- * input while minutes of audio are encoded. Same bytes.
+ * input while minutes of audio are encoded.
  */
 export async function audioBufferToWavBytesAsync(
   buffer: AudioBuffer,

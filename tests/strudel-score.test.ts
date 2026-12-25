@@ -72,7 +72,8 @@ describe("the server, before anybody plays it", () => {
 });
 
 describe("a score that goes round", () => {
-  const plan = (body: string, head = "M:4/4\nL:1/4\nQ:1/4=60\nK:C") => { const p = planOf(`X:1\n${head}\n${body}\n`); return { bars: p.bars, round: +p.round.toFixed(3), first: +(p.sounds[0]!.at - p.begins).toFixed(3) }; };
+  /** `first`: when the note that is written first is heard. */
+  const plan = (body: string, head = "M:4/4\nL:1/4\nQ:1/4=60\nK:C") => { const p = planOf(`X:1\n${head}\n${body}\n`); return { bars: p.bars, round: +p.round.toFixed(3), first: +(p.sounds.reduce((a, b) => (b.id < a.id ? b : a)).at - p.begins).toFixed(3) }; };
   it.each<[string, string, string | undefined, ReturnType<typeof plan>]>([
     ["whole bars", "CDEF|G4|]", undefined, { bars: 2, round: 8, first: 0 }],
     ["a last bar that is short is filled up", "CDEF|G2|]", undefined, { bars: 2, round: 8, first: 0 }],
@@ -116,6 +117,7 @@ describe("a score that goes round", () => {
       expect(p.bars).toBe(bars.length * (again ? 2 : 1));
       expect(p.round).toBeCloseTo(4 * p.bars * beat, 6);
       for (const s of p.sounds) expect(s.at - p.begins).toBeGreaterThan(-1e-6), expect(s.at - p.begins).toBeLessThan(p.round);
+      expect(p.sounds.map((s) => s.at)).toEqual(p.sounds.map((s) => s.at).sort((a, b) => a - b));
       // The pickup leads into the first bar line when that comes round again.
       const early = pickup.length - 1;
       for (let i = 0; i < early; i++) expect(p.sounds.some((s) => Math.abs(s.at - p.begins - (p.round - (early - i) * beat)) < 1e-6)).toBe(true);

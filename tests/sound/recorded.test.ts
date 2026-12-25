@@ -79,13 +79,18 @@ describe("the recording for a note", () => {
 function played(sample: Parameters<typeof strike>[2], sound: Partial<Parameters<typeof strike>[3]>, when: number, now: number, options = {}) {
   const asked = { start: 0, offset: 0, stop: 0, when: 0, speed: 1, loop: null as null | [number, number], through: null as any, open: NaN };
   const param = (value = 0) => ({ value, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} });
+  let ended = () => {};
   const gain = param(1); // as the browser makes it; what is set for later has not changed it yet
   const source: any = { playbackRate: param(), connect: (to: unknown) => ((asked.through = to), to), start: (at: number, offset: number) => Object.assign(asked, { start: at, offset, open: gain.value }), stop: (at: number) => (asked.stop = at) };
-  const { when: said } = strike({ currentTime: now, createBufferSource: () => source, createGain: () => ({ gain, connect: (to: unknown) => to }), createBiquadFilter: () => ({ frequency: param(), connect: (to: unknown) => to }), sampleRate: 48_000 } as any,
+  const { when: said } = strike({ currentTime: now, createBufferSource: () => Object.assign(source, { addEventListener: (_: "ended", then: () => void) => { ended = then; } }), createGain: () => ({ gain, connect: (to: unknown) => to }), createBiquadFilter: () => ({ frequency: param(), connect: (to: unknown) => to }), sampleRate: 48_000 } as any,
     {} as AudioNode, sample, { pitch: 60, hold: 1, release: 0.5, gain: 1, fades: 1, ...sound }, when, options);
   if (source.loop) asked.loop = [source.loopStart, source.loopEnd];
   asked.speed = source.playbackRate.value;
   asked.when = said;
+  // Its samples can go when it is over, whoever still has the note.
+  expect(source.buffer).toBe(sample.buffer);
+  ended();
+  expect(source.buffer).toBeNull();
   return asked;
 }
 

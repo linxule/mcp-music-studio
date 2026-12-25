@@ -47,6 +47,11 @@ const errors = [];
 page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 page.on("pageerror", (e) => errors.push(String(e)));
 
+// The first change is asked for while the player is still loading: Strudel comes only after it.
+let arrive;
+const asked = new Promise((resolve) => (arrive = resolve));
+await page.route(/\/engine\//, async (route) => { await asked; await route.continue(); });
+
 const res = await page.goto(`${ORIGIN}/play?c=${b64(SEED)}&title=${encodeURIComponent("WebMCP check")}`);
 check(res.status() === 200, "/play answers 200", `/play answered ${res.status()}`);
 check(await page.evaluate(() => !!document.modelContext), "document.modelContext exists in this Chromium", "no document.modelContext: is the flag on?");
@@ -120,7 +125,10 @@ check(state?.playback === "stopped", "nothing plays until asked", `playback: ${s
 const stale = await run("set-pattern", { instanceId: state.instanceId, expectedRevision: state.revision + 9, code: NEXT });
 check(stale?.isError === true && /revision/i.test(stale?.error ?? ""), `a stale revision is a readable result: ${String(stale?.error).slice(0, 70)}`, `stale: ${JSON.stringify(stale)}`);
 
-const staged = await run("set-pattern", { instanceId: state.instanceId, expectedRevision: state.revision, code: NEXT });
+const staging = run("set-pattern", { instanceId: state.instanceId, expectedRevision: state.revision, code: NEXT });
+await sleep(500);
+arrive();
+const staged = await staging;
 check(staged?.args?.code?.includes("hh*8") && staged.revision > state.revision, `set-pattern staged it (rev ${staged?.revision}), still stopped: ${staged?.playback}`, `staged: ${JSON.stringify(staged).slice(0, 200)}`);
 
 const frame = page.frames().find((f) => f.url().includes("/widget/strudel"));

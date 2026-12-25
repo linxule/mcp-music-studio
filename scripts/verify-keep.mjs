@@ -311,8 +311,69 @@ if (real) {
   check("once is once: the last note rings out", score.ring[1] > -60 && score.ring[2] < score.ring[1] - 6, score.ring.map(Math.round).join(" dB, then "));
   check("it is quick, and at once when it is known", score.first < 8000 && score.again < 300, `${Math.round(score.first)} ms with slow files, then ${Math.round(score.again)}`);
   check("it says what is wrong with a name or a tune, and gives up on one that never ends", /a sound already/.test(score.errors[0]) && /no notes/.test(score.errors[1]) && /cannot be the name/.test(score.errors[2]) && score.endless[0] !== "went on" && score.endless[1] < 6000, [...score.errors, ...score.endless].join(" | "));
+  // Which recordings were let go shows in what has to be played once more.
+  const kept = await other.tab.evaluate(async () => {
+    const tune = 'setcps(1)\nawait score("kept", `X:1\nM:4/4\nL:1/4\nK:C\nV:1 name="Violin"\nCDEF|]\n`, { room: false })\ns("kept").loopAt(1)', none = 'setcps(1)\ns("~")', { OfflineAudioContext: Real } = window;
+    let made = 0;
+    window.OfflineAudioContext = class extends Real { constructor(...how) { super(...how); made++; } };
+    const runs = async (code) => { const before = made; await evaluated(code); return made - before; };
+    try {
+      const first = await runs(tune);
+      engine.rest();
+      const back = await runs(tune);
+      await runs(none), engine.rest();
+      const gone = await runs(tune);
+      // It plays, and other code has only been run.
+      await engine.play(await evaluated(tune)), await runs(none), engine.rest();
+      const plays = await runs(tune);
+      await runs(none), engine.stop(), engine.rest();
+      return { first, back, gone, plays, stopped: await runs(tune) };
+    } finally { window.OfflineAudioContext = Real; }
+  });
+  check("a score is kept for the code that has it and for the piece that plays, and let go when neither has it", kept.first > 0 && kept.back === 0 && kept.gone > 0 && kept.plays === 0 && kept.stopped > 0, `played again ${JSON.stringify(kept)}`);
   check("no problems", !score.problems.length && !other.errors.length, [...score.problems, ...other.errors].join("; "));
   await other.tab.close();
+
+  // Somebody edits a note while it plays, and once more before that one's recording is there; then a code with a mistake at its end.
+  const far = await open({ slow: 2000 });
+  const live = await far.tab.evaluate(async () => {
+    const wait = (ms) => new Promise((done) => setTimeout(done, ms)), { audio, output } = engine, ear = audio.createScriptProcessor(1024, 2, 1), silent = new GainNode(audio, { gain: 0 }), heard = [];
+    ear.onaudioprocess = ({ inputBuffer }) => heard.push(inputBuffer.getChannelData(0).slice());
+    output.connect(ear).connect(silent).connect(audio.destination);
+    /** All that is heard from here on until `during` is over: its longest hole in ms, and how loud each of these notes is in it. */
+    const listen = async (during) => {
+      const from = heard.length; await during(); await wait(100);
+      const all = heard.slice(from), x = new Float32Array(all.length * 1024), rate = audio.sampleRate, size = Math.round(rate / 100); all.forEach((it, i) => x.set(it, i * 1024));
+      let [hole, now] = [0, 0]; for (let i = 0; i + size <= x.length; i += size) { now = x.subarray(i, i + size).some((v) => Math.abs(v) > 0.004) ? 0 : now + 10; hole = Math.max(hole, now); }
+      // In stretches of 40 ms, for a violin is not on its pitch to the hertz.
+      const some = Math.round(rate / 25), tone = (midi) => {
+        const w = (2 * Math.PI * 440 * 2 ** ((midi - 69) / 12)) / rate;
+        let sum = 0;
+        for (let from = 0; from + some <= x.length; from += some) { let [re, im] = [0, 0]; for (let i = 0; i < some; i++) { const v = x[from + i] * Math.sin((Math.PI * i) / some) ** 2; re += v * Math.cos(w * i), im += v * Math.sin(w * i); } sum += re * re + im * im; }
+        return Math.round(10 * Math.log10((sum * some) / x.length / some ** 2 + 1e-12));
+      };
+      return { hole, seconds: +(x.length / rate).toFixed(1), g: tone(79), a: tone(81), b: tone(83), d: tone(86) };
+    };
+    const code = (third, end = "") => `setcps(1)\nawait score("line", \`X:1\nM:4/4\nL:1/4\nQ:1/4=240\nK:C\nV:1 name="Violin"\nce${third}e|]\n\`, { room: false })\ns("line").loopAt(1).chop(4)${end}`;
+    await engine.play(await evaluated(code("g"))), await wait(500);
+    const as = await listen(() => wait(2000)), first = new AbortController();
+    let took = 0;
+    const edited = await listen(async () => {
+      void engine.evaluate(code("a"), { signal: first.signal });
+      await wait(400), first.abort();
+      const t = performance.now(), piece = await evaluated(code("b"));
+      took = performance.now() - t;
+      await engine.play(piece);
+    });
+    const after = await listen(() => wait(2000));
+    let wrong; const mistake = await listen(async () => { wrong = !(await engine.evaluate(code("d'", "\nnope()"))).ok; await wait(3000); });
+    engine.stop();
+    return { as, edited, after, mistake, wrong, took: Math.round(took) };
+  });
+  const said = JSON.stringify(live);
+  check("a score that is edited while it plays goes on until its new recording is here, also when it is edited twice", live.took > 1900 && live.as.hole <= 60 && live.edited.hole <= 60 && live.after.hole <= 60, said);
+  check("then it has the note of the last edit, and never that of one before, or of a code with a mistake", live.wrong && live.after.b > Math.max(live.after.g + 15, live.after.a + 2) && live.edited.a < live.edited.g - 20 && live.mistake.b > live.mistake.d + 20 && live.mistake.hole <= 60, `${live.mistake.seconds} s with a mistake`);
+  await far.tab.close();
 }
 
 console.log("── Files");

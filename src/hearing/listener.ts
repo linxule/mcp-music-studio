@@ -7,6 +7,7 @@
  * Of a pattern on a slow device `parts` may be empty: there was time for the whole and not for each.
  */
 import { HEARING_JS } from "../generated/hearing-js.js";
+import { channelsOf } from "../sound/give-back.js";
 import type { Samples } from "../sound/samples.js";
 import type { Bars, Heard, Written } from "./heard.js";
 import { barsOf, notesOf, partsOf, RATE, secondsOf as lengthOf, soundOf, type Playable } from "./score.js";
@@ -23,9 +24,7 @@ export interface Options {
 const MOST = 20_000;
 /**
  * And this much music, in seconds of all parts together: four minutes of a quartet, one of an orchestra, and on what is
- * held in the hand a third of it. What notes are looked for in stays until the end, some 80 KB a second for each part, and
- * what was rendered until the browser clears it away. Measured in Chromium: three minutes of a quartet took 700 MB for a
- * moment, 270 of them in use.
+ * held in the hand a third of it. What notes are looked for in stays until the end, some 80 KB a second for each part.
  */
 const mostPartSeconds = () => (globalThis.matchMedia?.("(pointer: coarse)").matches ? 320 : 960);
 
@@ -80,10 +79,11 @@ function until({ at, numbers }: Bars, seconds: number): Bars {
 }
 
 async function heardBy(listening: Listening, signal: AbortSignal | undefined, work: () => Promise<Heard | null>): Promise<Heard | null> {
-  const stop = () => listening.stop();
+  let stop!: () => void;
+  const given = new Promise<null>((done) => { stop = () => { listening.stop(); done(null); }; });
   signal?.addEventListener("abort", stop, { once: true });
   try {
-    return signal?.aborted ? null : await Promise.race([work(), new Promise<null>((done) => signal?.addEventListener("abort", () => done(null), { once: true }))]);
+    return signal?.aborted ? null : await Promise.race([work(), given]);
   } finally {
     signal?.removeEventListener("abort", stop);
     stop();
@@ -152,7 +152,7 @@ export async function hearPattern<N extends Note, P extends Piece<N>>(engine: Re
   signal?.addEventListener("abort", stop, { once: true });
   const render = async (what: P) => {
     const buffer = await engine.render(what, { from, to, cps, sampleRate: RATE, tailSeconds: TAIL, signal: late.signal }).catch((error: unknown) => { if (!late.signal.aborted) throw error; });
-    return buffer && Array.from({ length: Math.min(2, buffer.numberOfChannels) }, (_, c) => buffer.getChannelData(c).slice());
+    return buffer && channelsOf(buffer).slice(0, 2);
   };
   try {
     return await heardBy(listening, signal, async () => {

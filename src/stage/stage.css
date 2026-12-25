@@ -16,23 +16,29 @@
 .stage.near:not(.placed) .stage-picture { mask: linear-gradient(transparent, #000 7% 93%, transparent), linear-gradient(to right, transparent, #000 4% 96%, transparent); mask-composite: intersect; }
 
 /* ---- The caption ---- */
+/* A name, and what can be done with whoever has it. Without room for all of it, it goes on in the next line, and begins where the first one did. */
 .stage-caption { position: relative; margin-left: var(--margin); line-height: 26px; }
-.stage-caption > :not(:empty, [hidden]) { margin-right: 1.4em; }
-.stage-who:not(.under) { display: inline-flex; flex-wrap: wrap; }
+.stage-caption, .stage-who:not(.under), .stage-who:not(.under) .stage-name { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 1.4em; }
+.stage-caption > :empty:not(.stage-who) { display: none; }
+/* Its line is there before the names are, and nothing moves when they come. */
+.stage-who:not(.under) { min-height: 26px; padding-top: 4px; }
+.stage.close .stage-who { padding-top: 0; line-height: inherit; }
+.stage-who:not(.under) .whose { margin-right: -0.75em; }
 .stage-name { white-space: nowrap; color: var(--ink); }
 .stage-name.lit { color: var(--sound-word); }
-.stage-caption .stage-name:not(:last-child) { margin-right: 1.4em; }
-.stage-name .press { margin-left: 1.4em; color: var(--quiet); }
+.stage-name .press { color: var(--quiet); }
 /* Each under its own instrument, as part of the drawing: when that gives way to the music, they are the first to go. */
 .stage-room.named { padding-bottom: 26px; }
 .stage-who.under { position: absolute; inset: auto 0 0; height: 26px; line-height: 26px; opacity: calc((var(--small, 1) - 0.8) * 6); }
+/* Not seen and not pressed until they have their places. (Without `visibility`, for which every line of their menus would be styled anew.) */
+.stage-who.coming { clip-path: inset(50%); }
 .under .stage-name { position: absolute; transform: translateX(-50%); }
 /* Beside the music stand the names of several; somebody alone is named here. */
 .under .stage-name:not(:only-child) .whose { display: none; }
 .stage-now { color: var(--sound-word); }
 .stage-now.yours { color: var(--bloom-word); }
 /* It has a line of its own, however long what it says: the music under it must not move while somebody plays. */
-.stage-hint:not(:empty) { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.stage-hint { flex: 0 0 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* It changes with every note, so it stands where nothing has to make room for it. */
 .stage-caption > .stage-now { position: absolute; right: 0.5em; bottom: 100%; margin: 0; }
 .stage-room[hidden] ~ .stage-caption .stage-now { display: none; }

@@ -91,15 +91,20 @@ export function tell(ran: Ran, player: Player, code: string, { cycles = CYCLES, 
   const failure = (ran.lost && inWords(ran.lost)) ?? ran.logs.flatMap((line) => LOGGED_ERROR.exec(line.trim())?.[1] ?? [])[0];
   if (failure) return { ok: false, error: { message: inNotation(failure, code)?.message ?? explained(failure, code) }, ...about };
 
-  const sounds = new Set<string>(), unregistered = new Set<string>(), instead: Record<string, string> = {};
-  for (const { s, bank, own } of ran.sounds) {
+  const sounds = new Set<string>(), unregistered = new Set<string>(), instead: Record<string, string> = {}, own = new Set(ran.own), met = new Set<string>();
+  /** Each name once: of a sound that comes in late only the reading knows. */
+  const meet = (s: string, bank: string | null) => {
+    const name = bank ? `${bank}:${s}` : s, key = `${bank ?? ""}:${s}`;
     // Code can name a hundred thousand sounds in a line. Nobody reads more of them than this.
-    if (sounds.size < MOST_SOUNDS) sounds.add(oneLine(bank ? `${bank}:${s}` : s, 80));
-    const not = own || unregistered.size >= MOST_SOUNDS ? null : missing(s, bank ?? undefined);
-    if (!not) continue;
+    if (sounds.size < MOST_SOUNDS) sounds.add(oneLine(name, 80));
+    if (met.has(key) || own.has(s) || unregistered.size >= MOST_SOUNDS) return;
+    met.add(key);
+    const not = missing(s, bank ?? undefined);
+    if (!not) return;
     unregistered.add(not.sound);
     if (not.instead) instead[not.sound] = not.instead;
-  }
+  };
+  for (const { s, bank } of ran.sounds) meet(s, bank);
 
   let turned: string | null = null;
   const struck = new Set<number>(), logs = [...ran.logs];
@@ -108,6 +113,7 @@ export function tell(ran: Ran, player: Player, code: string, { cycles = CYCLES, 
     turned ??= now;
     more.forEach((at) => struck.add(at));
     logs.push(...said);
+    for (const { notes } of parts) for (const { controls: { s, bank } } of notes) if (typeof s === "string") meet(s, typeof bank === "string" ? bank : null);
     // Called as on the page: by the author's word for it, or by what it plays first.
     const first = (notes: Stretch["parts"][number]["notes"]) => notes.filter((n) => Math.floor(n.from / PAGE) === Math.floor(notes[0]!.from / PAGE));
     return { until, problem, stopped, parts: parts.map(({ id, named, from, to, notes }) => ({ id, name: named ?? (notes.length ? nameBySound(first(notes)) : ""), silent: false, notes, place: { name: named, from, to } })) };

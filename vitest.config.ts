@@ -40,8 +40,12 @@ const htmlAsText = {
 
 const ISOLATED_TESTS = [
   "tests/audio-unlock.test.ts",
+  "tests/exhaustive/stage-shape.test.ts",
   "tests/recording.test.ts",
   "tests/search-docs.test.ts",
+  "tests/stage-arrival.test.ts",
+  "tests/stage-faults.test.ts",
+  "tests/stage-reach.test.ts",
   "tests/strudel-app-modules.test.ts",
   "tests/strudel-validate-isolation.test.ts",
   "tests/studio-review.test.ts",

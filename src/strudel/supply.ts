@@ -10,12 +10,14 @@ const BREATH_MS = 60, IDLE_MS = 1000;
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-export function supply(load: (piece: Piece, from: number, to: number) => Promise<unknown>, clock: Pick<Clock, "asked"> & { cps: number }) {
+/** `heard` settles when there is somebody to hear it: a piece that may not sound yet has what `play` has loaded. */
+export function supply(load: (piece: Piece, from: number, to: number) => Promise<unknown>, clock: Pick<Clock, "asked"> & { cps: number }, heard: () => Promise<void>) {
   let turn = 0;
   return {
     /** From this cycle on it is this piece that needs its sounds. */
     async follow(piece: Piece, from: number): Promise<void> {
       const mine = ++turn;
+      await heard();
       for (let next = Math.floor(from); mine === turn; ) {
         const now = clock.asked() ?? from;
         next = Math.max(next, Math.floor(now));

@@ -16,6 +16,17 @@ function strudelSays(code: string): string | null {
   console.log = console.warn = () => {};
   try { transpiler(code); return null; } catch (e) { const { name, message } = e as Error; return name === "Error" ? message : `${name}: ${message}`; } finally { Object.assign(console, { log, warn }); }
 }
+/**
+ * The same, with the line of the code. Strudel's parser counts it when it is given the code; for what is quoted in tidal`…` Strudel
+ * does not give it, and so counts within the quotes, where nobody finds the mistake.
+ */
+function strudelSaysWhere(code: string): string | null {
+  const says = strudelSays(code), tidal = says?.startsWith("[mini]") && /\btidal\s*`([^`]*)`/.exec(code);
+  if (!tidal) return says;
+  const from = tidal.index + tidal[0].length - 1 - tidal[1]!.length;
+  for (const { 0: quoted, index } of tidal[1]!.matchAll(/"[^"]*"?/g)) try { mini2ast(`"${quoted.replaceAll('"', "")}"`, from + index, code); } catch (e) { return (e as Error).message; }
+  return says;
+}
 const PIECES = [
   ...STRUDEL_GALLERY.map((piece) => piece.code),
   ...Object.entries(STRUDEL_GUIDES).flatMap(([topic, guide]) => extractBlocks(topic, guide).map((block) => block.code)),
@@ -26,19 +37,25 @@ const PIECES = [
 describe("reading a pattern", () => {
   it("finds a mistake where Strudel finds it, and none where it finds none", () => {
     expect(PIECES.length).toBeGreaterThan(40);
-    for (const code of PIECES) expect(staticCheckStrudel(code)?.message ?? null, code.slice(0, 200)).toBe(strudelSays(code));
+    for (const code of PIECES) expect(staticCheckStrudel(code)?.message ?? null, code.slice(0, 200)).toBe(strudelSaysWhere(code));
+  });
+
+  it("names the line of the code, also in tidal`…`, where Strudel counts from the quotation mark", () => {
+    const code = '\n\ntidal`d1 $ s "bd"\n  # n "0\n <1"`';
+    expect(strudelSays(code)).toMatch(/^\[mini\] parse error at line 2: /);
+    expect(staticCheckStrudel(code)?.message).toMatch(/^\[mini\] parse error at line 5: /);
   });
 
   it("…also when somebody has typed over it", () => {
     let wrong = 0, right = 0;
     fc.assert(fc.property(fc.constantFrom(...PIECES.filter((code) => code && code.length < 3000)), fc.nat(), fc.constantFrom("", '"', "'", "`", "[", "]", "<", ">", "(", ")", "{", "}", ",", "~", " ", "\n", "x", "!", "\\"), fc.boolean(), (code, at, sign, over) => {
       const i = at % code.length, typed = code.slice(0, i) + sign + code.slice(i + Number(over));
-      const theirs = strudelSays(typed), ours = staticCheckStrudel(typed)?.message ?? null;
-      if (theirs === "Invalid argument") return; // "hh*x" is well-formed; it is the building that fails (as with "bd(9,8)"), and the player says so
+      const theirs = strudelSaysWhere(typed), ours = staticCheckStrudel(typed)?.message ?? null;
+      // What cannot be read says where. The rest is well-formed and cannot be built ("hh*x", "bd(9,8)", "5 3 4!-2"): the player says so, we promise nothing.
+      if (theirs && !/^\[mini\]|^SyntaxError: .*\(\d+:\d+\)$/s.test(theirs)) return;
       if (theirs === null) right++; else wrong++;
-      expect(ours === null, `${typed}\nStrudel: ${theirs}\nwe: ${ours}`).toBe(theirs === null);
-      if (theirs?.startsWith("[mini]") || /\(\d+:\d+\)$/.test(theirs ?? "")) expect(ours).toBe(theirs);
-    }), { numRuns: 1500 });
+      expect(ours, typed).toBe(theirs);
+    }), { numRuns: 1500, examples: [['tidal`d1 $ s "bd*2 <hh cp>"`', 13, "\n", true], ['s("5 3 4 -2")', 8, "!", true]] });
     expect(Math.min(wrong, right)).toBeGreaterThan(100);
   });
 

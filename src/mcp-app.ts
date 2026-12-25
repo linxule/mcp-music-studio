@@ -13,8 +13,9 @@ import "./page/page.css";
 import "./stage/stage.css";
 import "./mcp-app.css";
 import { alone, beItsOwnHost } from "./alone";
+import { atRest, watchSight } from "./at-rest";
 import { GestureAudioLatch, listenForAudioGestures, resumeAudioContext } from "./audio-unlock";
-import { bytesToBase64, sanitizeFileStem } from "./bytes-to-base64";
+import { bytesToBase64, bytesToBase64Async, sanitizeFileStem } from "./bytes-to-base64";
 import { INLINE_CAP, applyFrameSize, applySafeAreaInsets, resolveFrameSize, screenAvailHeight } from "./frame-size";
 import { describeHeard } from "./ears/heard";
 import { hearScore } from "./hearing/listener";
@@ -33,10 +34,11 @@ import { editReport } from "./sheet/report";
 import { barsPlayed, fourAround, headsAt, notesIn, notesOf, passageOf, renamed, stretchOf } from "./sheet/timeline";
 import { UnderBars } from "./sheet/under";
 import { SheetView } from "./sheet/view";
+import { channelsOf, giveBack } from "./sound/give-back";
 import { toMidi } from "./sound/midi";
 import { Player, type PlayerEvent } from "./sound/player";
 import { render } from "./sound/render";
-import { Samples } from "./sound/samples";
+import { readers, Samples } from "./sound/samples";
 import { bindSourceLink } from "./source-link.js";
 import { LiveVoice } from "./stage/live-voice";
 import { Parts } from "./stage/parts";
@@ -48,7 +50,7 @@ import { scoreStudioSchemas } from "./studio-score-schemas";
 import { createStudioSession, installStudioBridge } from "./studio-session";
 import { VERSION } from "./version";
 import { AutoplayMemory, ViewIdChannel, browserStorage, claimAutoplay, fnv1a, toolCallKey, viewIdOf } from "./view-memory";
-import { audioBufferToWavBase64 } from "./wav-encoder";
+import { audioBufferToWavBytesAsync } from "./wav-encoder";
 import {
   applyHostThemeAndVars, createModelContextSender, downloadWidgetResource, el, enablePlaybackAudioSession, errorMessage,
   readBoolPref, sendWidgetMessage, writeBoolPref, type WidgetDisplayMode,
@@ -143,10 +145,12 @@ function showTitle(): void {
   titleEl.hidden = !titleEl.textContent;
 }
 
+/** The reader stays for as long as somebody may write. */
+const draw = (abc: string) => reader.read(abc, view.width).finally(() => { if (sight.away) reader.rest(); });
 /** Read `abc`, and put it on the page if nothing newer has been asked for meanwhile. */
 async function read(abc: string, mine: number): Promise<Drawing | null> {
   await facesReady; // the page measures its words
-  const drawing = await reader.read(abc, view.width);
+  const drawing = await draw(abc);
   return mine === intent && !disposed ? drawing : null;
 }
 
@@ -219,7 +223,7 @@ function perform(position?: number): void {
   controls.showPosition(player.position);
   showPace();
   showParts();
-  if (!disposed) player.preload(performance.begins + 4).catch(() => {}); // so that Play answers at once
+  if (!disposed && !sight.away) player.preload().catch(() => {}); // so that Play answers at once
   listen();
 }
 
@@ -277,19 +281,40 @@ let ctx: AudioContext | null = null;
 function audio(): AudioContext {
   if (!ctx) {
     ctx = new AudioContext();
-    ctx.addEventListener("statechange", showPlayback);
+    // While nothing plays, it stops when it has been silent for a while.
+    ctx.addEventListener("statechange", () => { if (player.playing || player.waiting) showPlayback(); });
   }
   return ctx;
 }
-const wake = () => (disposed ? Promise.resolve(false) : resumeAudioContext(audio(), RESUME_MS));
+function wake(): Promise<boolean> {
+  if (disposed) return Promise.resolve(false);
+  rest();
+  return resumeAudioContext(audio(), RESUME_MS);
+}
 
 const room = new LiveRoom(readBoolPref(ROOM_PREF_KEY, true));
 const output = (context: AudioContext) => room.inputFor(context);
-const samples = new Samples(audio, SOUNDFONTS[DEFAULT_SOUNDFONT]);
+const readFile = readers(() => audio().sampleRate);
+let samples = new Samples(readFile, SOUNDFONTS[DEFAULT_SOUNDFONT]);
 let soundFont = DEFAULT_SOUNDFONT;
-const player = new Player({ context: audio, output, samples, on: onPlayer, hidden: () => document.hidden, level: (gain) => room.setLevel(gain, ctx) });
+const sight = watchSight();
+const player = new Player({ context: audio, output, get samples() { return samples; }, on: onPlayer, sight, level: (gain) => room.setLevel(gain, ctx) });
 const reader = new Reader();
 reader.warm();
+const rest = atRest({
+  sight,
+  context: () => ctx,
+  out: () => room.outputOf(audio()),
+  plays: () => player.playing || player.waiting,
+  leave() {
+    samples = new Samples(readFile, samples.font);
+    reader.rest();
+  },
+  back() {
+    reader.warm();
+    player.preload().catch(() => {});
+  },
+});
 
 /** Playing, and the browser lets it be heard. */
 const audible = () => player.playing && ctx?.state === "running";
@@ -312,6 +337,7 @@ function onPlayer(event: PlayerEvent, error?: unknown): void {
     pressed = false;
     setStatus(LOAD_FAILED, true);
   }
+  rest();
   showPlayback(event);
 }
 
@@ -564,7 +590,7 @@ async function setSoundFont(name: string): Promise<void> {
     }
   }
   samples.font = SOUNDFONTS[name];
-  if (piece) player.preload(player.position + 4).catch(() => {});
+  if (piece) (player.playing || player.waiting ? player.fetch() : player.preload()).catch(() => {});
 }
 controls.sound.set(soundFont);
 controls.sound.select.addEventListener("change", () => void setSoundFont(controls.sound.select.value));
@@ -592,6 +618,7 @@ function showParts(): void {
   const players = parts.players();
   stage.fifths = piece?.drawing.score.fifths;
   stage.setPlayers(players, title(), beatSeconds());
+  for (const id of menus.keys()) if (!players.some((p) => p.id === id)) menus.delete(id);
   controls.showStage(stage.visible);
   if (stage.closeTo) wordsFor(stage.closeTo);
 }
@@ -621,9 +648,10 @@ function wordsFor(player: Performer): HTMLElement[] {
   return parts.list().some((p) => !isOf(player, p)) ? [silence, only] : [silence];
 }
 
-const liveVoice = new LiveVoice({ context: audio, output, samples });
+// The same as for a note of the page: it may come late.
+const liveVoice = new LiveVoice({ context: () => (rest(), audio()), output, get samples() { return samples; } });
 const stage = new StageView({
-  position: () => ({ t: player.position, running: audible(), begun }),
+  position: () => ({ t: player.position, running: audible(), begun, over: player.over }),
   noteOn(program, pitch, velocity) {
     if (disposed) return;
     void wake();
@@ -640,6 +668,7 @@ const stage = new StageView({
   warm: (program, low, high) => void liveVoice.preload(program, low, high),
   menu: instrumentMenu,
   words: wordsFor,
+  sight,
 });
 bodyEl.before(stage.el);
 /** Somebody who is written down and has nearly nothing to play has left room for the listener. */
@@ -701,7 +730,8 @@ const view = new SheetView({ scroller: main, band: stage.el, room: stage.room, b
       const text = editor.value.slice(from, to).trim();
       if (text) setStatus(`Selected ${text.length > 40 ? `${text.slice(0, 40)}…` : text}`);
     } else setStatus("The notation has changes that are not on the page yet", false, "a moment");
-    if (!audible()) player.hear(id).catch((error) => console.debug("Couldn't sound the note:", error));
+    // Its recording may have been so long on its way that the clock of the sound stands by now.
+    if (!audible()) player.hear(id).then(rest).catch((error) => console.debug("Couldn't sound the note:", error));
   },
   part: togglePart,
   end: setEnd,
@@ -897,7 +927,7 @@ new ResizeObserver(() => {
     if (!piece || Math.abs(view.width - drawnWidth) < 6) return;
     const { abc } = piece;
     drawnWidth = view.width;
-    const drawing = await reader.read(abc, view.width).catch(() => null);
+    const drawing = await draw(abc).catch(() => null);
     if (!drawing || disposed || piece.abc !== abc) return;
     piece.drawing = drawing;
     view.show(drawing.page, drawing.score);
@@ -1097,7 +1127,9 @@ controls.wav.addEventListener("click", () => void handOver(controls.wav, "making
   const [{ performance, sounds }, name] = [piece!, fileStem()]; // another piece may come while this one is made
   const silent = new Set(performance.voices.flatMap((_, i) => (parts.isQuiet(i) ? [i] : [])));
   const buffer = await render({ sounds, begins: performance.begins, seconds: performance.seconds }, samples, { rate: player.rate, room: room.isEnabled, muted: silent, level: player.level });
-  await save(`${name}.wav`, "audio/wav", audioBufferToWavBase64(buffer));
+  const wav = await audioBufferToWavBytesAsync(buffer);
+  giveBack(channelsOf(buffer));
+  await save(`${name}.wav`, "audio/wav", await bytesToBase64Async(wav));
 }, controls.showSaving));
 controls.midi.addEventListener("click", () => void handOver(controls.midi, "making the MIDI…", "saved", "Download", async () => {
   const { file, left } = toMidi(piece!.performance, title());

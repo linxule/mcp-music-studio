@@ -133,6 +133,17 @@ describe("the rest", () => {
     expect(checkScore(readScore(tune("!p!!<(!CDEF!<)!|!f!G4|")))).toEqual([]);
     expect(play(tune("!p!!<(!CDEF!<)!|!f!G4|")).unplayed).toEqual([]);
   });
+  it("a hairpin may begin and end on one note: a long note swells, and the last one fades", () => {
+    /** At the beginning of each bar and of the end: a bar lasts four thirds of a second at the pace of a tune without one. */
+    const bars = (body: string) => { const curve = play(tune(body)).voices[0]!.loudness; return Array.from({ length: body.split("|").length }, (_, bar) => curve.findLast(([at]) => at <= (bar * 4) / 3 + 0.005)![1]); };
+    const both = "!p!A4|!<(!A4!<)!|!>(!A4!>)!|A4|";
+    expect(checkScore(readScore(tune(both)))).toEqual([]);
+    expect(bars(both)).toEqual([-16, -16, -10, -16, -16]);
+    // One that is still open ends before the note's own.
+    expect(checkScore(readScore(tune("!p!A4|!<(!CDEF|!<)!!>(!G4!>)!|A4|")))).toEqual([]);
+    expect(bars("!p!A4|!<(!CDEF|!<)!!>(!G4!>)!|A4|")).toEqual([-16, -16, -10, -16, -16]);
+    expect(checkScore(readScore(tune("!<(!CDEF|G4!>)!!>)!|A4|"))).map(({ message }) => message)).toEqual(["bar 2 ends a hairpin that never began."]);
+  });
 
   it("a pipe tune sounds as it is written, in tune with its band", () => {
     for (const key of ["HP", "Hp"]) expect(melody(`X:1\nM:4/4\nL:1/4\nK:${key}\nA{gf}ceg|`).filter((p) => p % 1)).toEqual([]);

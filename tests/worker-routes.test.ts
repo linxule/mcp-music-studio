@@ -100,7 +100,14 @@ describe("/icon.png", () => {
   it("is the picture itself, among the files", () => {
     const read = (path: string) => readFileSync(new URL(path, import.meta.url));
     expect(read("../worker/static/icon.png").equals(read("../assets/icons/logo-256.png"))).toBe(true);
+    expect(read("../worker/static/icon.svg").equals(read("../assets/icons/logo-small.svg"))).toBe(true);
     expect(read("../worker/static/_headers").toString()).toMatch(/^\/icon\.png\n  Access-Control-Allow-Origin: \*\n  Cache-Control: public, max-age=86400$/m);
+  });
+
+  it("has a picture for a phone's home screen: 180 by 180 and without transparency, which would turn black there", () => {
+    const png = readFileSync(new URL("../worker/static/apple-touch-icon.png", import.meta.url));
+    expect([png.readUInt32BE(16), png.readUInt32BE(20), png[25]]).toEqual([180, 180, 2]);
+    for (const page of ["home", "listen"]) expect(readFileSync(new URL(`../${page}.html`, import.meta.url), "utf8")).toContain('<link rel="apple-touch-icon" href="/apple-touch-icon.png">');
   });
 
   it("is fetched from nowhere", async () => {
@@ -112,14 +119,12 @@ describe("/icon.png", () => {
 
 describe("/favicon.*", () => {
   it.each(["/favicon.ico", "/favicon.png"])(
-    "%s 301s to the GitHub-raw logo",
+    "%s leads to our own icon, and asks nobody else",
     async (p) => {
       const res = await get(p);
       expect(res.status).toBe(301);
-      expect(res.headers.get("location")).toBe(
-        "https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/logo.png",
-      );
-      expect(res.headers.get("cache-control")).toContain("max-age=604800");
+      expect(res.headers.get("location")).toBe("/icon.png");
+      expect(res.headers.get("cache-control")).toContain("max-age=86400");
     },
   );
 });
@@ -138,7 +143,8 @@ describe("landing page", () => {
     expect(html).toContain(`M. S. ${VERSION}`);
     expect(html).not.toContain("__VERSION__");
     // The <link rel="icon"> is the whole reason this route is HTML.
-    expect(html).toContain('<link rel="icon" type="image/png" href="/favicon.png">');
+    expect(html).toContain('<link rel="icon" type="image/png" sizes="256x256" href="/icon.png">');
+    expect(html).toContain('<link rel="icon" type="image/svg+xml" sizes="any" href="/icon.svg">');
     expect(html).toContain(
       "https://music-studio.linxule.com/mcp",
     );

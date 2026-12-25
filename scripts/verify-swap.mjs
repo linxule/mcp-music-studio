@@ -3,6 +3,7 @@
 //   - while playing, swap-pattern puts new code in ON the quantize boundary
 //     (measured: the old, silent pattern until the bar; sound from it);
 //   - the answer names the boundary cycle, on a multiple of quantize;
+//   - code that takes longer than a bar to be ready still comes in on one;
 //   - a stale revision is rejected; a newer swap supersedes a waiting one
 //     (which answers); a human edit during the wait is not swapped in; a long
 //     quantize answers "queued" and is readable until it lands; stop during
@@ -115,6 +116,23 @@ firstLoud !== undefined && firstLoud >= boundary - 0.05 && firstLoud < boundary 
   ? ok(`first sound at cycle ${firstLoud.toFixed(3)} — on the bar`)
   : fail(`first sound at cycle ${firstLoud}`);
 
+// Code that takes longer than a bar, as one with a score does: its bar is one that is still to come when it is ready.
+s = await read();
+r = await call("swap-pattern", { instanceId: s.instanceId, expectedRevision: s.revision, code: `await new Promise((done) => setTimeout(done, 4000))\n${LOUD}`, quantize: 1 });
+const late = (await w.evaluate(() => globalThis.__player.cycle())) - r.state?.swap?.cycle;
+!r.isError && late < 0.25 ? ok(`code that takes 4 s took over at cycle ${r.state.swap.cycle}, a bar to come`) : fail(`code that takes 4 s came ${late.toFixed(2)} cycles after its bar: ${r.text.slice(0, 200)}`);
+await sleep(500); // its lanes are drawn
+
+/** Answered "queued" if the bar was past the answer window: the outcome is then lastSwap. */
+async function outcomeOf(answer) {
+  if (!answer.state?.swap?.queued) return answer.state?.swap;
+  for (let i = 0; i < 40; i++) {
+    const { pendingSwap, lastSwap } = await read();
+    if (!pendingSwap && lastSwap) return lastSwap;
+    await sleep(500);
+  }
+}
+
 // A newer swap supersedes a waiting one; both answer.
 s = await read();
 const first = call("swap-pattern", { instanceId: s.instanceId, expectedRevision: s.revision, code: SILENT, quantize: 8 });
@@ -125,6 +143,16 @@ const [a, b] = await Promise.all([first, second]);
 a.isError && /superseded|replaced/.test(a.state?.swap?.error ?? a.text) ? ok(`the waiting swap answered: ${a.state?.swap?.error}`) : fail(`first: ${a.text.slice(0, 200)}`);
 !b.isError && b.state?.swap?.ok ? ok(`the newer swap took over at cycle ${b.state.swap.cycle}`) : fail(`second: ${b.text.slice(0, 200)}`);
 
+// One whose code never comes to an end is given up, and gives up nobody but itself.
+s = await read();
+void call("swap-pattern", { instanceId: s.instanceId, expectedRevision: s.revision, code: `await new Promise(() => {})\n${SILENT}`, quantize: 1 }).catch(() => {});
+await sleep(600);
+const past = await read();
+const c = await call("swap-pattern", { instanceId: past.instanceId, expectedRevision: past.revision, code: LOUD.replace("0.9", "0.7"), quantize: 4 });
+// The player waits a few seconds for the code before it, so the bar may be past the answer window.
+const landed = await outcomeOf(c);
+landed?.ok && landed.cycle !== null ? ok(`the one after code that never ends took over at cycle ${landed.cycle}`) : fail(`after code that never ends: ${JSON.stringify(landed ?? c.text.slice(0, 260))}`);
+
 // F3: a person edits the code while the swap waits — it must not be evaluated under the swap's name.
 s = await read();
 const edited = call("swap-pattern", { instanceId: s.instanceId, expectedRevision: s.revision, code: SILENT, quantize: 4 });
@@ -133,13 +161,7 @@ await w.click(".cm-content");
 await page.keyboard.press("End");
 await page.keyboard.type(" // edited");
 let e = await edited;
-// Answered "queued" if the bar was past the answer window: the outcome is then lastSwap.
-let editOutcome = e.state?.swap?.queued ? null : e.state?.swap;
-for (let i = 0; i < 40 && !editOutcome; i++) {
-  const st = await read();
-  if (!st.pendingSwap && st.lastSwap) editOutcome = st.lastSwap;
-  else await sleep(500);
-}
+const editOutcome = await outcomeOf(e);
 editOutcome && !editOutcome.ok && /edited before the bar/.test(editOutcome.error ?? "")
   ? ok(`an edit during the wait is not swapped in: ${editOutcome.error}`)
   : fail(`edit during wait: ${JSON.stringify(editOutcome ?? e).slice(0, 240)}`);

@@ -50,7 +50,7 @@ describe("render modes", () => {
   // standalone page built by --render-mode html/browser used to be handed the
   // RAW args, so a call with visuals: "hydra-kaleid" produced a page with no
   // shader. All three paths now run the same reduction.
-  it("html mode bakes the visuals preset into the standalone page", async () => {
+  it("html mode hands the visuals preset to the page's player, which draws it and keeps it", async () => {
     await connect("html");
     const withViz = await client.callTool({
       name: "play-live-pattern",
@@ -69,9 +69,8 @@ describe("render modes", () => {
 
     expect(vizHtml).not.toBe("");
     expect(vizHtml).not.toBe(plainHtml);
-    // The recipe body, not just the initHydra shim the page always ships.
-    expect(vizHtml).toContain("kaleid(5)");
-    expect(plainHtml).not.toContain("kaleid(5)");
+    expect(vizHtml).toContain('"visuals":"hydra-kaleid"');
+    expect(plainHtml).not.toContain("hydra-kaleid");
   });
 
   it("html mode gives the player everything it was asked for: the visuals in the code, the tempo, the theme", async () => {
@@ -82,7 +81,7 @@ describe("render modes", () => {
     });
     const page = (content as ContentBlock[]).find((b) => b.type === "resource")?.resource?.text ?? "";
     const piece = JSON.parse(page.match(/<script id="piece"[^>]*>(.*?)<\/script>/)![1]!);
-    expect(piece).toMatchObject({ theme: "nord", bpm: 120, title: "Two", code: expect.stringContaining("pianoroll") });
+    expect(piece).toEqual({ theme: "nord", bpm: 120, title: "Two", code: 's("bd sd")', visuals: "pianoroll" });
     expect(page).toContain("/dist/strudel-app.html");
   });
 
@@ -99,7 +98,7 @@ describe("render modes", () => {
     expect(joined.piece.session).toEqual({ id: "abcdefgh23456777", origin: "https://music-studio.linxule.com" });
     expect(joined.said).toContain("Live session: abcdefgh23456777.");
     expect(await ask(false)).toMatchObject({ said: expect.not.stringContaining("Live session"), piece: expect.not.objectContaining({ session: expect.anything() }) });
-    expect(seeds).toEqual(['s("bd sd")']);
+    expect(seeds).toEqual([{ seed: 's("bd sd")' }]);
     await cleanup();
     // Without the service it still plays, and says why there is no session.
     await connect("html", backend(async () => { throw new Error("down"); }));

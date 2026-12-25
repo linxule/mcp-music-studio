@@ -50,10 +50,17 @@ const CHANGES = {
   "superdough/superdough.mjs": [
     [/      let url;\n      let sample = getSound\(ir\);\n[^]*?roomIR = await loadBuffer\(url, ac, ir, 0\);\n    \}\n([^]*?chain\.audioNodes\.push\(reverbSend\);\n)/, "      roomIR = loaders.room(getSound(ir), i, ac);\n    }\n    if (ir === undefined || roomIR) {\n$1    }\n"],
     ["orbitBus.getReverb(roomsize, roomfade, roomlp, roomdim, roomIR, irspeed, irbegin)", "orbitBus.getReverb([roomsize, roomfade, roomlp, roomdim, roomIR, irspeed, irbegin], t, endWithRelease)"],
+    // Once the note's sound has come, and that may be after the one of a note that has the last word on the filter. The engine has put it there with the note (src/strudel/sound.ts), and says so on the orbit. A key that is played by hand has nobody else.
+    ["orbitBus.getDjf(djf, t)", "(orbitBus.filter === undefined ? orbitBus.getDjf(djf, t) : orbitBus.djfNode)"],
     // Whatever sounds can be ended before its time.
     ["  chain.connect(post);\n", "  chain.connect(post);\n  loaders.voice(ac, value, { out: post, from: t, to: end, rings: () => activeSoundSources.has(chainID), stop: ((handle) => (at) => handle?.stop?.(at))(activeSoundSources.get(chainID)?.deref()) });\n"],
     ["const reverbNode = ac.createReverb(\n", "const reverbNode = loaders.roomFor(\n        ac,\n"],
     [/        let url;\n        let sample = getSound\(fx\.ir\);\n[^]*?roomIR = await loadBuffer\(url, ac, fx\.ir, 0\);\n      \}\n([^]*?fxNodes\['room_mix'\] = \[wetReverb\];\n)/, "        roomIR = loaders.room(getSound(fx.ir), fx.i, ac);\n      }\n      if (fx.ir === undefined || roomIR) {\n$1      }\n"],
+  ],
+  // It listens to the page from when it is made, and then the page holds it, and all that it has rendered. It is enough from when there is something to be told.
+  "superdough/dspworklet.mjs": [
+    [/if \(typeof window !== 'undefined'\) \{\n  window\.addEventListener\('message', (\(e\) => \{[^]*?\n  \})\);\n\}\n/, "const hears = $1;\n"],
+    ["  stop();\n  worklet = ", "  window.addEventListener('message', hears);\n  stop();\n  worklet = "],
   ],
   // Sounds that the code registers itself ask it for the context: while one of them is rendered, that is another one.
   "superdough/audioContext.mjs": [["    return setDefaultAudioContext();\n  }\n\n  return audioContext;\n", "    return setDefaultAudioContext();\n  }\n\n  return loaders.instead.get(audioContext) ?? audioContext;\n"]],

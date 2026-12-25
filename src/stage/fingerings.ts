@@ -39,7 +39,7 @@ const SIX = ["L1", "L2", "L3", "R1", "R2", "R3"];
  * One note after another, a semitone apart from `from` on, each as a player writes it down: 1 2 3 are the main fingers
  * of the left hand and 4 5 6 those of the right (L1 … R3), T is the thumb that closes a hole, and every other word is a key.
  */
-function chartOf(instrument: string, writtenOffset: number, from: number, notes: readonly string[], held: readonly string[] = [], thumb?: string): FingeringChart {
+export function chartOf(instrument: string, writtenOffset: number, from: number, notes: readonly string[], held: readonly string[] = [], thumb?: string): FingeringChart {
   const chart = Object.fromEntries(notes.map((note, i) => [from + i, (note.match(/[1-6]|[LR]P_[A-Z]s?|[a-z]+\d|[A-Z][a-z]*/g) ?? []).map((key) => SIX[Number(key) - 1] ?? (key === "T" && thumb ? thumb : key))]));
   return { instrument, writtenOffset, sequence: thumb ? [thumb, ...SIX] : SIX, held, keys: [...new Set(Object.values(chart).flat())], chart };
 }
@@ -104,6 +104,11 @@ export const FLUTE = chartOf("flute", 0, 60, [
   "T13trill2", // B6 (2 of 3 sources; see SOURCES.md)
   "123Gs4", // C7 (C foot, no gizmo)
 ], ["Eb"], "thumbB");
+/** A piccolo is fingered as a flute is and sounds an octave higher. It has no foot: no C and no C♯. */
+export const PICCOLO: FingeringChart = {
+  ...FLUTE, instrument: "piccolo", writtenOffset: -12, keys: FLUTE.keys.filter((key) => key !== "C" && key !== "Cs"),
+  chart: Object.fromEntries(Object.entries(FLUTE.chart).filter(([written]) => Number(written) > 61)),
+};
 
 /** The clarinet's chalumeau, from E3 to F4. */
 const LOW = [
@@ -198,36 +203,52 @@ export function pitchForKey(chart: FingeringChart, key: string): number | null {
 
 const SAX = "123Bb456C,123B456C,123456C,123Cs456C,123456,123456Eb,12345,1234,1235,123,123Gs,12,12Sb,1,2,".split(",");
 /**
- * Every saxophone, by written pitch from low B♭ (58) to F6 (89). The Woodwind Fingering Guide's basic chart (sax_bas_1,
+ * Every saxophone, by written pitch from low B♭ (58) to F♯6 (90). The Woodwind Fingering Guide's basic chart (sax_bas_1,
  * sax_bas_2) and UNSW Music Acoustics' page for each note (soprano) agree on every one but B♭5, for which UNSW marks the
- * upper side key: here it is B♭4 with the octave key, as the first has it. The high F♯ is not in the first, and not here.
+ * upper side key: here it is B♭4 with the octave key, as the first has it. F♯6 is with the key for it (the Guide's sax_alt_4).
  * A baritone goes down to A (57), with a key for the left thumb (the first of the two charts; the other is for a soprano).
  *
- * Oct: left thumb. Gs Cs B Bb: left little finger. Pd Pe Pf: left palm. C Eb: right little finger. Se Sb: side of the right hand.
+ * Oct: left thumb. Gs Cs B Bb: left little finger. Pd Pe Pf: left palm. C Eb: right little finger. Se Sb Hf: side of the right hand.
  */
 export const SAXOPHONE = (writtenOffset: number) =>
-  chartOf("saxophone", writtenOffset, writtenOffset === 21 ? 57 : 58, [...(writtenOffset === 21 ? ["A123456C"] : []), ...SAX, ...SAX.slice(4).map((note) => "Oct" + note), "OctPd", "OctPdPe", "OctPdPeSe", "OctPdPePfSe"]);
+  chartOf("saxophone", writtenOffset, writtenOffset === 21 ? 57 : 58, [...(writtenOffset === 21 ? ["A123456C"] : []), ...SAX, ...SAX.slice(4).map((note) => "Oct" + note), "OctPd", "OctPdPe", "OctPdPeSe", "OctPdPePfSe", "OctPdPePfSeHf"]);
 
 const OBOE = "123Bb456C,123B456C,123456C,123456Cs,123456,123456Eb,12345,12345F,1234,123,123Gs,12,124,1,14".split(",");
 /**
- * Oboe and English horn, full conservatoire system, by written pitch from low B♭ (58, which an English horn has not) to F6 (89).
+ * Oboe and English horn, full conservatoire system, by written pitch from low B♭ (58, which an English horn has not) to G♯6 (92).
  * The Woodwind Fingering Guide's basic chart (ob_bas_1, 2, 3) and Yamaha's (oboe owner's manual, semi-automatic keys) agree on every
- * one, but that at C♯6 only the second leaves the first finger on its plate; its hole is open in both.
+ * one up to F6, but that at C♯6 only the second leaves the first finger on its plate; its hole is open in both. From E6 up there is the
+ * third octave key, as in the second, which has the first one only for an oboe without it; from F♯6 up the notes are the second's alone.
  *
- * H: the plate under the first finger, on which it rolls to leave half of the hole open. Oa: thumb, Ob: side of the first finger (octaves).
+ * H: the plate under the first finger, on which it rolls to leave half of the hole open. Oa, Oc: thumb, Ob: side of the first finger (octaves).
  * Gs B Bb: left little finger. C Cs Eb: right little finger. F: right ring finger.
  */
 export const OBOES = (writtenOffset: number) =>
-  chartOf("oboe", writtenOffset, 58, [...OBOE, "H23456Cs", "H23456", "H23456Eb", ...OBOE.slice(6, 11).map((note) => "Oa" + note), ...OBOE.slice(11).map((note) => "Ob" + note), "H234C", "H23C", "H23B56", "OaH23Gs56Eb", "OaH2Gs56Eb"]);
+  chartOf("oboe", writtenOffset, writtenOffset ? 59 : 58, [...OBOE.slice(writtenOffset ? 1 : 0), "H23456Cs", "H23456", "H23456Eb", ...OBOE.slice(6, 11).map((note) => "Oa" + note), ...OBOE.slice(11).map((note) => "Ob" + note), "H234C", "H23C", "H23B56", "OcH23Gs56Eb", "OcH2Gs56Eb", "Oc124C", "Oc134", "Oc13B56C"]);
 
 /**
- * The Heckel bassoon, from B♭1 (34) to C5 (72). The Woodwind Fingering Guide (basn_bas_1, 2, 3; basn_alt_2, 3) and Yamaha's chart
+ * The Heckel bassoon, from B♭1 (34) to D5 (74). The Woodwind Fingering Guide (basn_bas_1, 2, 3; basn_alt_2, 3) and Yamaha's chart
  * (musical instrument guide) agree on every one, but for the whisper key at E2 and G♯4, which one of them has: it is left out there.
+ * C♯5 is the double reed society's standard, which Yamaha has without the E♭ key; D5 is Yamaha's.
  *
- * Left thumb: W whisper, Cs, D C B Bb the low ones, Fa Fb the two that are held for high notes. Left little finger: Ec (E♭), Ct (C♯).
+ * Left thumb: W whisper, Cs, D C B Bb the low ones, Fa Fb Fd the three for high notes. Left little finger: Ec (E♭), Ct (C♯).
  * Right thumb: P (E), Bt (B♭), Ft (F♯). Right little finger: F, Gs. H: half of the first hole.
  */
 export const BASSOON = chartOf("bassoon", 0, 34, (
   "BbBCD123P456F,BCD123P456F,CD123P456F,CD123CtP456F,D123P456F,D123EcP456F,123P456F,W123456F,W123Ft456F,W123456,W123456Gs,W12345,W123Bt45,W1234,W123," +
-  "W123DCs,W12,W13Bt5,W1,W,WH23Ft456F,WH23Ec456,WH23456Gs,12345,123Bt45,1234,123,DCs123,12,1256,13Ec456,13Ec45,23Ec45F,WH23Ec4F,H23Ec6,FaCs123Ec6,FaCs123Ec45F,Fb12EcBt45F,Fb1EcBt45F"
+  "W123DCs,W12,W13Bt5,W1,W,WH23Ft456F,WH23Ec456,WH23456Gs,12345,123Bt45,1234,123,DCs123,12,1256,13Ec456,13Ec45,23Ec45F,WH23Ec4F,H23Ec6,FaCs123Ec6,FaCs123Ec45F,Fb12EcBt45F,Fb1EcBt45F,FdFb13Ec46,Fd3EcBt6Gs"
 ).split(","), ["W"]);
+
+/**
+ * The recorder with baroque (English) fingering, as a soprano writes it: from C4 (60) to D6 (86), two octaves and a tone; one in F reads
+ * the same fingers a fourth higher. Yamaha's chart (soprano, musical instrument guide), the American Recorder Society's (alto) and the
+ * Woodwind Fingering Guide (rec_bas_1, 2, 3): on each note at least two of them agree, but for the high C♯, where all three differ;
+ * it is Yamaha's here, for which nobody has to close the bell with a knee.
+ *
+ * T: the thumb, Tp: it leaves a gap at the top. P: the right little finger. Of a double hole Rh and Ph are the small half alone.
+ */
+export const RECORDERS = (writtenOffset: number) =>
+  chartOf("recorder", writtenOffset, 60, (
+    "T123456P,T123456Ph,T123456,T12345Rh,T12345,T12346P,T12356,T123,T1245Rh,T12,T134,T1," +
+    "T2,12,2,23456,Tp12345,Tp12346,Tp1235,Tp123,Tp124,Tp12,Tp12456,Tp1245,Tp145,Tp1345P,Tp1346"
+  ).split(","), [], "T");

@@ -76,6 +76,7 @@ export class SheetView {
 
   constructor(private readonly at: Places, private readonly on: Presses) {
     at.sheet.classList.add("page");
+    at.sheet.addEventListener("pointerdown", (event) => { this.pressed = event.pointerType; }, { capture: true });
     // A click, and not a press: a finger that scrolls the page never makes one.
     at.sheet.addEventListener("click", (event) => {
       const on = event.target as Element;
@@ -83,7 +84,7 @@ export class SheetView {
       const box = on.closest<SVGElement>("[data-note]");
       const bar = event.shiftKey ? null : this.barUnder(event.clientX, event.clientY);
       if (bar !== null && this.on.staff(bar)) return;
-      if (box) this.on.note(Number(box.dataset.note), event.shiftKey, (event as PointerEvent).pointerType === "mouse");
+      if (box) this.on.note(Number(box.dataset.note), event.shiftKey, this.byMouse(event));
     });
     // Shift-click extends our selection, not the browser's.
     at.sheet.addEventListener("mousedown", (event) => { if (event.shiftKey) event.preventDefault(); });
@@ -109,6 +110,11 @@ export class SheetView {
     });
     for (const part of [at.scroller, at.band, at.body, at.foot, this.words]) sizes.observe(part);
   }
+
+  /** What the last press was made with. */
+  private pressed = "";
+  /** Whether a click is that of a mouse. After a finger's tap WebKit says so too, and only the press before it tells. */
+  byMouse(click: MouseEvent): boolean { return (click as PointerEvent).pointerType === "mouse" && this.pressed === "mouse"; }
 
   /** Pixels the engine should draw for. */
   get width(): number {
@@ -444,15 +450,15 @@ export class SheetView {
     });
     this.ends.from.hidden = this.ends.to.hidden = !rows.length;
     if (!rows.length) return;
+    const [first, last] = [rows[0]!, rows.at(-1)!];
+    first.left = this.sign(first.system, first.barred.left ? first.left : this.inkFrom(first.system, first.left) - 5.2, 1, first.barred.left);
+    last.right = this.sign(last.system, last.barred.right ? last.right : last.right - 1.8, -1, last.barred.right);
     for (const { system: { svg: line, staves }, left, right } of rows)
       line.prepend(svg("rect", { class: "round-wash", x: left, width: right - left, y: staves[0]!.top - 6, height: staves.at(-1)!.bottom - staves[0]!.top + 12 }));
-    const [first, last] = [rows[0]!, rows.at(-1)!];
-    this.sign(first.system, first.left, 1);
-    this.sign(last.system, last.right, -1);
     for (const [side, { system, left, right }, name] of [["from", first, names[0]], ["to", last, names[1]]] as const) {
       const [grip, { staves, scale, el: row }] = [this.ends[side], system];
       grip.firstChild!.textContent = name;
-      grip.style.left = `${(side === "from" ? left : right) * scale}px`;
+      grip.style.left = `${(side === "from" ? left : right) * scale + 1}px`;
       grip.style.top = `${row.offsetTop + staves[0]!.top * scale - 24}px`;
       grip.style.height = `${(staves.at(-1)!.bottom - staves[0]!.top) * scale + 24}px`;
     }
@@ -465,13 +471,14 @@ export class SheetView {
     });
   }
   /** From where the first of these notes begins to where the last ends: at the bar line, if nothing stands between it and them. */
-  private between(system: System, boxes: readonly { x: number; end: number }[]): { left: number; right: number } {
+  private between(system: System, boxes: readonly { x: number; end: number }[]): { left: number; right: number; barred: { left: boolean; right: boolean } } {
     const [from, to] = [Math.min(...boxes.map((b) => b.x)), Math.max(...boxes.map((b) => b.end))];
     const lines = [...system.svg.querySelectorAll(".bW, .bthW")].flatMap((path) => [...path.getAttribute("d")!.matchAll(/M([\d.]+)[ ,]/g)].map((m) => Number(m[1])));
     const all = this.boxesOf(system);
     const before = Math.max(...lines.filter((l) => l <= from + 2 && !all.some((b) => b.x < from - 1 && b.x > l)));
     const after = Math.min(...lines.filter((l) => l >= to - 6 && !all.some((b) => b.x > to + 1 && b.x < l)));
-    return { left: Number.isFinite(before) ? before : from - 1, right: Number.isFinite(after) ? after : to + 4 };
+    const barred = { left: Number.isFinite(before), right: Number.isFinite(after) };
+    return { left: barred.left ? before : from - 1, right: barred.right ? after : to + 4, barred };
   }
   private barsOf(system: System): Map<number, { left: number; right: number }> {
     if (!system.places) {
@@ -485,12 +492,24 @@ export class SheetView {
     }
     return system.places;
   }
-  private sign({ svg: line, staves }: System, x: number, side: 1 | -1): void {
-    const [top, bottom] = [staves[0]!.top, staves.at(-1)!.bottom];
-    const heavy = side > 0 ? x + 0.6 : x - 1.6;
+  /** The first ink of a note, with its accidental, from about `x` on. How loud it is stands further to the left, but not in a staff. */
+  private inkFrom({ svg: line, scale, staves }: System, x: number): number {
+    const zero = line.getBoundingClientRect();
+    const ink = [...line.querySelectorAll("path:not(.slW, .bW, .bthW, .sW, .stroke, .halo)")].map((path) => path.getBoundingClientRect())
+      .filter((box) => staves.some((staff) => (box.top - zero.top) / scale < staff.bottom - 1 && (box.bottom - zero.top) / scale > staff.top + 1));
+    return Math.min(x + 7, ...ink.map((box) => (box.left - zero.left) / scale).filter((left) => left > x - 1));
+  }
+  /**
+   * The sign of a repeat, as close as print sets it: there are 8 units between a bar line and a note, 5 to its accidental, and 6 where a row begins.
+   * Its thin line is the bar line at `x`. In the middle of a bar, and where a row begins, there is none, and `x` is the heavy one.
+   * That is the end to take hold of, and its place is the answer.
+   */
+  private sign({ svg: line, staves }: System, x: number, side: 1 | -1, barred: boolean): number {
+    const heavy = barred ? x - side * 2.6 : x;
     line.append(svg("g", { class: "round" },
-      svg("path", { d: `M${heavy + side * 3.6} ${top}V${bottom}`, "stroke-width": 0.8 }),
-      ...staves.flatMap((staff) => [-3, 3].map((y) => svg("circle", { cx: heavy + side * 6.6, cy: (staff.top + staff.bottom) / 2 + y, r: 1.5 })))));
+      ...(barred ? [svg("path", { d: `M${x} ${staves[0]!.top}V${staves.at(-1)!.bottom}`, "stroke-width": 1 })] : []),
+      ...staves.flatMap((staff) => [-3, 3].map((y) => svg("circle", { cx: heavy + side * (barred ? 5 : 3.1), cy: (staff.top + staff.bottom) / 2 + y, r: 1.3 })))));
+    return heavy;
   }
 
   /** Where text can stand under each bar, from its first note to that of the next; null where a line of music has several staves. */

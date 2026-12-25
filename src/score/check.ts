@@ -102,13 +102,17 @@ function checkDrums(score: Score, voice: ScoreVoice, v: number, out: Finding[]):
 function checkMarks(score: Score, voice: ScoreVoice, v: number, out: Finding[]): void {
   const open = new Map<string, number>();
   const pairs: Record<string, string> = { "crescendo": "hairpin", "diminuendo": "hairpin", "<": "hairpin", ">": "hairpin", "~": "slide", "-": "slide" };
+  // What is still open ends first, and then another may begin, and end as well: on a long note that swells.
   for (const note of voice.notes)
-    for (const mark of [...note.marks].sort((a, b) => Number(a.endsWith("(")) - Number(b.endsWith("(")))) {
-      const kind = pairs[mark.slice(0, -1)];
-      if (!kind) continue;
-      if (mark.endsWith("(")) open.set(kind, note.bar);
-      else if (mark.endsWith(")") && !open.delete(kind))
-        out.push({ kind: "mark", voice: v, bar: note.bar, message: `${name(score, v)}bar ${note.bar + 1} ends a ${kind} that never began.` });
+    for (const kind of new Set(note.marks.flatMap((mark) => pairs[mark.slice(0, -1)] ?? []))) {
+      const of = (side: string) => note.marks.filter((mark) => mark.endsWith(side) && pairs[mark.slice(0, -1)] === kind).length;
+      let ends = of(")");
+      if (ends && open.delete(kind)) ends--;
+      if (of("(")) {
+        if (ends) ends--;
+        else open.set(kind, note.bar);
+      }
+      if (ends) out.push({ kind: "mark", voice: v, bar: note.bar, message: `${name(score, v)}bar ${note.bar + 1} ends a ${kind} that never began.` });
     }
   for (const [kind, bar] of open)
     out.push({ kind: "mark", voice: v, bar, message: `${name(score, v)}the ${kind} begun in bar ${bar + 1} never ends.` });

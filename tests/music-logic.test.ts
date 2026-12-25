@@ -128,6 +128,12 @@ describe("INSTRUMENTS covers General MIDI", () => {
     }
   });
 
+  it("the instruments guide lists all 128, as two tool descriptions promise", () => {
+    const rows = [...ABC_GUIDES.instruments.matchAll(/(?:^|\| )(\d{1,3}) ([^|\n]+?)(?= \||\n)/gm)].map(([, program, name]) => [Number(program), name]);
+    expect(rows).toEqual(Object.entries(INSTRUMENTS).map(([name, program]) => [program, name]).sort((a, b) => Number(a[0]) - Number(b[0])));
+    expect(rows).toHaveLength(128);
+  });
+
   it("resolves every name the instruments guide advertises", () => {
     // The guide topic lists "NN Name | NN Name" rows. An agent that reads the
     // guide and passes one of those names back must get that exact program.

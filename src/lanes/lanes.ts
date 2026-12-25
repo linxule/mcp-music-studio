@@ -52,6 +52,10 @@ export interface Page {
   reading: Reading;
 }
 
+/** The page as one hears it: a note whose sound nobody has is written, and turned all the way down. Its lane, its words and its player follow. */
+export const asHeard = (page: Page, silent: (note: Note) => boolean): Page =>
+  ({ ...page, lanes: page.lanes.map((lane) => ({ ...lane, notes: lane.notes.map((n) => (silent(n) ? { ...n, gain: 0 } : n)) })) });
+
 /** What plays from one place in the code. */
 export interface Part extends Pick<Lane, "id" | "place" | "name" | "silent" | "notes"> {}
 

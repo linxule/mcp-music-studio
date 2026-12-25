@@ -41,7 +41,7 @@ codex mcp add music-studio -- npx -y mcp-music-studio --stdio
 agy mcp add music-studio -- npx -y mcp-music-studio --stdio
 
 # Gemini CLI (here the two dashes stand after npx)
-gemini mcp add music-studio npx -- -y mcp-music-studio --stdio
+gemini mcp add --scope user music-studio npx -- -y mcp-music-studio --stdio
 
 # OpenCode
 opencode mcp add music-studio -- npx -y mcp-music-studio --stdio

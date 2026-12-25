@@ -6,7 +6,7 @@
 
 在聊天里点一段音乐，就来一支乐队为你演奏。你看得见谁在演奏，可以边放边改，还有一个座位留给你。
 
-<a href="https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4"><img src="https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/everybody-loud.jpg" alt="从高处俯看红色地板上的三十三件乐器：弦乐和管乐围成一大圈，圈里是三角钢琴、架子鼓、低音提琴、吉他和颤音琴。画面上横着白色大字 Everybody. Loud." width="800"></a>
+<a href="https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4"><img src="https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/everybody-loud.jpg" alt="从高处俯看红色地板上的约三十件乐器：弦乐和管乐围成一大圈，圈里是三角钢琴、架子鼓、低音提琴、吉他和颤音琴。画面上横着白色大字 Everybody. Loud." width="800"></a>
 
 [观看短片（有声音）](https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4)。乐器和它们的声音就是播放器里的。为了拍片，座位由我们安排，镜头也由我们移动。
 
@@ -36,7 +36,7 @@ Music Studio 是一个 MCP 服务器。MCP 是给 AI 助手添加额外工具的
 ## 你可以做什么
 
 - **乐谱。** 用 ABC 记谱法写谱，绘制成五线谱，用真实乐器的录音来演奏：弦乐、木管、铜管、钢琴、吉他、竖琴和打击乐器，强弱照谱面来。128 种乐器里的其余部分用 General MIDI 音色。加上摇滚、爵士、巴萨诺瓦等风格，就有乐队加入。[乐谱详细介绍](https://github.com/linxule/mcp-music-studio/blob/main/docs/sheet-music.md)（英文）
-- **乐队。** 舞台（Stage）上，每个声部都有自己的乐器，正在发声的地方会亮起来，细到哪个琴键、哪根弦。点一下乐谱旁边的名字，这位乐手就休息。你可以转动整个房间，也可以走近任何一位。
+- **乐队。** 舞台（Stage）上，每个声部都有自己的乐器，从小提琴到西塔琴、管风琴、八音盒，正在发声的地方会亮起来，细到哪个琴键、哪根弦。点一下乐谱旁边的名字，这位乐手就休息。你可以转动整个房间，也可以走近任何一位。
 - **给你留的座位。** 按下 Play along（跟着演奏），接过一个声部，用电脑键盘、手指、鼠标或 MIDI 键盘来弹。练习时可以放慢速度，或者反复播放几个小节。
 - **现场编程。** 用 [Strudel](https://strudel.cc)（TidalCycles 的 JavaScript 版本）编写模式，编辑器可以边播放边改。每行代码下面都能看到它奏出的音符。效果器、钢琴卷帘和 Hydra 着色器视觉都跟随音乐。[现场编程详细介绍](https://github.com/linxule/mcp-music-studio/blob/main/docs/live-coding.md)（英文）
 - **拿来就写的声音。** 十套鼓组，还有二十五种乐器、人声、地方和房间，从钉枪到太阳风。都可以免费用在你自己的音乐里，其中一些需要注明作者。[听十二个短例子](https://music-studio.linxule.com/listen)（英文）

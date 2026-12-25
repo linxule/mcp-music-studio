@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { injectTempoHeader } from "./src/music-logic.js";
 import { readInThread } from "./src/read-in-thread.js";
+import { answering } from "./src/shared/strays.js";
 import { playSheetMusicResult } from "./src/server-logic.js";
 import { PLAYERS, smallPage, wholePage } from "./src/shared/standalone.js";
 import { type StrudelGuideTopic } from "./src/strudel-guide.js";
@@ -22,7 +23,6 @@ import {
   PLAY_SHEET_BASE_DESCRIPTION,
   PLAY_SHEET_EXT_APPS_SUFFIX,
   PLAY_SHEET_FALLBACK_SUFFIX,
-  answering,
   outOfChat,
   playSheetInputSchema,
   PLAY_LIVE_BASE_DESCRIPTION,
@@ -46,6 +46,7 @@ import { buildShareQueryUrl } from "./src/shared/share-url.js";
 import { toPlayShareArgs } from "./src/shared/visual-presets.js";
 import { bpmToCps } from "./src/shared/tempo.js";
 import { validateStrudelCode } from "./src/shared/strudel-validate.js";
+import { opensWith } from "./src/shared/session.js";
 import { attachSession, checkedBy, httpSessionBackend, registerSessionTools, type SessionBackend } from "./src/shared/session-tools.js";
 import { DEFAULT_SHARE_ORIGIN } from "./src/shared/share-url.js";
 import { uploadShare } from "./src/shared/share-tool.js";
@@ -142,6 +143,7 @@ export function createServer(options?: ServerOptions): McpServer {
   // tools, all 22 guide resources, and all 6 UI resources/templates.
   registerSharedCapabilities(server, {
     createShare: uploadShare,
+    tryOut: (piece) => (piece.kind === "score" ? handlePlaySheetMusic(piece.args) : handlePlayLivePattern(piece.args)),
     readAbc: readInThread,
     readSheetHtml: () => fs.readFile(path.join(DIST_DIR, "mcp-app.html"), "utf-8"),
     readStrudelHtml: () => fs.readFile(path.join(DIST_DIR, "strudel-app.html"), "utf-8"),
@@ -281,18 +283,16 @@ export function createServer(options?: ServerOptions): McpServer {
         ),
       );
       return args.session
-        ? attachSession(played, sessions, DEFAULT_SHARE_ORIGIN, toPlayShareArgs(args).code)
+        ? attachSession(played, sessions, DEFAULT_SHARE_ORIGIN, opensWith(args))
         : played;
     }
 
     // Each try would open another page that cannot play.
     if (result.isError) return result;
 
-    // The same reduction the share link gets: `visuals` is folded into the code and `bpm`
-    // clamped. The page is the whole player, so it can also have its theme.
-    const piece = toPlayShareArgs(args);
-    const played = args.session ? await attachSession(outOfChat(result), sessions, DEFAULT_SHARE_ORIGIN, piece.code) : outOfChat(result);
-    return asPage(played, "pattern", { ...piece, ...(args.theme ? { theme: args.theme } : {}), session: played._meta?.session });
+    // The page is the whole player: it takes what the tool was given.
+    const played = args.session ? await attachSession(outOfChat(result), sessions, DEFAULT_SHARE_ORIGIN, opensWith(args)) : outOfChat(result);
+    return asPage(played, "pattern", { ...args, session: played._meta?.session });
   };
 
   registerPlayTool(

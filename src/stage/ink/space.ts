@@ -44,6 +44,21 @@ export function looking(round: number, down: number): Vec3 {
 /** Room at the edges, each as a part of the picture's half. */
 export interface Margins { left: number; right: number; top: number; bottom: number }
 
+/** So many directions all round. With a hundred the end of an oboe lay between two of them, and was cut off from some sides. */
+const ROUND = 400;
+/** Those of `points` that are furthest out in some direction: enough to frame them all. */
+export function outermost(points: readonly Vec3[]): Vec3[] {
+  const out = new Set<Vec3>(), all = new Float64Array(points.length * 3);
+  points.forEach((p, i) => all.set(p, i * 3));
+  for (let i = 0; i < ROUND && points.length; i++) {
+    const z = 1 - (2 * (i + 0.5)) / ROUND, r = Math.sqrt(1 - z * z), a = i * 2.399963, x = r * Math.cos(a), y = r * Math.sin(a);
+    let best = 0, most = -Infinity;
+    for (let k = 0; k < all.length; k += 3) { const v = all[k]! * x + all[k + 1]! * y + all[k + 2]! * z; if (v > most) { most = v; best = k; } }
+    out.add(points[best / 3]!);
+  }
+  return [...out];
+}
+
 /** As near as the camera can come, looking that way, with every one of `points` inside the margins and the whole of them in the middle. */
 export function framed(points: readonly Vec3[], ahead: Vec3, lens: number, aspect: number, margins: Margins): Shot {
   const { right, up } = axesOf(ahead);
@@ -59,20 +74,22 @@ export function framed(points: readonly Vec3[], ahead: Vec3, lens: number, aspec
   return { eye, at: add(eye, scale(ahead, far)), lens };
 }
 
-/** Column by column, as WebGL wants it. */
-export function projection({ eye, at, lens }: Shot, aspect: number, near: number, far: number): Float32Array {
+/** Column by column, as WebGL wants it. However far away something is, it is there: a band of forty is seen from forty metres. */
+export function projection({ eye, at, lens }: Shot, aspect: number, near: number): Float32Array {
   const { right, up, ahead } = axesOf(norm(sub(at, eye)));
   const rows = [
     [...scale(right, 1 / (lens * aspect)), -dot(right, eye) / (lens * aspect)],
     [...scale(up, 1 / lens), -dot(up, eye) / lens],
-    [...scale(ahead, (far + near) / (far - near)), (-dot(ahead, eye) * (far + near)) / (far - near) - (2 * far * near) / (far - near)],
+    [...ahead, -dot(ahead, eye) - 2 * near],
     [...ahead, -dot(ahead, eye)],
   ] as number[][];
   return new Float32Array([0, 1, 2, 3].flatMap((c) => rows.map((r) => r[c]!)));
 }
 
 /** Where a point is in the picture: from -1 to 1, right and up, and how far away. */
-export function seenAt(shot: Shot, aspect: number, p: Vec3): Vec3 {
-  const { right, up, ahead } = axesOf(norm(sub(shot.at, shot.eye))), v = sub(p, shot.eye), d = dot(v, ahead);
-  return [dot(v, right) / (d * shot.lens * aspect), dot(v, up) / (d * shot.lens), d];
+export const seenAt = (shot: Shot, aspect: number, p: Vec3): Vec3 => seenBy(shot, aspect)(p);
+/** The same for many points. */
+export function seenBy({ eye, at, lens }: Shot, aspect: number): (p: Vec3) => Vec3 {
+  const { right, up, ahead } = axesOf(norm(sub(at, eye)));
+  return (p) => { const v = sub(p, eye), d = dot(v, ahead); return [dot(v, right) / (d * lens * aspect), dot(v, up) / (d * lens), d]; };
 }

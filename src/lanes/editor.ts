@@ -16,6 +16,7 @@ import { readJs } from "../shared/js";
 import type { CodeMirror } from "../strudel/engine";
 import type { Range } from "./code";
 import type { Edit } from "./mute";
+import { SEAMS } from "./seams";
 
 export interface Strip {
   id: string;
@@ -96,7 +97,7 @@ export function stripsIn(view: any, { StateField, StateEffect, Decoration, Widge
   const asides = (doc: any) => {
     const text: string = doc.toString(), marks: unknown[] = [];
     let at = 0;
-    const seams = (to: number) => { for (const m of text.slice(at, to).matchAll(/\)\.(?=[A-Za-z_$])/g)) marks.push(Decoration.mark({ class: "seam" }).range(at + m.index, at + m.index + 1)); };
+    const seams = (to: number) => { for (const m of text.slice(at, to).matchAll(SEAMS)) marks.push(Decoration.mark({ class: "seam" }).range(at + m.index, at + m.index + 1)); };
     for (const { from, to } of readJs(text).notCode) {
       seams(from);
       if (/^\/[/*]/.test(text.slice(from, from + 2))) marks.push(Decoration.mark({ class: "aside" }).range(from, to));

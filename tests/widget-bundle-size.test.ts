@@ -46,7 +46,12 @@ const built = existsSync(file("dist/strudel-app.html")) && existsSync(file("dist
 // asks for this page again for every player in a chat.
 // 0.16: 1,180k → 1,200k for the sheet: saxophones, oboe, English horn, bassoon and harp, with the fingering of every
 // note, are 13k, and the seats of mixed bands are still to come.
-const BUDGET = { "dist/strudel-app.html": 1_000_000, "dist/mcp-app.html": 1_200_000 } as const;
+// 0.16: 1,200k → 1,332k for the sheet and 1,000k → 1,093k for the live player, set once when all was in (1,321,676 and
+// 1,082,864 measured). About 100,000 of it are the figures of the Stage: every instrument is drawn as itself, 72 where there were fourteen,
+// each with its keys, holes, strings or pipes and which of them a player would use. The rest is the picture without a chip
+// (a Worker of its own), a player that rests when nobody looks, and a counter in each loop of the reader. The owner wants
+// all of them, on every computer. What would make both pages smaller next: fetch the figures that a piece has.
+const BUDGET = { "dist/strudel-app.html": 1_093_000, "dist/mcp-app.html": 1_332_000 } as const;
 
 /** Each marker must really be in its source, or its absence from a widget proves nothing. */
 const MARKERS: Array<{ marker: string; source: string; what: string; widgets: Array<keyof typeof BUDGET> }> = [

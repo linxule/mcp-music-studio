@@ -9,7 +9,7 @@ import type { Sound } from "../score/sounds.js";
 import { unroll } from "../score/unroll.js";
 import { ROOM, buildRoom } from "../room-reverb.js";
 import { loadAll, type Samples } from "../sound/samples.js";
-import { seats } from "../sound/seats.js";
+import { chairs, seats } from "../sound/seats.js";
 import { ceiling } from "../sound/ceiling.js";
 import { levelOf } from "../sound/level.js";
 import { strike } from "../sound/strike.js";
@@ -85,15 +85,21 @@ export const secondsOf = ({ performance: { begins, seconds }, sounds }: Pick<Pla
 /** The sound of a score from the first note to where the last one has died away, slice after slice. */
 export async function* soundOf({ performance, sounds }: Pick<Playable, "performance" | "sounds">, samples: Samples, { room = true, signal }: { room?: boolean; signal?: AbortSignal } = {}): AsyncGenerator<Slice> {
   const { begins } = performance, parts = partsOf(performance), level = levelOf({ sounds, begins });
-  await loadAll(samples, sounds);
   const ends = secondsOf({ performance, sounds }, room);
-  const chairs = seats(sounds), partAt = new Map(parts.flatMap(({ voices }, p) => [...voices].map((v) => [v, p] as const)));
+  const seated = seats(sounds), partAt = new Map(parts.flatMap(({ voices }, p) => [...voices].map((v) => [v, p] as const)));
   const over = Math.round(OVER * RATE), piece = Math.min(12, PIECES / (parts.length + 1));
   /** The end of the slice before, one stretch for each channel. */
   let past: Float32Array[] | null = null;
   for (let from = 0; from < ends; from += piece) {
     if (signal?.aborted) return;
     const start = from ? Math.max(0, from - BEFORE) : -WAKES, next = Math.min(ends, from + piece), to = next + OVER;
+    const some = sounds.flatMap((sound) => {
+      const at = sound.at - begins, elapsed = Math.max(0, start - at);
+      // A drum that was struck before has no middle to begin in, and has died away before anybody listens.
+      return at >= to || at + sound.hold + sound.release <= start || (elapsed > 0 && (sound.program === 128 || elapsed >= sound.hold)) ? [] : [{ sound, at: at - start + elapsed, elapsed }];
+    });
+    await loadAll(samples, some.map(({ sound }) => sound));
+    if (signal?.aborted) return;
     const pairs = parts.length + 2, ctx = new OfflineAudioContext(2 * pairs, Math.ceil((to - start + LATEST) * RATE), RATE);
     const merge = ctx.createChannelMerger(2 * pairs);
     merge.connect(ctx.destination);
@@ -103,8 +109,7 @@ export async function* soundOf({ performance, sounds }: Pick<Playable, "performa
     limiter.output.disconnect();
     into(limiter.output, 0);
     into(limiter.input, pairs - 1);
-    const whole = buildRoom(ctx, limiter.input, { enabled: room }).input;
-    const seated = new Map<number, StereoPannerNode>();
+    const { input: whole, convolver } = buildRoom(ctx, limiter.input, { enabled: room });
     const places = parts.map((_, p) => {
       const [place, heard] = [ctx.createGain(), ctx.createGain()];
       place.channelCount = 2;
@@ -115,26 +120,19 @@ export async function* soundOf({ performance, sounds }: Pick<Playable, "performa
       into(place.connect(heard) as GainNode, p + 1);
       return place;
     });
-    const placeOf = (voice: number) => {
-      let seat = seated.get(voice);
-      // Everybody has a chair, in the middle too: past the panner a voice would be 3 dB louder than the others.
-      if (!seat) { seated.set(voice, (seat = ctx.createStereoPanner())); seat.pan.value = chairs.get(voice) ?? 0; seat.connect(places[partAt.get(voice) ?? 0]!); }
-      return seat;
-    };
-    for (const sound of sounds) {
-      const at = sound.at - begins;
-      if (at >= to || at + sound.hold + sound.release <= start) continue;
-      const elapsed = Math.max(0, start - at);
-      // A drum that was struck before has no middle to begin in, and has died away before anybody listens.
-      if (elapsed > 0 && (sound.program === 128 || elapsed >= sound.hold)) continue;
-      strike(ctx, placeOf(sound.voice), samples.get(sound.program, sound.pitch, sound)!, sound, at - start + elapsed, { elapsed });
+    const place = chairs(ctx, seated, (voice) => places[partAt.get(voice) ?? 0]!);
+    for (const { sound, at, elapsed } of some) {
+      const sample = samples.get(sound.program, sound.pitch, sound)!;
+      strike(ctx, place(sound.voice, sample.buffer), sample, sound, at, { elapsed });
     }
     const buffer = await ctx.startRendering();
+    convolver.buffer = null;
     const cut = Math.round((from - start) * RATE), length = Math.round((next - from) * RATE), before = past, after: Float32Array[] = [];
+    // Not copied: whoever takes the slice has all that was rendered.
     const channel = (c: number, late: number) => {
-      const from = cut + late, x = buffer.getChannelData(c).slice(from, from + length), then = before?.[c];
+      const from = cut + late, all = buffer.getChannelData(c), x = all.subarray(from, from + length), then = before?.[c];
       if (then) for (let i = 0; i < Math.min(over, x.length); i++) x[i] = then[i]! + ((x[i]! - then[i]!) * i) / over;
-      after[c] = buffer.getChannelData(c).slice(from + length, from + length + over);
+      after[c] = all.slice(from + length, from + length + over);
       return x;
     };
     const pair = (p: number, late = 0): [Float32Array, Float32Array] => [channel(2 * p, late), channel(2 * p + 1, late)];

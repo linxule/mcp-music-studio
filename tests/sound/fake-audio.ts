@@ -1,6 +1,9 @@
 /** An audio clock that moves when told to, and remembers what was asked of it. */
-export class FakeAudio {
+export class FakeAudio extends EventTarget {
   currentTime = 0;
+  /** Of the clock. */
+  state = "running";
+  is(state: "running" | "suspended"): void { this.state = state; this.dispatchEvent(new Event("statechange")); }
   sampleRate = 44100;
   destination = this.node();
   started: { pitch: number; when: number; offset: number; stopped: number; cut: boolean; out: any }[] = [];
@@ -19,7 +22,7 @@ export class FakeAudio {
   createBufferSource(): any {
     let record: FakeAudio["started"][number] | undefined;
     const node = this.node({
-      buffer: null as unknown, playbackRate: this.param(1),
+      buffer: null as unknown, playbackRate: this.param(1), addEventListener: () => {},
       start: (when: number, offset: number) => {
         record = { pitch: (node.buffer as { pitch: number }).pitch, when, offset, stopped: Infinity, cut: false, out: node.to };
         this.started.push(record);

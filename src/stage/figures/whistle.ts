@@ -1,6 +1,8 @@
 /** @file Stage figures: whistle (split from src/stage/figures.ts; see its header for conventions). */
-import { cross, cylinder, decal, lathe, norm, part, sub, translate, type Part, type Vec3 } from "../solids";
-import { cell, flatDecal, fold, lerpTable, v3mid, type Figure } from "./common";
+import { cylinder, norm, part, translate, type Part, type Vec3 } from "../solids";
+import { cell, flatDecal, fold, loftRings, ring3d, type Figure } from "./common";
+import type { Instrument } from "../instruments";
+import { downAhead } from "../hold";
 
 // -----------------------------------------------------------------------------
 // Tin whistle (six holes, the simple system of a whistle or an Irish flute in D)
@@ -9,19 +11,21 @@ import { cell, flatDecal, fold, lerpTable, v3mid, type Figure } from "./common";
 /**
  * Fingering for each semitone above the flute's D, holes top (left hand) to
  * bottom: x closed, o open, h half-holed. C natural is the cross fingering
- * oxxooo. The second octave repeats the first, blown harder.
+ * oxxooo. The second octave repeats the first, blown harder, but for two notes.
  */
 export const FLUTE_FINGERING = [
   "xxxxxx", "xxxxxh", "xxxxxo", "xxxxho", "xxxxoo", "xxxooo",
   "xxhooo", "xxoooo", "xhoooo", "xooooo", "oxxooo", "oooooo",
 ];
+/** High D lifts the first finger, and the cross fingering of high C natural closes the right hand. */
+const HIGH: Record<number, string> = { 74: "oxxxxx", 84: "oxoxxx" };
 export const FLUTE_D = 62;
 
 /** The keys a pitch lights: the holes its fingering closes, the mouthpiece, the octave mark. */
 export function fluteKeys(pitch: number): string[] {
   const p = fold(pitch, FLUTE_D, FLUTE_D + 23);
   const keys = ["blow"];
-  [...FLUTE_FINGERING[(p - FLUTE_D) % 12]].forEach((c, i) => {
+  [...(HIGH[p] ?? FLUTE_FINGERING[(p - FLUTE_D) % 12])].forEach((c, i) => {
     if (c === "x") keys.push(`h${i}`);
     if (c === "h") keys.push(`h${i}h`);
   });
@@ -29,89 +33,70 @@ export function fluteKeys(pitch: number): string[] {
   return keys;
 }
 
-/** A pressed hole plays the note you get covering it and every hole above it; the mouthpiece alone, all open. */
+/** A pressed hole, either half of it, plays the note you get covering it and every hole above it; the mouthpiece alone, all open. */
 export function flutePitch(key: string): number | null {
   if (key === "blow") return FLUTE_D + 11;
-  const m = /^h(\d)(h?)$/.exec(key);
+  const m = /^h(\d)h?$/.exec(key);
   if (!m) return null;
-  const pattern = "x".repeat(Number(m[1])) + (m[2] ? "h" : "x") + "o".repeat(5 - Number(m[1]));
-  const s = FLUTE_FINGERING.indexOf(pattern);
+  const s = FLUTE_FINGERING.indexOf("x".repeat(Number(m[1]) + 1).padEnd(6, "o"));
   return s < 0 ? null : FLUTE_D + s;
 }
 
 /**
- * The six-hole tin whistle in D (a Clarke/Generation-style high D): a drawn
- * brass or nickel tube pushed into a moulded plastic fipple head. Built along
- * +x, beak at x = 0 (the left of the default view), floating level at playing
- * height, the finger holes and the window on top, the player's side toward +y.
+ * The six-hole tin whistle in D, as Generation, Feadog and others make it: a drawn brass tube in a
+ * moulded plastic head. Built along +x, the lip at x = 0, level, the window and the holes on top,
+ * the player's right toward +y.
  *
- * Dimensions (cm). Sources: the Chiff & Fipple bore-size list (Generation D:
- * bore 11.9 mm, bell-to-blade 266 mm — chiffandfipple.com/t/bore-size-and-hole-spacing/14466);
- * hole spacing read from maker photographs — INFERRED, not measured:
+ * Measures (cm):
+ *   from the blade to the holes 11.75 13.8 16.1 18.35 20.1 22.65, to the bell 26.55; the holes across .5 .66 .56 .57
+ *   .77 .69: a high D Feadog, measured (chiffandfipple.com/t/larger-holes/90980). A Generation is as long
+ *   (chiffandfipple.com/t/question-about-gen-mellow-dog/65611), and a Guinness whistle has the same steps. From a
+ *   photograph of that one (commons.wikimedia.org/wiki/File:Guinness_Tin_Whistle.JPG): lip to blade 3, the window .6,
+ *   the head 5.8, 1.42 wide at the lip, and round it a collar from 3.9 to 4.4; the tube 1.27 thick.
+ *   INFERRED: the beak from the side, flat above, where the windway is, and cut away below; the wall of the tube.
  *
- *   overall, beak tip to tube end ...... 31.2
- *   beak (flattened mouthpiece) ......... 0 – 2.6, 1.4 wide × 0.8 tall (true; ×1.5 below)
- *   head (sleeve over the tube) ......... 2.6 – 7.4, OD 1.75, end bead 7.0 – 7.4
- *   window ............................. 0.7 long × 0.6 wide, blade (labium edge) at 4.55
- *   tube ............................... 7.4 – 31.2, OD 1.27 (bore 1.19), open end
- *   holes, from the blade .............. 10.9, 13.2, 15.6 | 18.8, 21.1, 23.2 (two groups of three)
- *   hole diameters ..................... 0.64 – 0.74
+ * So that one sees from afar what sounds, all is a fifth thicker than it is, and the holes are larger still, the small
+ * ones most.
  *
- * Exaggerations, for legibility: every cross-section ×1.5 (tube, head, beak,
- * holes, window across the tube); lengths along the whistle are true.
- *
- * Parts (16): head (one moulding: beak, swell, sleeve, end bead), tube with its open bore,
- * window/labium/windway (the press-to-blow part), six holes, six half-holes,
- * the octave mark. A real whistle is three pieces (tube, head, fipple block);
- * the block and windway channel are inside the head and show only where the
- * windway opens into the window (the flue line upstream of the blade) — the
- * beak's slot faces away from the default view. More parts would be noise.
+ * A half-holed note leaves open the side away from the hand: the finger is drawn back, or straightened
+ * (chiffandfipple.com/t/half-holing-technique/85912). So the closed half, `h<i>h`, is the player's
+ * left one under the left hand and the right one under the right.
  */
 export function whistle(): Figure {
-  const Z = 58, K = 1.5;
-  const RT = 0.635 * K, RH = 0.875 * K, BLADE = 4.55;
+  const Z = 58, K = 1.2, RT = 0.635 * K, BLADE = 3, HEAD = 5.8, END = BLADE + 26.55, ROOF = 0.78;
   const parts: Part[] = [];
-  // Head, in one moulding: a turned profile from the lip to the bead where it grips the tube, its
-  // mouthpiece end flattened into the beak (squashed in z, its top falling toward the lip).
-  const squash = (x: number) => lerpTable(x, [[0.25, 0.46], [1.2, 0.54], [2.2, 0.64], [3.0, 0.82], [3.6, 0.97], [4.0, 1]]);
-  const headFaces = lathe("x", [0, Z], [[0.9, 0], [1.0, 0.2], [1.04, 1.0], [1.08, 2.0], [1.16, 2.8], [1.26, 3.4], [RH, 3.9], [RH, 6.95], [RH + 0.07, 7.03], [RH + 0.07, 7.32], [RH, 7.4]], 32, [1, 7, 8])
-    .map((f) => {
-      const pts = f.pts.map(([x, y, z]) => { const k = squash(x); return [x, y, Z + (1 - k) * RH * 0.62 + (z - Z) * k] as Vec3; });
-      if (!f.strip) return { ...f, pts };
-      const c = v3mid(pts), k = squash(c[0]);
-      let n = norm(cross(sub(pts[1], pts[0]), sub(pts[3], pts[0])));
-      if (!isFinite(n[0]) || Math.hypot(...n) < 0.5) n = norm(cross(sub(pts[2], pts[3]), sub(pts[0], pts[3])));
-      const out: Vec3 = [0, c[1], c[2] - (Z + (1 - k) * RH * 0.62)];
-      if (n[0] * out[0] + n[1] * out[1] + n[2] * out[2] < 0) n = [-n[0], -n[1], -n[2]];
-      return { ...f, pts, n };
-    });
-  parts.push(part("plastic", headFaces));
-  // Tube, open at the end.
-  const END = BLADE + 26.6;
-  parts.push(part("brass", cylinder("x", [0, Z], RT, RT, 7.4, END, 22), {
-    decals: [decal([END, 0, Z], [0, -1, 0], [0, 0, -1], `<circle class="wh-bore" r="${(0.595 * K).toFixed(3)}"/>`, [-RT, -RT, RT, RT])],
-  }));
-  // Window: the windway's flue opens upstream, the labium's ramp falls to the blade downstream. Press it to blow.
-  parts.push(cell("blow", "blow", [flatDecal([BLADE - 0.35, 0, Z + RH],
-    `<path class="wh-ramp" d="M0.35 -0.45L1.3 -0.3V0.3L0.35 0.45Z"/>` +
-    `<rect class="mouth" x="-0.35" y="-0.45" width="0.7" height="0.9" rx="0.06"/><path class="wh-flue" d="M-0.3 -0.36V0.36"/><path class="wh-blade" d="M0.35 -0.45V0.45"/>`,
-    [-1.9, -1.3, 1.9, 1.3])]));
-  parts.push(cell("oct", "oct", [flatDecal([11.6, 0, Z + RT], `<text class="octmark" font-size="1.3" y="0.45">8va</text>`, [-1.4, -0.6, 1.4, 0.6])]));
-  const radius = [0.34, 0.36, 0.33, 0.37, 0.36, 0.32].map((r) => r * K);
-  [10.9, 13.2, 15.6, 18.8, 21.1, 23.2].map((d) => BLADE + d).forEach((x, i) => {
-    const r = radius[i], rs = r.toFixed(2);
-    parts.push(cell(`h${i}`, "hole", [flatDecal([x, 0, Z + RT],
-      `<circle class="ring" r="${(r + 0.09).toFixed(2)}"/><circle class="tonehole" r="${rs}"/><circle class="dot" r="${rs}"/>`, [-1.1, -1.1, 1.1, 2.1])]));
-    parts.push(cell(`h${i}h`, "hole half", [flatDecal([x, 0, Z + RT], "", [-r, -r, r, 0])]));
+  // Across the head at x: half as wide, and how far down it goes below the middle. Over the windway its roof is planed flat.
+  const ring = (x: number, wide: number, floor = wide, roof = wide) => ring3d([x, 0, 0], [0, 1, 0], [0, 0, 1], wide, 24).map(([, y, z]): Vec3 => [x, y, Z + Math.min(roof, z < 0 ? (z * floor) / wide : z)]);
+  const beak = [0, 0.5, 1, 1.5, 2, 2.5].map((x) => { const u = x / 2.5, wide = 0.82 + 0.12 * u; return ring(x, wide, 0.2 + 0.74 * u * u * (3 - 2 * u), (ROOF * wide) / 0.94); });
+  parts.push(part("plastic", loftRings([...beak, ring(3.8, 0.94, 0.94, ROOF), ring(3.82, 1.04), ring(4.35, 1.04), ring(4.37, 0.94), ring(HEAD, 0.94)], { caps: true, creases: [7, 8] })));
+  parts.push(part("brass", cylinder("x", [0, Z], RT, RT, HEAD, END)));
+  parts.push(part("hollow", [{ n: [1, 0, 0], pts: ring3d([END + 0.03, 0, Z], [0, 1, 0], [0, 0, 1], 0.595 * K, 20) }]));
+  // What a finger may press is larger than what is drawn. The window, and the ramp that rises from its blade: here one blows.
+  parts.push(cell("blow", "blow", [flatDecal([BLADE, 0, Z + ROOF], `<path class="wh-ramp" d="M0 -.44H.7V.44H0Z"/><rect class="mouth" x="-.6" y="-.44" width=".6" height=".88"/>`, [-1.9, -1.3, 1.9, 1.3])]));
+  // The slot that one blows into.
+  parts.push(part("hollow", [{ n: [-1, 0, 0], pts: ([[-0.5, 0.26], [0.5, 0.26], [0.5, 0.42], [-0.5, 0.42]] as const).map(([y, z]) => [-0.03, y, Z + z]) }], { key: "blow", cls: "blow" }));
+  parts.push(cell("oct", "oct", [flatDecal([9.5, -3, Z + RT], `<text class="octmark" font-size="2.2">8va</text>`)]));
+  ([[11.75, 0.46], [13.8, 0.57], [16.1, 0.5], [18.35, 0.51], [20.1, 0.65], [22.65, 0.6]] as const).forEach(([d, r], i) => {
+    const hand = i < 3 ? -1 : 1;
+    for (const [key, side] of [[`h${i}`, -hand], [`h${i}h`, hand]] as const) {
+      // Each half in slices along the tube, that lie on its round.
+      const slices = Array.from({ length: 6 }, (_, k) => {
+        const [a, b] = [k, k + 1].map((j) => { const t = (j * Math.PI) / 12, y = side * r * Math.sin(t), w = r * Math.cos(t), z = Z + Math.sqrt((RT + 0.02) ** 2 - y * y); return [[BLADE + d - w, y, z], [BLADE + d + w, y, z]] as const; });
+        return { n: norm([0, a![0][1] + b![0][1], a![0][2] + b![0][2] - 2 * Z]), pts: [a![0], a![1], b![1], b![0]] as Vec3[] };
+      });
+      parts.push(cell(key, "hole", [flatDecal([BLADE + d, 0, Z + RT], "", side < 0 ? [-0.87, -1.5, 0.87, 0] : [-0.87, 0, 0.87, 1.5])]), part("hollow", slices, { key, cls: "hole" }));
+    }
   });
-  const placed = translate(parts, [2, 5, 0]);
   return {
     kind: "whistle",
-    parts: placed,
+    parts: translate(parts, [2, 5, 0]),
     size: [END + 4, 10, Z + 2],
-    light: (pitches) => (pitches.length ? fluteKeys(Math.max(...pitches)) : []),
+    // A closed hole has both its halves closed.
+    light: (pitches) => (pitches.length ? fluteKeys(Math.max(...pitches)).flatMap((k) => (/^h\d$/.test(k) ? [`${k}h`, k] : k)) : []),
     pitchOf: flutePitch,
     // Where the hands go: the window and the six holes.
-    focus: { min: [2 + 2, 5 - 2.5, Z - 2], max: [2 + END + 0.5, 5 + 2.5, Z + 2] },
+    focus: { min: [3, 2.5, Z - 2], max: [END + 2.5, 7.5, Z + 2] },
   };
 }
+
+export const whistles: Instrument = { kind: "whistle", programs: { 78: [72, 84] }, build: whistle, hold: downAhead, alone: 40 };

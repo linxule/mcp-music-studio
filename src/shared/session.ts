@@ -24,7 +24,9 @@
 // =============================================================================
 
 /** 16 chars of base32: 80 random bits. The id is a bearer capability. */
+import { clampShareNumber } from "./share-url.js";
 import { oneLine as cleaned, quoted, theirs } from "./theirs.js";
+import { isVisualPreset } from "./visual-presets.js";
 
 export const SESSION_ID_RE = /^[a-z2-7]{16}$/;
 const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
@@ -71,9 +73,9 @@ export const SESSION_MAX_TEXT_CHARS = 2000;
  */
 export const SESSION_MAX_BYTES = 1_200_000;
 /**
- * How far ahead of a boundary a swap must be decided, in seconds: the widget
- * evaluates 0.6 s before the bar, plus 0.25 s of slack. The server's "queued
- * for cycle N" uses the same lead, so it names the bar the widget will pick.
+ * How far ahead of a boundary, as one hears it, a swap must be ready, in seconds:
+ * until then its sounds come. The server's "queued for cycle N" uses the same
+ * lead, so it names the bar the widget will pick, if that is ready at once.
  */
 export const SESSION_SWAP_LEAD_S = 0.85;
 /** What get-session(wait) waits for. */
@@ -206,8 +208,10 @@ export interface SessionData {
   rev: number;
   pattern: QueuedPattern | null;
   heartbeat: Heartbeat | null;
-  /** The code the session opened with, so a second screen has something to load. */
+  /** The code the session opened with, so a second screen has something to load; and the tempo and the picture that were asked for with it. */
   seed?: string | null;
+  bpm?: number | null;
+  visuals?: string | null;
   /** The last player that came: kept apart too, for what it can do and how old it is. */
   joined?: Extract<SessionEvent, { t: "joined" }> | null;
   /** The widget's answer for the newest rev — kept apart from the log, which is trimmed. */
@@ -247,9 +251,20 @@ export function endSession(data: SessionData, cycle: unknown, now: number): bool
   return true;
 }
 
-export function newSession(id: string, now: number, seed?: string): SessionData {
+/** What a session opens with, as play-live-pattern was given it. */
+export interface SessionOpens {
+  seed: string;
+  bpm?: number;
+  visuals?: string;
+}
+export const opensWith = ({ code, bpm, visuals }: { code: string; bpm?: number; visuals?: string }): SessionOpens => ({ seed: code, ...(bpm ? { bpm } : {}), ...(visuals ? { visuals } : {}) });
+
+export function newSession(id: string, now: number, opens?: unknown): SessionData {
+  const { seed, bpm, visuals } = (opens ?? {}) as Partial<Record<keyof SessionOpens, unknown>>;
   return {
     seed: typeof seed === "string" && seed.trim() ? seed.slice(0, SESSION_MAX_CODE_CHARS) : null,
+    bpm: (typeof bpm === "number" && clampShareNumber("bpm", bpm)) || null,
+    visuals: isVisualPreset(visuals) ? visuals : null,
     id,
     created: now,
     lastActivity: now,
@@ -630,6 +645,15 @@ export function queuePattern(data: SessionData, code: string, quantize: number, 
 export function nextBoundary(cycle: number, quantize: number, lead = 0): number {
   if (quantize <= 0) return cycle + lead;
   return Math.ceil((cycle + lead) / quantize - 1e-9) * quantize;
+}
+
+/**
+ * The bar at which another version comes in. Counted from what has been handed over, which is 0.2 s ahead of what is heard, and
+ * far more where nobody looks. And never from what has been heard: a computer that slept hears further than it was given.
+ */
+export function swapBar({ asked, heard, cps }: { asked: number | null; heard: number | null; cps: number }, quantize: number): number {
+  const ahead = 0.2;
+  return nextBoundary(Math.max(asked ?? 0, (heard ?? 0) + ahead * cps), quantize, (SESSION_SWAP_LEAD_S - ahead) * cps);
 }
 
 /** Where the widget's clock is now, extrapolated from its last check-in. */

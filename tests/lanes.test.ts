@@ -2,11 +2,14 @@
 // gallery, every example in the guides, and the awkward ones by hand.
 import { parse } from "acorn";
 import { describe, expect, it } from "vitest";
-import { Band } from "../src/lanes/band";
+import { Band, heardAt } from "../src/lanes/band";
 import { readCode } from "../src/lanes/code";
-import { litAt, MOST_LANES, PAGE } from "../src/lanes/lanes";
+import { asHeard, litAt, MOST_LANES, PAGE, type Lane } from "../src/lanes/lanes";
 import { muteEdit } from "../src/lanes/mute";
 import { wordFor } from "../src/lanes/words";
+import { GM_PROGRAM_SOUNDS } from "../src/shared/gm-sounds";
+import { instrumentOf, keyOf } from "../src/stage/instruments";
+import type { Note } from "../src/strudel/engine";
 import { STRUDEL_GALLERY } from "../src/strudel-gallery";
 import { STRUDEL_GUIDES } from "../src/strudel-guide";
 import strudelSounds from "../src/shared/data/strudel-sounds.json";
@@ -15,6 +18,7 @@ import { run } from "./helpers/lanes";
 
 const piece = (id: string) => STRUDEL_GALLERY.find((p) => p.id === id)!.code;
 const examples = Object.entries(STRUDEL_GUIDES).flatMap(([topic, text]) => extractBlocks(topic, text).filter((b) => parses(b.code)));
+const DRUM_SOUNDS = ["bd", "sd", "hh", "oh", "cp", "rim", "lt", "mt", "ht", "cr", "rd", "sh", "cb", "tb"];
 /** Every lane by its name, with the first and the last word of the code it stands under. */
 async function lanesOf(code: string, cycle = 0) {
   const { reading } = await run(code);
@@ -175,7 +179,7 @@ describe("the band", () => {
   it("one drummer for every line of drums, one pianist for both hands, two flutes for two", async () => {
     const { reading } = await run(`$: s("bd*4")\n$: s("hh*8")\n$: note("c4 e4").s("piano")\n$: note("c2").s("piano")\n$: note("c5").s("gm_flute")\n$: note("e5").s("gm_flute")\n$: s("crackle")`);
     const players = new Band().players(reading.page(0).lanes, 2);
-    expect(players.map((p) => [p.label, p.figure, p.parts.length])).toEqual([["drums", "drums", 2], ["piano", "grand", 2], ["flute", "flute", 1], ["flute", "flute", 1]]);
+    expect(players.map((p) => [p.label, instrumentOf(p).kind, p.parts.length])).toEqual([["drums", "drums", 2], ["piano", "grand", 2], ["flute", "flute", 1], ["flute", "flute", 1]]);
     expect(players[0]!.notes.slice(0, 3)).toMatchObject([{ pitch: 36, start: 0, end: 0.5 }, { pitch: 42, start: 0, end: 0.25 }, { pitch: 42, start: 0.25 }]);
   });
   it("calls whoever has a line to themselves as the line is called, and those who share one by what they play", async () => {
@@ -192,6 +196,42 @@ describe("the band", () => {
     band.players(reading.page(4).lanes, 2);
     expect(band.players(reading.page(8).lanes, 2)).toMatchObject([{ low: 60, high: 84, notes: [] }]);
   });
+  it("a timpanist tunes again only for a note that is new", async () => {
+    const { reading } = await run(`$: note("<[d3 a2] [a2 d3] d3 a2 ~ ~ ~ ~ d3 d3 d3 d3 [d3 f2] f2 a2 d3 ~ ~ ~ ~ a2 a2 a2 a2>").s("studio_timpani")`), band = new Band();
+    const tuned = [0, 1, 2, 3, 4, 5].map((page) => keyOf(band.players(reading.page(page * 4).lanes, 2)[0]!));
+    expect(tuned).toEqual([0, 0, 0, 1, 1, 1].map((k) => ["timpani:0::45:50:", "timpani:0:41:45:50:"][k]));
+  });
+  it("everybody keeps their instrument from page to page, until a note comes that was never there, or the first chord", () => {
+    let seed = 7, kept = 0, met = 0;
+    const some = (n: number) => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) % 65536 % n, anew = new Set<string>();
+    // As it usually plays, and also lower: a bagpipe takes that up an octave, all of it or nothing. Ten rounds, so that no luck decides who is asked.
+    for (let round = 0; round < 10; round++) for (const sound of [...GM_PROGRAM_SOUNDS, "drums"]) {
+      const program = GM_PROGRAM_SOUNDS.indexOf(sound), drums = program < 0, below = drums ? 0 : 12 * (round % 2), [low, high] = drums ? [0, DRUM_SOUNDS.length - 1] : instrumentOf({ program, low: 60, high: 72 }).programs[program] ?? [48, 72];
+      const band = new Band(), there = new Set<number>();
+      let last = "", chords = false;
+      // To and fro in the music, with a page of rests; five notes on each of the others, and on some of those two at a time.
+      for (const [turn, page] of [0, 1, 2, 3, 1, 4, 5, 0, 6, 7, 8, 2, 9, 10, 11, 12, 13, 14].entries()) {
+        const five = Array.from({ length: 5 }, () => low - below + some(high - low + 1 + below)), two = turn % 5 === 4;
+        const notes = page === 3 ? [] : Array.from({ length: 16 }, (_, i): Note => {
+          const at = page * PAGE + (two ? i >> 1 : i) / 4, k = i < 5 ? five[i]! : five[some(5)]!, name = drums ? DRUM_SOUNDS[k]! : sound;
+          return { from: at, to: at + 0.25, pitch: drums ? null : k, sound: name, variant: 0, gain: 1, places: [], controls: { s: name } } as unknown as Note;
+        });
+        const [player] = band.players([{ id: "a", name: "a", sounds: drums ? DRUM_SOUNDS.map((s) => ({ ...notes[0], sound: s, pitch: null, controls: { s } })) : notes.slice(0, 1), notes, range: drums ? null : [low, high], silent: false } as unknown as Lane], 2);
+        if (!player) continue;
+        const key = keyOf(player), fresh = player.notes.some((n) => !there.has(n.pitch)) || (two && !chords);
+        if (last && key !== last && !fresh) anew.add(sound);
+        if (last && !fresh) kept++; else met++;
+        for (const n of player.notes) there.add(n.pitch);
+        chords ||= two; last = key;
+      }
+    }
+    expect([...anew]).toEqual([]);
+    expect([kept > 500, met > 500]).toEqual([true, true]);
+  });
+  it("who sings a tune sings it alone, wherever in the music one goes, and three come for the first chord", async () => {
+    const { reading } = await run(`$: note("<[c4 e4] [d4 g4] c4 e4@1.5 f4 a4 g4 c5 [c4,e4] c4 d4 e4>").s("gm_voice_oohs")`), band = new Band();
+    expect([1, 0, 1, 2, 0].map((page) => keyOf(band.players(reading.page(page * PAGE).lanes, 2)[0]!).split(":")[1]!.length)).toEqual([1, 1, 1, 3, 3]);
+  });
   it("a violin that plucks has its bow in the air, and is the same violin", async () => {
     const { reading } = await run(`$: note("c5 e5").s("<violin violin_pizz>")\n$: note("c3").s("gm_pizzicato_strings")\n$: note("c2").s("gm_cello")`);
     const players = new Band().players(reading.page(0).lanes, 2);
@@ -199,5 +239,25 @@ describe("the band", () => {
     expect(players[0]!.notes.map((n) => Boolean(n.plucked)).slice(0, 4)).toEqual([false, false, true, true]);
     expect(players[1]!.notes.every((n) => n.plucked)).toBe(true);
     expect(players[2]!.notes.some((n) => n.plucked)).toBe(false);
+  });
+});
+
+describe("red is what sounds, and nothing else", () => {
+  it.each(STRUDEL_GALLERY.map((p) => [p.id, p.code] as const))("%s: a sound that nobody has is red in no lane, no word and no player, and all others are as they were", async (_, code) => {
+    const { reading } = await run(code);
+    while (reading.ahead());
+    const page = reading.page(0), notes = page.lanes.flatMap((lane) => lane.notes);
+    const played = (lanes: readonly Lane[]) => new Band().players(lanes, 1).flatMap((p) => p.notes.filter((n) => n.volume > 0).map((n) => `${p.id} ${n.pitch} ${n.start}`)).sort();
+    for (const gone of new Set(notes.map((n) => n.sound))) {
+      const silent = (n: Note) => n.sound === gone, now = asHeard(page, silent);
+      now.lanes.forEach((lane, i) => {
+        expect(lane.notes.map((n) => [n.from, n.pitch, n.sound])).toEqual(page.lanes[i]!.notes.map((n) => [n.from, n.pitch, n.sound])); // it is still written
+        for (let cycle = 0; cycle < PAGE; cycle += 0.13) expect(litAt(lane.notes, cycle)).toEqual(litAt(page.lanes[i]!.notes, cycle).filter((n) => !silent(n)));
+      });
+      const without = page.lanes.map((lane) => ({ ...lane, notes: lane.notes.filter((n) => !silent(n)) }));
+      expect(played(now.lanes)).toEqual(played(without));
+      expect(heardAt(now.lanes, 1.01)).toEqual(heardAt(without, 1.01));
+    }
+    expect(asHeard(page, () => false).lanes).toEqual(page.lanes);
   });
 });

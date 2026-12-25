@@ -32,6 +32,16 @@ it("a note that goes on has said it when it began, however long ago", async () =
   expect([held[0]!.controls.gain, begun(held[0]!).controls.gain]).toEqual([0.3, 0.1]);
 });
 
+it("a filter that changes while a note goes on is what it was when the note began, for only that is played", async () => {
+  for (const at of [1, 2.5]) expect(await filters(note!("c3").djf(m("<.1 .3 .8 .5>*4")), at)).toEqual({ 1: 0.1 });
+  const past = new Past(piece(note!("c3").slow(2).djf(m("<.1 .3>*4"))), 1);
+  expect([Object.fromEntries(past.between(0, 1)), Object.fromEntries(past.between(1, 2))]).toEqual([{ 1: 0.1 }, {}]);
+  const { held, begun } = await said(note!("c3").slow(4).gain(m("<.1 .3>*4")), 2.6, { code: "" });
+  expect([held[0]!.controls.gain, begun(held[0]!).controls.gain]).toEqual([0.1, 0.1]);
+  const later = await said(note!("c3").slow(4).gain(m("<.1 .3>*4")), 0.8);
+  expect([later.held[0]!.controls.gain, later.begun(later.held[0]!).controls.gain]).toEqual([0.3, 0.1]);
+});
+
 it("of two that begin together the later one in the code is right, whatever their pitch", async () => {
   for (const [first, second] of [["c3", "c6"], ["c6", "c3"]]) expect(await filters(stack!(note!(first).djf(0.1), note!(second).djf(0.8)), 2)).toEqual({ 1: 0.8 });
 });
@@ -53,4 +63,13 @@ it("it says so if there was no time to look at everything, and asks nothing wher
 it("a pattern that throws has said nothing", async () => {
   const { held, filters: found } = await said({ queryArc() { throw new Error("no"); } }, 5);
   expect([held, [...found]]).toEqual([[], []]);
+});
+
+it("of a stretch it says the filters that are set in it, and not those that stood before", () => {
+  const between = (pattern: unknown, from: number, to: number, code?: string) => Object.fromEntries(new Past(piece(pattern, code), 1).between(from, to));
+  const held = stack!(note!("c3").slow(100).djf(0.2), note!("c5 ~").djf(m("<.1 .3 .8>")), note!("c5").djf(0.5).slow(8).orbit(2));
+  expect([between(held, 1, 2), between(held, 1.25, 1.75), between(held, 0, 3), between(held, 1.6, 2.1)]).toEqual([{ 1: 0.3 }, {}, { 1: 0.8, 2: 0.5 }, { 1: 0.8 }]);
+  expect(between(held, 1, 2, 'note("c3")')).toEqual({});
+  // Whoever counts in seconds may come a hair after the note that begins there.
+  expect(between(held, 1 + 1e-9, 1.5)).toEqual({ 1: 0.3 });
 });

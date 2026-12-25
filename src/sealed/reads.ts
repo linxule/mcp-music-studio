@@ -132,7 +132,7 @@ export function reads(ways: Ways, changed: () => string | null = () => null, mis
       warnings: some(get(trace, "warnings"), MOST_LINES, (x): Warning => ({ from: word(get(x, "from"), 20) as Warning["from"], said: word(get(x, "said"), 400), of: word(get(x, "of"), 60) })), logs: news(),
       changed: changed(), missed: missed(),
     });
-    const nothing = { error: null, lost: null, expands: null, pace: 0.5, onsets: 0, usesNotes: false, sounds: [], words: [] };
+    const nothing = { error: null, lost: null, expands: null, pace: 0.5, onsets: 0, usesNotes: false, sounds: [], own: [], words: [] };
     if (!made) return { ...nothing, error: thrown(get(held, "error")), ...about() };
 
     const pattern = taken(get(made, "pattern")), piece = pieceOf({ code: asked.code, cps: own("cps"), parts: [], pattern });
@@ -140,17 +140,18 @@ export function reads(ways: Ways, changed: () => string | null = () => null, mis
     try { haps = pattern.queryArc(0, asked.cycles); } catch (error) { lost = thrown(error); }
     const wide = get(trace, "expands"), expands = typeof wide === "number" ? wide : null;
     if (lost || expands !== null) return { ...nothing, lost, expands, ...about() };
-    const sounds = new Map<string, Ran["sounds"][number]>(), scores = get(trace, "scores");
+    const sounds = new Map<string, Ran["sounds"][number]>(), tunes = new Set<string>();
+    Set.prototype.forEach.call(get(trace, "scores"), (name) => { if (tunes.size < 4 * MOST_SOUNDS) tunes.add(word(name, 400)); });
     let onsets = 0, usesNotes = false;
     for (const hap of haps) {
       if (hap.hasOnset()) onsets++;
       const { s, bank, note } = (hap.value ?? {}) as Record<string, unknown>;
       if (note !== undefined) usesNotes = true;
       if (typeof s !== "string" || sounds.size >= 4 * MOST_SOUNDS) continue;
-      sounds.set(`${typeof bank === "string" ? bank : ""}:${s}`, { s, bank: typeof bank === "string" ? bank : null, own: Set.prototype.has.call(scores, s) });
+      sounds.set(`${typeof bank === "string" ? bank : ""}:${s}`, { s, bank: typeof bank === "string" ? bank : null });
     }
     reading = new Reading(piece, listener(get(held, "heard")));
-    return { ...nothing, pace: set ?? finite(piece.tempo(0, 1, asked.going)[0]!.cps, 0.5), onsets, usesNotes, sounds: [...sounds.values()], words: some(get(held, "words"), MOST_WORDS, (x) => [number(get(x, 0)), number(get(x, 1))] as [number, number]), ...about() };
+    return { ...nothing, pace: set ?? finite(piece.tempo(0, 1, asked.going)[0]!.cps, 0.5), onsets, usesNotes, sounds: [...sounds.values()], own: [...tunes], words: some(get(held, "words"), MOST_WORDS, (x) => [number(get(x, 0)), number(get(x, 1))] as [number, number]), ...about() };
   };
 
   return {

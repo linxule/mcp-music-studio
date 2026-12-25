@@ -4,7 +4,7 @@
  */
 import type { Listener, Trace } from "../lanes";
 import type { Stage } from "../shared/stage-runtime";
-import type { Engine, EvaluateOptions, Piece, Problem } from "../strudel/engine";
+import type { Engine, EvaluateOptions, Piece, PlayOptions, Problem } from "../strudel/engine";
 
 export interface RunHost {
   engine: Pick<Engine, "evaluate" | "play" | "playing" | "clock">;
@@ -22,7 +22,7 @@ export interface RunOptions {
   /** Play it. Without this it plays only if something plays already. */
   play?: boolean;
   /** The cycle from which it is heard: a bar to come. */
-  at?: number;
+  at?: PlayOptions["at"];
   /** Whether it is another piece than the one that plays, or that one changed (PlayOptions). */
   own?: boolean;
   /** Withdrawn: by whoever asked for it, or because something else has been asked for since. */
@@ -56,10 +56,11 @@ export async function run({ engine, stage, listener, listening, voice, arrived }
   if (!ran.ok) return not(ran.problem);
   const { piece } = ran;
   const arrive = () => {
+    const from = engine.clock.asked() ?? 0;
     // What the piece remembers changes on its bar. Its first notes ask for it.
     stage.commit(token, { deferState: at !== undefined });
-    if (at !== undefined) stage.activateState(token, at);
-    arrived(piece, trace!, engine.clock.asked() ?? 0);
+    if (at !== undefined) stage.activateState(token, from);
+    arrived(piece, trace!, from);
   };
   if (!play && !engine.playing) {
     arrive();

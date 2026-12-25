@@ -1,6 +1,6 @@
 /** @file What is under a point of the picture: a key, a string's stop, a drum, or an instrument. */
 import type { Solids } from "./camera";
-import { cross, dot, norm, scale, sub, type Part, type Vec3 } from "./solids";
+import { add, bounds, cross, dot, norm, scale, sub, type Box3, type Decal, type Part, type Vec3 } from "./solids";
 import { aimed, axesOf, placed, seenAt, type Pose, type Shot } from "./ink/space";
 import type { Seat } from "./scene";
 
@@ -43,11 +43,23 @@ function onFace(o: Vec3, d: Vec3, pts: readonly Vec3[], n: Vec3): number {
 /** Where one presses a key, in the room: on a drum's skin or a bar from above, on a woodwind's key in its middle. */
 export function pressAt(seat: Seat, key: string): Vec3 {
   const { min, max } = seat.figure.parts.find((p) => p.key === key)!.box;
-  return placed(seat.now, [(min[0] + max[0]) / 2, -(min[1] + max[1]) / 2, seat.kind === "drums" ? max[2] : (min[2] + max[2]) / 2]);
+  return placed(seat.now, [(min[0] + max[0]) / 2, -(min[1] + max[1]) / 2, key.startsWith("d:") ? max[2] : (min[2] + max[2]) / 2]);
 }
 
 /** What the player moves about is not where it was made; one presses what it goes to. */
-const AWAY = new Set<string | undefined>(["bow", "slide"]);
+const AWAY = new Set<string | undefined>(["bow", "slide", "plectrum"]);
+
+/** All of a figure that one can press lies in this box, so that whoever is not in the line of sight costs one question and not hundreds. */
+const boxes = new WeakMap<readonly Part[], Box3>();
+function boxOf(parts: readonly Part[]): Box3 {
+  let all = boxes.get(parts);
+  if (!all) {
+    const cell = ({ o, u, v, rect }: Decal) => !rect ? [] : [rect[0], rect[2]].flatMap((x) => [rect[1], rect[3]].map((y) => add(o, add(scale(u, x), scale(v, y)))));
+    all = bounds(parts.filter((part) => !AWAY.has(part.limb)).flatMap((part) => part.mat === "cell" ? part.decals.flatMap(cell) : [part.box.min, part.box.max]));
+    boxes.set(parts, all);
+  }
+  return all;
+}
 
 export interface Hit { seat: Seat; key: string | null }
 
@@ -57,6 +69,7 @@ function along(seats: readonly Seat[], eye: Vec3, d: Vec3): { hit: Hit; far: num
   for (const seat of seats) {
     const into = back(seat.now), flip = (v: Vec3): Vec3 => [v[0], -v[1], v[2]];
     const o = flip([into[0] * eye[0] + into[1] * eye[1] + into[2] * eye[2] + into[3], into[4] * eye[0] + into[5] * eye[1] + into[6] * eye[2] + into[7], into[8] * eye[0] + into[9] * eye[1] + into[10] * eye[2] + into[11]]), way = flip(aimed(into, d));
+    if (!meets(o, way, boxOf(seat.figure.parts), best?.far ?? Infinity)) continue;
     let cell: string | null = null, cellAt = Infinity, near = Infinity, key: string | null = null;
     for (const part of seat.figure.parts) {
       if (AWAY.has(part.limb)) continue;
@@ -71,7 +84,9 @@ function along(seats: readonly Seat[], eye: Vec3, d: Vec3): { hit: Hit; far: num
         continue;
       }
       if (!meets(o, way, part.box, near)) continue;
-      for (const f of part.faces) { const t = onFace(o, way, f.pts, f.n); if (t < near) { near = t; key = part.key && !part.key.startsWith("bow") ? part.key : null; } }
+      // A bell's mouth is painted a hair before the bell, and that is what one presses there.
+      const behind = part.mat === "hollow" && !part.key ? 0.2 : 0;
+      for (const f of part.faces) { const t = onFace(o, way, f.pts, f.n) + behind; if (t < near) { near = t; key = part.key && !part.key.startsWith("bow") ? part.key : null; } }
     }
     // A stop lies on its fingerboard, or a little in front.
     if (cell && cellAt < near + 1.5) { near = Math.min(near, cellAt); key = cell; }

@@ -23,7 +23,7 @@
 /* What sounds, in the text itself: at the same moment as its note under it. */
 ::highlight(sounding) { color: var(--sound-word); }
 /* The bracket before a dot: a line may break after it, so that the next one begins with the dot. */
-.seam { line-break: anywhere; }
+.seam::after { content: "\200b"; }
 /* No word alone on a line, where a line of the author's own is longer than the page. */
 .cm-line:has(> .aside:only-child) { text-wrap: pretty; }
 .aside, .aside * { color: var(--quiet) !important; }

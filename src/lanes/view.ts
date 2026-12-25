@@ -3,9 +3,9 @@
  * lit by what sounds, with its name in the margin to silence it.
  */
 import { heard, type Heard } from "../marks/marks";
-import type { Editor } from "../strudel/engine";
+import type { Editor, Note } from "../strudel/engine";
 import { stripsIn, type Strip, type Strips } from "./editor";
-import { litAt, MOST_LANES, PAGE, Reading, type Lane, type Page } from "./lanes";
+import { asHeard, litAt, MOST_LANES, PAGE, Reading, type Lane, type Page } from "./lanes";
 import { muteEdit, type Edit } from "./mute";
 import { Staff } from "./staff";
 
@@ -18,8 +18,10 @@ export interface LanesHost {
   covered?(): { top: number; bottom: number };
   /** Another bar begins: which, from 0; or null, nothing is heard. */
   bar?(at: number | null): void;
-  /** The page of lanes is another one: the band plays from it. */
+  /** The page of lanes is another one, or some of it is heard again, or no more: the band plays from it. */
   turned?(page: Page): void;
+  /** Nobody hears such a note now, whatever the code says: its sound is not there. */
+  silent?(note: Note): boolean;
 }
 
 /** Space over and under a staff. CodeMirror is told a lane's whole height before it sees it, and it must be so. */
@@ -46,6 +48,10 @@ export class LanesView {
   /** What was shown last. From its bar on it is what one hears. */
   reading: Reading | null = null;
   private page: Page | null = null;
+  /** The page as the code has it, each kind of note on it once, and which of those are silent now. */
+  private written: Page | null = null;
+  private kinds: Note[] = [];
+  private quiet = "";
   private readonly shown = new Map<string, Shown>();
   private frame = 0;
   private wide = 0;
@@ -125,6 +131,7 @@ export class LanesView {
     }
     const cycle = this.host.cycle(), from = this.page.from;
     if (this.stale || (cycle !== null && cycle >= 0 && (cycle < from || cycle >= from + PAGE))) this.turn(cycle ?? from);
+    else if (this.unheard() !== this.quiet) this.hear();
     const heard = cycle !== null && cycle >= this.since ? cycle : null;
     for (const { lane, staff } of this.shown.values()) staff.light(lane, heard, this.page.from, this.wide, this.tall);
     this.lightWords(heard);
@@ -151,7 +158,15 @@ export class LanesView {
 
   private turn(cycle: number): void {
     this.stale = false;
-    this.page = this.reading!.page(cycle);
+    this.written = this.reading!.page(cycle);
+    this.kinds = [...new Map(this.written.lanes.flatMap((lane) => lane.notes.map((n) => [`${n.sound}:${n.variant} ${n.pitch}`, n]))).values()];
+    this.hear();
+  }
+
+  private unheard(): string { return this.kinds.map((n) => (this.host.silent?.(n) ? 1 : 0)).join(""); }
+  private hear(): void {
+    this.quiet = this.unheard();
+    this.page = asHeard(this.written!, (n) => this.host.silent?.(n) ?? false);
     this.draw();
     this.host.turned?.(this.page);
   }

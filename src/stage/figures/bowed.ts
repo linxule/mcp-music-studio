@@ -20,7 +20,12 @@
  * https://www.violinist.com (Strad-model plans) and the double-bass 3/4 sizes
  * on https://en.wikipedia.org/wiki/Double_bass#Construction. Values not
  * stated there (rib height at the top, camber radii, frog heights) are
- * workshop norms, marked ~.
+ * workshop norms, marked ~. Measured on photographs instead: the outlines,
+ * f-holes and heads on Violin_VL100, Cello_front_side, AGK_bass1_full and
+ * Rautmann_Violin_Scroll (Wikimedia Commons), and on a violin by Gragnani and a
+ * cello by Forster (Metropolitan Museum); the bridge on legs on Cello_bridge
+ * (Commons). Which string has which peg: violinonline.com, and its sisters for
+ * viola, cello and bass. A viola has a violin's outline, stretched to the table.
  *
  *                      violin  viola  cello  bass(3/4)
  *   body length         35.5   40.6   75.5   111
@@ -50,31 +55,34 @@
  * the saddle leave room for (a little shorter than catalogue lengths).
  *
  * Parts, in the order a luthier assembles them (violin: ~60 solids besides the
- * 60 stop cells and 4 strings):
+ * 4 strings and a cell for each semitone that the fingerboard has):
  *  body   back plate, back arch (2 inset terraces), ribs, top plate with
  *         purfling, top arch (2 terraces, the inner one pinched round the
- *         f-holes), f-holes with wings, eyes and notches, saddle, end button
+ *         f-holes), f-holes with eyes and notches, saddle, end button
  *         (or endpin plug, rod, thumbscrew and rubber tip)
  *  neck   neck and heel (one lofted D section), fingerboard (cambered, tapes),
- *         nut, pegbox back, two cheeks, scroll (two spiral turns and the eye),
+ *         nut, head (two cheeks that run on round the scroll, the wall between
+ *         them, the second turn and the eye, which stand out at both sides),
  *         pegs (shaft, collar, thumb piece with pip, tip through the far
  *         cheek) — or, on the bass, capstans, brass plates, gears, worms, keys
- *  setup  bridge (feet, kidneys, heart, ears; bass: two height adjusters),
- *         tailpiece with its fret, fine tuners (violin four, viola and cello
- *         one), tailgut / tailwire to the button, chinrest (cup with its dish,
+ *  setup  bridge (on feet or on legs, heart and two holes; bass: two height
+ *         adjusters), tailpiece with its fret, fine tuners (violin and cello
+ *         four, viola one), tailgut / tailwire to the button, chinrest (cup with its dish,
  *         foot, two clamp barrels: violin, viola), strings tailpiece → bridge →
  *         nut → peg
  *  bow    hair, stick (cambered), grip and winding, button, frog with its eye,
  *         ferrule, head, ivory tip plate
  */
 import {
-  box, cross, cylinder, decal, lathe, part, prism, rod, rotation, scale, sidesOf, sub, translate, unionBox,
+  add, box, cross, cylinder, decal, lathe, part, prism, rod, rotation, scale, sidesOf, sub, translate, unionBox,
   type Decal, type Face, type Part, type PartOptions, type Vec3,
 } from "../solids";
 import {
-  type Bowing, type Figure, type P2, decalAt, insetPoly, loftRings, mirrorX, mirrored, nextSurfId, pBox, pLathe, pRod, smooth2, svgPath,
+  type Bowing, type Figure, type P2, decalAt, insetPoly, loftRings, mirrorX, mirrored, nextSurfId, pBox, pLathe, pRod, smooth2, spin, svgPath,
 } from "./common";
-import { type NeckSpec, frontAt, neckFigure, neckParts, stopZ, stringX } from "./necks";
+import { type NeckSpec, frontAt, neckFigure, neckFocus, neckParts, stopZ, stringX } from "./necks";
+import type { Instrument } from "../instruments";
+import { atTheKnees, atTheShoulder, besideOne } from "../hold";
 
 export type BowedKind = "violin" | "viola" | "cello" | "bass";
 
@@ -118,7 +126,7 @@ const DIMS: Record<BowedKind, Dims> = {
     L: 75.5, B: 44, rib: 12, edge: 0.65, a1: 1.0, a2: 1.0, back: 0.65, b1: 1.0, b2: 1.0, over: 0.4,
     string: 69.5, neck: 28.5, fb: 58, fbN: 3.3, fbE: 6.3, fbT: 0.8, camber: 7.5, clr: 0.65,
     bridgeH: 9, bridgeW: 9.3, bridgeT: 0.55, spreadN: 2.4 * 1.1, spreadB: 4.7,
-    tpW: 7.2, tpB: 3.0, tpT: 1.0, tuners: [3],
+    tpW: 7.2, tpB: 3.0, tpT: 1.0, tuners: [0, 1, 2, 3],
     head: 19.5, R0: 3.9, scrollW: 5.0, pbW: 3.6, neckD: [2.0, 2.5], overstand: 2.0,
     Z0: 32.5, endpin: 30,
     bow: { len: 72, hairW: 1.15, r: [0.5, 0.32], gap: [2.2, 0.7, 1.55], frog: 5.2, at: 5.5 },
@@ -136,19 +144,25 @@ const DIMS: Record<BowedKind, Dims> = {
   },
 };
 
+/** Up to how many semitones above the nut its fingerboard goes. */
+const stopsOn = ({ string, fb }: { string: number; fb: number }) => Math.floor(12 * Math.log2(string / (string - fb)));
+
 /**
  * First-position fingering, the way a beginner is taught: which finger stops
  * the string k semitones up (0 = open). Violin and viola: a whole tone per
  * finger, low/high 2 and 3. Cello: a semitone per finger from a whole tone
- * up, with a backward extension. Double bass: 1-2-4. Past the hand's reach
- * the dot shows ↑ — shift up a position. Tapes go where a beginner's go.
+ * up, with a backward extension. Double bass: 1-2-4, and the first finger
+ * again where the next position begins. Past the hand's reach the dot shows
+ * ↑ — shift up a position. Tapes go where a beginner's go.
  * `lift`: how high the body's lower edge floats (0: it stands on its endpin).
+ * `hand`: so far (cm) it reaches along a string: a tenth on a violin is 11 to 12,
+ * an octave on a cello, from the thumb to the third finger, 15.5 where A2 A3 is.
  */
-export const BOWED: Record<BowedKind, { tuning: number[]; lift: number; fingers: string; tapes: number[] }> = {
-  violin: { tuning: [55, 62, 69, 76], lift: DIMS.violin.Z0, fingers: "011223344", tapes: [2, 4, 5, 7] },
-  viola: { tuning: [48, 55, 62, 69], lift: DIMS.viola.Z0, fingers: "011223344", tapes: [2, 4, 5, 7] },
-  cello: { tuning: [36, 43, 50, 57], lift: 0, fingers: "0112344", tapes: [2, 3, 4, 5] },
-  bass: { tuning: [28, 33, 38, 43], lift: 0, fingers: "011244", tapes: [2, 3, 5] },
+export const BOWED: Record<BowedKind, { tuning: number[]; lift: number; fingers: string; tapes: number[]; hand: number }> = {
+  violin: { tuning: [55, 62, 69, 76], lift: DIMS.violin.Z0, fingers: "011223344", tapes: [2, 4, 5, 7], hand: 14 },
+  viola: { tuning: [48, 55, 62, 69], lift: DIMS.viola.Z0, fingers: "011223344", tapes: [2, 4, 5, 7], hand: 14 },
+  cello: { tuning: [36, 43, 50, 57], lift: 0, fingers: "0112344", tapes: [2, 3, 4, 5], hand: 16 },
+  bass: { tuning: [28, 33, 38, 43], lift: 0, fingers: "011241", tapes: [2, 4, 5], hand: 14 },
 };
 
 // -----------------------------------------------------------------------------
@@ -156,16 +170,24 @@ export const BOWED: Record<BowedKind, { tuning: number[]; lift: number; fingers:
 // -----------------------------------------------------------------------------
 
 const VIOLIN_RIGHT: P2[] = [
-  [0, 0], [2.0, 0.08], [4.2, 0.45], [6.3, 1.25], [8.0, 2.5], [9.4, 4.3], [10.2, 6.4], [10.4, 8.2], [10.2, 10.0], [9.6, 11.8], [8.9, 13.3], [8.5, 14.5], [8.35, 15.0],
-  [7.5, 14.75], [6.5, 15.0], [5.8, 15.8], [5.45, 17.0], [5.4, 18.1], [5.5, 19.3], [5.95, 20.3], [6.7, 21.0], [7.55, 21.15], [7.95, 20.95],
-  [7.95, 21.6], [8.2, 23.0], [8.4, 24.8], [8.4, 26.6], [8.1, 28.6], [7.4, 30.6], [6.2, 32.4], [4.6, 33.9], [2.8, 35.05], [1.3, 35.42], [0, 35.5],
+  [0, 0], [2, 0.08], [4.2, 0.35], [6.3, 0.95], [8.3, 2.3], [9.6, 4.3], [10.25, 6.4], [10.4, 8.2], [10.15, 10], [9.45, 12], [9, 13.2], [9.05, 14], [9.3, 14.6],
+  [8.3, 14.75], [7.3, 15.3], [6.6, 16], [6, 17.1], [5.7, 18.3], [5.6, 19.6], [5.65, 20.8], [6, 21.9], [6.9, 22.6], [7.95, 22.75],
+  [7.65, 23.6], [7.6, 24.6], [7.95, 26.2], [8.35, 28.2], [8.35, 29.6], [8, 30.9], [7.2, 32.3], [5.85, 33.8], [4, 34.85], [2, 35.4], [0, 35.5],
 ];
 /** The double bass keeps the violin's corners but slopes its shoulders, like a viol. */
 const BASS_RIGHT: P2[] = [
   ...VIOLIN_RIGHT.slice(0, 23),
-  [8.05, 21.7], [8.25, 23.0], [8.2, 24.4], [7.5, 26.2], [6.1, 28.8], [4.6, 31.4], [3.2, 33.6], [2.0, 34.95], [0.9, 35.42], [0, 35.5],
+  [7.75, 23.6], [7.85, 25], [8.1, 26.8], [8.05, 28.6], [7.4, 30.4], [6, 32.1], [4.4, 33.4], [2.9, 34.35], [1.7, 34.95], [1.1, 35.45], [0, 35.5],
 ];
 const CORNERS = [12, 22];
+
+/** The head from the side, in a violin's centimetres: [up from the nut, behind the strings]. The pegbox before and behind, and round the scroll, from the throat over the front to the back. */
+const FRONT: P2[] = [[0.6, 0.6], [1.6, 0.68], [3.2, 0.75], [4.4, 1.15], [5.6, 1.95], [6.6, 2.95], [7.25, 3.35], [7.95, 3.45]];
+const BACK: P2[] = [[0.1, 3.5], [1, 3.2], [2.5, 3], [3.7, 3.4], [4.9, 4.1], [6, 4.75], [7.3, 5.1], [8.7, 5.05]];
+const TURN: P2[] = [[7.95, 3.45], [7.3, 2.9], [6.95, 2.1], [7.2, 1.15], [8, 0.55], [9, 0.5], [10, 1], [10.6, 2.15], [10.45, 3.55], [9.85, 4.5], [8.7, 5.05]];
+/** Half a bridge from the middle of its arch round the foot to where the strings begin: in a violin's centimetres, over the belly. */
+const FEET: P2[] = [[0, 0.9], [0.6, 0.78], [1, 0.45], [1.15, 0.12], [1.15, 0], [2.05, 0], [2.05, 0.22], [1.86, 0.6], [1.78, 1.05], [1.62, 1.35], [1.42, 1.62], [1.5, 1.88], [1.78, 2.05], [2, 2.22], [2.08, 2.5]];
+const LEGS: P2[] = [[0, 1.8], [0.6, 1.72], [0.86, 1.52], [1.09, 1.15], [1.15, 0.7], [0.9, 0.42], [0.9, 0], [2.05, 0], [2.05, 0.4], [1.64, 0.66], [1.64, 1.48], [1.72, 1.75], [1.15, 2.04], [1.52, 2.36]];
 
 const mirror = mirrorX;
 const inset = (poly: readonly P2[], d: number) => insetPoly(poly, d, 0.5);
@@ -177,8 +199,8 @@ const loft = (rings: Vec3[][], hard: (i: number) => boolean = () => false): Face
 // The builder
 // -----------------------------------------------------------------------------
 
-/** Violin-family instrument, upright: on its endpin, or (violin, viola) floating at the shoulder. */
-export function bowed(kind: BowedKind): Figure {
+/** Violin-family instrument, upright: on its endpin, or (violin, viola) floating at the shoulder. `far`: the left hand goes up beyond the neck. */
+export function bowed(kind: BowedKind, far = false): Figure {
   const spec = BOWED[kind];
   const D = DIMS[kind];
   const u = D.u;
@@ -259,21 +281,20 @@ export function bowed(kind: BowedKind): Figure {
     bodyPart("spruce", [...slab(outline, rib, topFace), ...plateFaces(topFace, archTopH, 1)], { strokes: edgeLine(topFace + 0.03) }),
   );
 
-  // The f-holes (template: right side, relative to the bridge line): stem, eyes, wings, and the notches the bridge feet line up with.
+  // The f-holes (template: right side, relative to the bridge line): stem, eyes, and the notches the bridge feet line up with.
   const zb = (bridgeZ - Z0) / sz;
   const fhole = (side: 1 | -1): Face[] => {
     const P = ([x, z]: P2): P2 => [side * x * sx, Z0 + (zb + z) * sz];
-    const stem = smooth2([[2.6, 3.65], [3.0, 2.6], [3.28, 1.2], [3.35, 0], [3.5, -1.4], [3.85, -2.5], [4.3, -3.2]], [], 4).flatMap((p, i, all) => { const q = all[i + 1], n = q ? Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 0.3) : 1; return Array.from({ length: n }, (_, k) => (q ? [p[0] + ((q[0] - p[0]) * k) / n, p[1] + ((q[1] - p[1]) * k) / n] : p) as P2); });
-    const w = (i: number) => 0.09 + 0.12 * Math.sin((Math.PI * i) / (stem.length - 1));
+    const stem = smooth2([[2.14, 2.85], [2.45, 3.27], [2.95, 3.4], [3.4, 3.05], [3.65, 2.35], [3.85, 1], [3.93, 0], [4.03, -1], [4.25, -2], [4.72, -2.95], [5.3, -3.35], [5.9, -3.1], [6.25, -2.55]]).flatMap((p, i, all) => { const q = all[i + 1], n = q ? Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 0.3) : 1; return Array.from({ length: n }, (_, k) => (q ? [p[0] + ((q[0] - p[0]) * k) / n, p[1] + ((q[1] - p[1]) * k) / n] : p) as P2); });
+    const w = (i: number) => 0.08 + 0.21 * Math.sin((Math.PI * i) / (stem.length - 1)) ** 1.3;
     const edge = (sgn: number) => stem.map((p, i) => {
       const a = stem[Math.max(0, i - 1)], b = stem[Math.min(stem.length - 1, i + 1)];
       const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
       return [p[0] - (dz / l) * w(i) * sgn, p[1] + (dx / l) * w(i) * sgn] as P2;
     });
     const [l, r] = [edge(1), edge(-1)], shapes: P2[][] = stem.slice(1).map((_, i) => [l[i]!, l[i + 1]!, r[i + 1]!, r[i]!]);
-    for (const [c, radius] of [[[2.45, 3.9], 0.36], [[4.55, -3.5], 0.44]] as const) { const k = sidesOf(radius * sx, 8); shapes.push(Array.from({ length: k }, (_, i) => [c[0] + radius * Math.cos((2 * Math.PI * i) / k), c[1] + radius * Math.sin((2 * Math.PI * i) / k)] as P2)); }
-    shapes.push([[2.66, 3.3], [3.3, 3.95], [2.98, 2.95]], [[4.12, -2.85], [3.55, -3.95], [4.38, -3.25]]);
-    for (const dx of [1, -1]) shapes.push([[3.35 + dx * 0.12, -0.05], [3.35 + dx * 0.45, -0.05], [3.35 + dx * 0.45, 0.05], [3.35 + dx * 0.12, 0.05]]);
+    for (const [c, radius] of [[[2.35, 2.65], 0.29], [[5.92, -2.3], 0.46]] as const) { const k = sidesOf(radius * sx, 8); shapes.push(Array.from({ length: k }, (_, i) => [c[0] + radius * Math.cos((2 * Math.PI * i) / k), c[1] + radius * Math.sin((2 * Math.PI * i) / k)] as P2)); }
+    for (const dx of [1, -1]) shapes.push([[3.93, -0.05], [3.93 + dx * 0.42, -0.05], [3.93 + dx * 0.42, 0.05], [3.93, 0.05]]);
     return shapes.map((pts) => ({ pts: pts.map(P).map(onTop), n: [0, 1, 0] as Vec3 }));
   };
   parts.push(bodyPart("hollow", [...fhole(1), ...fhole(-1)]));
@@ -288,11 +309,11 @@ export function bowed(kind: BowedKind): Figure {
   } else {
     parts.push(bodyPart("ebony", lathe("z", [0, yRibMid], [[0.55, endZ], [0.55, endZ - 0.15], [0.32, endZ - 0.22], [0.32, endZ - 0.45], [0.5, endZ - 0.55], [0.5, endZ - 0.8], [0.22, endZ - 0.95], [0, endZ - 1.0]], 14, [1, 2, 4])));
   }
-  const pinTop = R.point([0, yRibMid, endZ - plugDepth]);
+  /** The endpin goes on along the body, down to the floor. */
+  const pinTop = R.point([0, yRibMid, endZ - plugDepth]), up = R.dir([0, 0, 1]), tip = add(pinTop, scale(up, -pinTop[2] / up[2]));
   if (D.endpin) {
-    const pr = 0.26 * u, tipR = 0.55 * u;
-    parts.push(pRod("metal", pinTop, [pinTop[0], pinTop[1], 2.6 * (u / 1.9)], pr, pr * 0.9, 10),
-      pLathe("felt", "z", [pinTop[0], pinTop[1]], [[tipR * 0.7, 0], [tipR, 0.3 * u], [tipR, 2.2 * (u / 1.9)], [pr, 2.6 * (u / 1.9)]], 14, [1]));
+    const pr = 0.26 * u, tipR = 0.55 * u, high = 2.6 * (u / 1.9);
+    parts.push(pRod("metal", pinTop, add(tip, scale(up, high)), pr, pr * 0.9, 10), part("felt", spin(tip, up, [[tipR * 0.7, 0], [tipR, 0.3 * u], [tipR, high * 0.85], [pr, high]], 14, [1])));
   }
 
   // ---------------------------------------------------------------------------
@@ -304,13 +325,15 @@ export function bowed(kind: BowedKind): Figure {
   parts.push(bodyPart("ebony", prism(mirror(smooth2(tpRight.map(([x, z]) => [x, tpBot + z] as P2))), "y", tpY0, tpY1, true)));
   const fretZ0 = tpTopZ - 0.75 * u, fretZ1 = tpTopZ - 0.15 * u, fretY = tpY1 + 0.3 * u;
   parts.push(bodyPart("ebony", box(-tw * 0.84, tpY1, fretZ0, tw * 0.84, fretY, fretZ1)));
-  const neckStub = (): NeckSpec => ({ tuning: spec.tuning, frets: 14, nutZ, bridgeZ, nutHalf: D.spreadN / 2, bridgeHalf: D.spreadB / 2, y: S - 0.4, camber: D.camber, fretted: false, tail: () => [0, 0, 0], head: () => [0, 0, 0] });
+  const neckStub = (): NeckSpec => ({ tuning: spec.tuning, frets: stopsOn(D), nutZ, bridgeZ, nutHalf: D.spreadN / 2, bridgeHalf: D.spreadB / 2, y: S - 0.4, camber: D.camber, fretted: false, hand: spec.hand, bows: kind !== "bass", tail: () => [0, 0, 0], head: () => [0, 0, 0] });
   const tailX = (i: number) => stringX({ ...neckStub(), bridgeZ, nutZ }, i, bridgeZ) * 0.84;
+  // A screw's head is narrower than the strings are apart: on a cello too the four stand clear of each other.
+  const headR = Math.min(0.42 * u, 0.55);
   for (const i of D.tuners) {
     const x = tailX(i), zs = fretZ0 - 1.15 * u;
     parts.push(bodyPart("metal", [
       ...box(x - 0.28 * u, tpY1, fretZ0 - 2.1 * u, x + 0.28 * u, tpY1 + 0.32 * u, fretZ0 - 0.05),
-      ...lathe("y", [x, zs], [[0.16 * u, tpY1 + 0.32 * u], [0.16 * u, tpY1 + 0.95 * u], [0.42 * u, tpY1 + 0.95 * u], [0.42 * u, tpY1 + 1.3 * u], [0.3 * u, tpY1 + 1.38 * u]], 12, [1, 2, 3]),
+      ...lathe("y", [x, zs], [[0.16 * u, tpY1 + 0.32 * u], [0.16 * u, tpY1 + 0.95 * u], [headR, tpY1 + 0.95 * u], [headR, tpY1 + 1.3 * u], [headR * 0.71, tpY1 + 1.38 * u]], 12, [1, 2, 3]),
     ]));
   }
   const gutR = 0.1 * Math.max(1, u * 0.7), gut: Face[] = [];
@@ -325,7 +348,7 @@ export function bowed(kind: BowedKind): Figure {
   // Chinrest (violin, viola): a cup on the bass side of the tailpiece, its foot on the edge, two barrels clamping the ribs.
   // ---------------------------------------------------------------------------
   if (D.chinrest) {
-    const cx = -5.2 * sx, cz = Z0 + 2.9 * sz, rx = 3.0 * sx, rz = 2.3 * sz, cupY0 = archTop + 0.3 * u, cupY1 = cupY0 + 0.6 * u;
+    const cx = -5.4 * sx, cz = Z0 + 3 * sz, rx = 4.3 * sx, rz = 2.8 * sz, cupY0 = archTop + 0.3 * u, cupY1 = cupY0 + 0.6 * u;
     const cup: P2[] = Array.from({ length: 28 }, (_, i) => {
       const a = (i / 28) * Math.PI * 2, dent = 0.22 * Math.max(0, Math.cos(a)) ** 3;
       return [cx + rx * Math.cos(a) * (1 - dent), cz + rz * Math.sin(a)] as P2;
@@ -346,11 +369,17 @@ export function bowed(kind: BowedKind): Figure {
   const pTop = R.point([0, topFace, bodyTop]), pBack = R.point([0, -D.back, bodyTop]);
   const topAt = (y: number) => pTop[2] + ((y - pTop[1]) * (pBack[2] - pTop[2])) / (pBack[1] - pTop[1]);
   const heelZ = Math.max(pTop[2], pBack[2]), yF0 = fbBottom(heelZ), heelDepth = yF0 - pBack[1];
-  const aHeel = fbHalf(bodyTop) * 0.92, aNut = D.fbN / 2, heelH = (heelDepth - D.neckD[1]) * 0.4, neckTopZ = nutZ + nutL;
-  const neckRings: Vec3[][] = [dRing(heelZ, aHeel, heelDepth, yF0, topAt)];
-  const HEEL = Math.ceil(sidesOf(u * 2) / 3) + 2;
-  for (let k = 1; k <= HEEL; k++) { const t = k / HEEL, z = heelZ + 0.15 + heelH * t; neckRings.push(dRing(z, aHeel, D.neckD[1] + (heelDepth - D.neckD[1]) * Math.sqrt(1 - t * t), fbBottom(z))); }
-  neckRings.push(dRing(neckTopZ, aNut, D.neckD[0], fbBottom(nutZ)));
+  const aHeel = fbHalf(bodyTop) * 0.92, aNut = D.fbN / 2, hs = D.head / 10.6, CURVE = Math.ceil(sidesOf(u * 2) / 3) + 2;
+  /** Where the neck's back runs out in a hollow curve into something deeper: the heel, and at its other end the pegbox's chin, where `slant` is how the pegbox begins. */
+  const hollow = (from: number, high: number, half: number, deep: number, deeper: number, slant = 0) => Array.from({ length: CURVE + 1 }, (_, k) => {
+    const t = (k / CURVE) ** 2, z = from + high * t, y0 = fbBottom(z);
+    return dRing(z, half, deep + (deeper - deep) * (1 - Math.sqrt(t * (2 - t))), y0, (y) => z + slant * (y - y0 + deeper));
+  });
+  const neckRings = [
+    dRing(heelZ, aHeel, heelDepth, yF0, (y) => topAt(y) - D.over * (D.sloped ? 2 : 1)),
+    ...hollow(heelZ + 0.9 * u, (heelDepth - D.neckD[1]) * 0.4, aHeel, D.neckD[1], heelDepth),
+    ...hollow(nutZ + 0.1 * hs, -1.1 * hs, aNut, D.neckD[0], fbBottom(nutZ) - S + 3.5 * hs, 0.172).reverse(),
+  ];
   parts.push(part("wood", loft(neckRings)));
 
   // Fingerboard: cambered on top, flat beneath, the tapes where a beginner's go.
@@ -359,80 +388,69 @@ export function bowed(kind: BowedKind): Figure {
     const arc = Array.from({ length: m + 1 }, (_, j) => { const p = phi - (2 * phi * j) / m; return [D.camber * Math.sin(p), top - D.camber + D.camber * Math.cos(p), z] as Vec3; });
     return [[h, fbBottom(z), z], ...arc, [-h, fbBottom(z), z]];
   };
-  const tapes = spec.tapes.map((stopN) => { const z = stopZ(neckStub(), stopN), h = fbHalf(z); return `<line class="tape" x1="${(-h).toFixed(2)}" y1="${(-z).toFixed(2)}" x2="${h.toFixed(2)}" y2="${(-z).toFixed(2)}"/>`; }).join("");
-  parts.push(part("ebony", loft([fbRing(fbEnd), fbRing(nutZ)], (i) => i === 0 || i >= 9), { decals: [decalAt([0, S - 0.1 - fbSlope * nutZ, 0], [1, 0, 0], [0, -fbSlope, -1], 0, -(nutZ - 6 * u), tapes)] }));
+  const tapes = spec.tapes.map((k) => ({ cls: "tape", pts: fbRing(stopZ(neckStub(), k)).slice(1, -1).map(([x, y, z]): Vec3 => [x, y + 0.03, z]) }));
+  parts.push(part("ebony", loft([fbRing(fbEnd), fbRing(nutZ)], (i) => i === 0 || i >= 9), { strokes: tapes }));
   parts.push(pBox("ebony", -aNut, fbBottom(nutZ), nutZ, aNut, S, nutZ + nutL));
 
   // ---------------------------------------------------------------------------
   // Pegbox and scroll.
   // ---------------------------------------------------------------------------
-  const hw = D.pbW / 2, cheekT = 0.42 * u, wallT = 0.45 * u, pbF = S - 0.3 * u, zc = nutZ + D.head - D.R0, yc = pbF + 0.5 * u - D.R0;
-  const k = Math.log(3) / (4 * Math.PI), rAt = (t: number) => D.R0 * Math.exp(-k * t);
-  const spiral = (t: number, r: number): P2 => [yc + r * Math.cos(Math.PI - t), zc + r * Math.sin(Math.PI - t)];
-  const yB0 = fbBottom(nutZ) - D.neckD[0], yBs = yc - D.R0, yBack = (z: number) => yB0 + ((z - neckTopZ) * (yBs - yB0)) / (zc - neckTopZ), chinZ = zc - rAt(1.5 * Math.PI);
-  parts.push(part("wood", prism([[yB0, neckTopZ], [yB0 + wallT, neckTopZ], [yBs + wallT, zc], [yBs, zc]], "x", -hw, hw)));
-  const cheek: P2[] = [[yB0 + wallT, neckTopZ], [pbF, neckTopZ], [pbF, chinZ], [yc, chinZ], [yBs + wallT, zc]];
-  for (const sd of [-1, 1]) parts.push(part("wood", prism(cheek, "x", sd * (hw - cheekT), sd * hw)));
-  const W0 = D.scrollW, TURN = sidesOf(D.R0, 14), prof = Array.from({ length: TURN + 1 }, (_, i) => spiral((2 * Math.PI * i) / TURN, rAt((2 * Math.PI * i) / TURN)));
-  const groove = Array.from({ length: 49 }, (_, i) => spiral(2 * Math.PI + (2 * Math.PI * i) / 48, rAt(2 * Math.PI + (2 * Math.PI * i) / 48)));
-  const chamfer = inset(prof, 0.14 * u).slice(2, -2), eyeR = rAt(4 * Math.PI);
-  const cheekArt = (sd: 1 | -1) => {
-    const pic = (pts: readonly P2[]) => pts.map(([y, z]) => [sd * (y - yc), -(z - zc)] as P2);
-    return `<path class="purfling" d="${path(pic(chamfer), false)}"/><path class="ring" d="${path(pic(groove), false)}"/>` +
-      `<circle class="ring" r="${eyeR.toFixed(2)}"/><circle class="purfling" r="${(eyeR * 0.45).toFixed(2)}"/>`;
-  };
-  parts.push(part("wood", prism(prof, "x", -W0 / 2, W0 / 2, true), {
-    decals: [1, -1].map((sd) => decal([(sd * W0) / 2, yc, zc], [0, -sd, 0], [0, 0, -1], cheekArt(sd as 1 | -1))),
-    strokes: [-1, 1].map((sd) => ({ cls: "purfling", pts: Array.from({ length: 25 }, (_, i) => {
-      const t = Math.PI / 4 + (Math.PI * i) / 24, [y, z] = spiral(t, rAt(t) + 0.02);
-      return [sd * W0 * 0.27, y, z] as Vec3;
-    }) })),
-  }));
+  const hw = D.pbW / 2, cheekT = 0.42 * u, H = ([z, y]: P2): P2 => [S - y * hs, nutZ + z * hs];
+  const front = smooth2(FRONT.map(H)), back = smooth2(BACK.map(H)), turn = smooth2(TURN.map(H));
+  /** Narrower and narrower toward the top of the scroll. */
+  const narrow = (z: number) => 1 - 0.5 * Math.max(0, (z - nutZ) / D.head) ** 2.2;
+  const between = (shape: P2[], x0: number, x1: number) => prism(shape, "x", x0, x1, true).map((f) => ({ ...f, pts: f.pts.map(([x, y, z]): Vec3 => [x * narrow(z), y, z]) }));
+  const eye: P2 = H([8.5, 2.2]), inW = hw - cheekT, backs = [...back].reverse();
+  const second = Array.from({ length: 28 }, (_, i): P2 => { const a = 2.8 - (i * Math.PI) / 16, r = (1.4 - i / 60) * hs; return [eye[0] - r * Math.sin(a), eye[1] + r * Math.cos(a)]; });
+  parts.push(part("wood", [
+    ...[-1, 1].flatMap((s) => between([...front, ...turn.slice(1), ...backs.slice(1)], s * inW, s * hw)),
+    ...between([...turn, ...backs.slice(1), ...back.map(([y, z]): P2 => [y + 0.45 * u, z])], -inW, inW),
+    ...prism(second, "x", -0.34 * D.scrollW, 0.34 * D.scrollW, true), ...cylinder("x", eye, 0.48 * hs, 0.48 * hs, -0.57 * D.scrollW, 0.57 * D.scrollW),
+  ]));
 
-  // Pegs (or machines): A, D, E, G from the nut up, alternating sides; each string's peg has its head on that string's side.
-  const order = [2, 1, 3, 0], pegZ = (i: number) => neckTopZ + (chinZ - 0.4 * u - neckTopZ) * (0.14 + 0.24 * order.indexOf(i));
-  const pegY = (z: number) => (yBack(z) + wallT + pbF) / 2, sideOf = (i: number) => (i < 2 ? -1 : 1), inW = hw - cheekT;
-  const shaftR = (D.machines ? 0.5 : 0.28) * u * (D.machines ? 0.5 : 1);
+  // Pegs (or machines): from the nut up the lowest string, the highest, the second and the third; each peg has its head on its string's side.
+  const yAt = (line: readonly P2[], z: number) => { const k = line.findIndex((p) => p[1] > z), [a, b] = [line[k - 1]!, line[k]!]; return a[0] + ((b[0] - a[0]) * (z - a[1])) / (b[1] - a[1]); };
+  const PEGS = [[1.6, 0], [5.2, 0.28], [6.5, 0], [3.1, 0.15]] as const, pegZ = (i: number) => nutZ + PEGS[i]![0] * hs, pegY = (i: number) => (yAt(back, pegZ(i)) + yAt(front, pegZ(i))) / 2 - PEGS[i]![1] * hs, sideOf = (i: number) => (i < 2 ? -1 : 1);
+  const shaftR = (D.machines ? 0.25 : 0.28) * u;
   for (let i = 0; i < 4; i++) {
-    const z = pegZ(i), y = pegY(z), s = sideOf(i);
-    parts.push(part(D.machines ? "metal" : "ebony", cylinder("x", [y, z], shaftR, shaftR, -inW, inW, 10)));
+    const z = pegZ(i), y = pegY(i), s = sideOf(i), out = hw * narrow(z);
+    parts.push(part(D.machines ? "metal" : "ebony", cylinder("x", [y, z], shaftR, shaftR, -out - 0.06 * u, out + 0.06 * u, 10)));
     if (D.machines) {
-      const gx = s * (hw + 0.25 * u), ky = yBack(z) - 2.4 * u;
-      const key = smooth2([[ky, z - 0.25 * u], [ky - 0.6 * u, z - 0.75 * u], [ky - 1.6 * u, z - 0.6 * u], [ky - 1.9 * u, z], [ky - 1.6 * u, z + 0.6 * u], [ky - 0.6 * u, z + 0.75 * u], [ky, z + 0.25 * u]], [], 3);
+      // A wheel on the shaft, and under it the worm that turns it, whose key stands out behind.
+      const gx = s * (out + 0.37 * u), wz = z - 1.05 * u, ky = yAt(back, wz) - 0.9 * u;
+      const key = smooth2([[ky, wz - 0.25 * u], [ky - 0.6 * u, wz - 0.75 * u], [ky - 1.6 * u, wz - 0.6 * u], [ky - 1.9 * u, wz], [ky - 1.6 * u, wz + 0.6 * u], [ky - 0.6 * u, wz + 0.75 * u], [ky, wz + 0.25 * u]], [], 3);
       parts.push(
-        part("brass", cylinder("x", [y, z], 0.9 * u, 0.9 * u, s * hw, gx, 16), { decals: [decal([gx, y, z], [0, -s, 0], [0, 0, -1], `<circle class="ring" r="${(0.55 * u).toFixed(2)}"/>`)] }),
-        pRod("metal", [gx + s * 0.12 * u, y - 0.95 * u, z], [gx + s * 0.12 * u, ky, z], 0.16 * u, 0.16 * u, 10),
-        part("metal", prism(key, "x", gx + s * 0.02 * u, gx + s * 0.24 * u, true)),
+        part("brass", prism([[y - 1.1 * u, wz - 0.4 * u], [y + 0.8 * u, wz - 0.4 * u], [y + 0.8 * u, z + 0.3 * u], [y - 1.1 * u, z + 0.3 * u]], "x", s * (out - 0.2 * u), s * (out + 0.12 * u))),
+        part("brass", cylinder("x", [y, z], 0.9 * u, 0.9 * u, s * out, gx, 16), { decals: [decal([gx, y, z], [0, -s, 0], [0, 0, -1], `<circle class="ring" r="${(0.55 * u).toFixed(2)}"/>`)] }),
+        pRod("metal", [gx, y + 0.9 * u, wz], [gx, ky, wz], 0.2 * u, 0.2 * u, 10),
+        part("metal", prism(key, "x", gx - s * 0.11 * u, gx + s * 0.11 * u, true)),
       );
     } else {
-      const x0 = s * (hw + 0.75 * u), x1 = s * (hw + 2.75 * u), at = (f: number) => x0 + (x1 - x0) * f;
+      const x0 = s * (out + 0.75 * u), x1 = s * (out + 2.75 * u), at = (f: number) => x0 + (x1 - x0) * f;
       const thumb = smooth2([[at(0), z - 0.3 * u], [at(0.3), z - 0.6 * u], [at(0.66), z - 0.72 * u], [at(0.92), z - 0.5 * u], [at(1), z], [at(0.92), z + 0.5 * u], [at(0.66), z + 0.72 * u], [at(0.3), z + 0.6 * u], [at(0), z + 0.3 * u]], [], 3);
       parts.push(
-        pLathe("ebony", "x", [y, z], [[0.26 * u, -s * hw], [0.24 * u, -s * (hw + 0.3 * u)], [0.15 * u, -s * (hw + 0.36 * u)]], 10, []),
-        pLathe("ebony", "x", [y, z], [[0.32 * u, s * hw], [0.32 * u, s * (hw + 0.22 * u)], [0.48 * u, s * (hw + 0.25 * u)], [0.48 * u, s * (hw + 0.42 * u)], [0.33 * u, s * (hw + 0.5 * u)], [0.36 * u, s * (hw + 0.75 * u)]], 12, [1, 2, 3, 4]),
+        pLathe("ebony", "x", [y, z], [[0.26 * u, -s * out], [0.24 * u, -s * (out + 0.3 * u)], [0.15 * u, -s * (out + 0.36 * u)]], 10, []),
+        pLathe("ebony", "x", [y, z], [[0.32 * u, s * out], [0.32 * u, s * (out + 0.22 * u)], [0.48 * u, s * (out + 0.25 * u)], [0.48 * u, s * (out + 0.42 * u)], [0.33 * u, s * (out + 0.5 * u)], [0.36 * u, s * (out + 0.75 * u)]], 12, [1, 2, 3, 4]),
         part("ebony", prism(thumb, "y", y - 0.22 * u, y + 0.22 * u, true), { decals: [decal([at(0.66), y + 0.22 * u, z], [1, 0, 0], [0, 0, -1], `<circle class="inlay" r="${(0.16 * u).toFixed(2)}"/>`)] }),
       );
     }
-  }
-  if (D.machines) for (const s of [-1, 1]) {
-    const zs = [0, 1, 2, 3].filter((i) => sideOf(i) === s).map(pegZ), y = pegY((zs[0] + zs[1]) / 2);
-    parts.push(pBox("brass", s > 0 ? hw : -hw - 0.12 * u, y - 1.2 * u, Math.min(...zs) - 1.2 * u, s > 0 ? hw + 0.12 * u : -hw, y + 1.0 * u, Math.max(...zs) + 1.2 * u));
   }
 
   // ---------------------------------------------------------------------------
   // The bridge: standing on the crown between the f-hole notches, its top at the strings.
   // ---------------------------------------------------------------------------
   const bsx = D.bridgeW / 4.1, bsy = D.bridgeH / 3.3, bz0 = bridgeZ - D.bridgeT / 2, bz1 = bridgeZ + D.bridgeT / 2;
-  const bridgeRight: P2[] = [[0, 0.9], [0.6, 0.78], [1.0, 0.45], [1.15, 0.12], [1.15, 0], [2.05, 0], [2.05, 0.22], [1.86, 0.6], [1.78, 1.05], [1.62, 1.35], [1.42, 1.62], [1.5, 1.88], [1.78, 2.05], [2.0, 2.22], [2.08, 2.5], ...[1, 0.9, 0.7, 0.5, 0.3, 0.12, 0].map((t) => [2.04 * t, (D.bridgeH - drop(2.04 * t * bsx)) / bsy] as P2)];
-  const holes = [
-    `<path class="fdot" d="M0 ${(archTop + 2.05 * bsy).toFixed(2)}C${(-0.4 * bsx).toFixed(2)} ${(archTop + 2.25 * bsy).toFixed(2)} ${(-0.3 * bsx).toFixed(2)} ${(archTop + 2.62 * bsy).toFixed(2)} 0 ${(archTop + 2.48 * bsy).toFixed(2)}C${(0.3 * bsx).toFixed(2)} ${(archTop + 2.62 * bsy).toFixed(2)} ${(0.4 * bsx).toFixed(2)} ${(archTop + 2.25 * bsy).toFixed(2)} 0 ${(archTop + 2.05 * bsy).toFixed(2)}Z"/>`,
-    ...[-1, 1].map((sd) => `<ellipse class="fdot" cx="${(sd * 0.92 * bsx).toFixed(2)}" cy="${(archTop + 1.28 * bsy).toFixed(2)}" rx="${(0.3 * bsx).toFixed(2)}" ry="${(0.16 * bsy).toFixed(2)}"/>`),
-  ].join("");
+  // A violin's stands low on two feet, a cello's and a bass's high on two legs. The heart, and the hole at each side of it, go through.
+  const [side, top, heart, hole] = D.endpin ? [LEGS, 1.44, 2.3, [0.85, 2.15, 0.24, 0.2]] as const : [FEET, 2.04, 2.05, [0.92, 1.28, 0.3, 0.16]] as const;
+  const bridgeRight: P2[] = [...side, ...[1, 0.9, 0.7, 0.5, 0.3, 0.12, 0].map((t): P2 => [top * t, (D.bridgeH - drop(top * t * bsx)) / bsy])];
+  const at2 = (x: number, y: number) => `${(x * bsx).toFixed(2)} ${(y * bsy).toFixed(2)}`;
+  const holes = `<path class="fdot" d="M${at2(0, heart)}C${at2(-0.4, heart + 0.2)} ${at2(-0.3, heart + 0.57)} ${at2(0, heart + 0.43)}C${at2(0.3, heart + 0.57)} ${at2(0.4, heart + 0.2)} ${at2(0, heart)}Z"/>` +
+    [-1, 1].map((sd) => `<ellipse class="fdot" cx="${(sd * hole[0] * bsx).toFixed(2)}" cy="${(hole[1] * bsy).toFixed(2)}" rx="${(hole[2] * bsx).toFixed(2)}" ry="${(hole[3] * bsy).toFixed(2)}"/>`).join("");
   parts.push(part("maple", prism(mirror(bridgeRight.map(([x, y]) => [x * bsx, archTop + y * bsy] as P2)), "z", bz0, bz1, false), {
-    decals: [decalAt([0, 0, bz1], [1, 0, 0], [0, 1, 0], 0, archTop + 1.8 * bsy, holes)],
+    decals: [decal([0, archTop, bz1], [1, 0, 0], [0, 1, 0], holes), decal([0, archTop, bz0], [-1, 0, 0], [0, 1, 0], holes)],
   }));
   if (D.machines) for (const sd of [-1, 1]) {
-    const x = sd * 1.6 * bsx, y0 = archTop + 0.95 * bsy, y1 = y0 + 0.35 * u;
+    const x = sd * 1.37 * bsx, y0 = archTop + 0.95 * bsy, y1 = y0 + 0.35 * u;
     parts.push(pLathe("metal", "y", [x, bridgeZ], [[0.3 * u, y0 - 0.2 * u], [0.3 * u, y0], [1.0 * u, y0 + 0.03], [1.0 * u, y1 - 0.03], [0.3 * u, y1], [0.3 * u, y1 + 0.2 * u]], 16, [1, 2, 3, 4]));
   }
 
@@ -443,7 +461,7 @@ export function bowed(kind: BowedKind): Figure {
     ...neckStub(),
     finger: (stopN) => spec.fingers[stopN] ?? "↑",
     tail: (i) => R.point([tailX(i), fretY, (fretZ0 + fretZ1) / 2]),
-    head: (i) => { const z = pegZ(i); return [sideOf(i) * inW * 0.45, pegY(z) + shaftR, z]; },
+    head: (i) => [sideOf(i) * inW * 0.45, pegY(i) + shaftR, pegZ(i)],
   };
   parts.push(...neckParts(neck));
 
@@ -463,7 +481,8 @@ export function bowed(kind: BowedKind): Figure {
   const radAt = (x: number) => (x <= xW ? W.r[0] : W.r[0] + ((W.r[1] - W.r[0]) * (x - xW)) / (xT - xW));
   const bowOpts = (extra: Partial<PartOptions> = {}): PartOptions => ({ key: "bow", limb: "bow", ...extra });
   const bowFrom = parts.length;
-  parts.push(pBox("hair", xF, hairY, contact - W.hairW / 2, xT - 0.35 * bu, hairY + 0.06, contact + W.hairW / 2, bowOpts()));
+  // Hair and stick have a stroke of their own as well, which nobody sees before they are thinner than a dot: neither is ever less than one, and the stick's is the nearer.
+  parts.push(pBox("hair", xF, hairY, contact - W.hairW / 2, xT - 0.35 * bu, hairY + 0.06, contact + W.hairW / 2, bowOpts({ strokes: [-1, 1].map((side) => ({ cls: "bow-hair", pts: [[xF, hairY, contact + (side * W.hairW) / 4], [xT - 0.35 * bu, hairY, contact + (side * W.hairW) / 4]] })) })));
   const BENDS = Math.ceil(sidesOf(30) / 4), SIDES = sidesOf(W.r[0], 6);
   const stickRings = Array.from({ length: BENDS + 1 }, (_, i) => {
     const x = xW + ((xT - 0.6 * bu - xW) * i) / BENDS, gy = hairY + gapAt(x), r = radAt(x);
@@ -474,7 +493,7 @@ export function bowed(kind: BowedKind): Figure {
     ...loft(stickRings),
     ...lathe("x", [yS, contact], [[rF, xFrogBack - 0.3 * bu], [rF, xF], [rF + 0.07, xF + 0.02], [rF + 0.07, xF + 2.4 * bu], [rF + 0.04, xF + 2.45 * bu], [rF + 0.04, xW - 0.05], [rF, xW]], 10, [1, 2, 3, 4, 5]),
     ...lathe("x", [yS, contact], [[rF * 0.95, xFrogBack - 0.3 * bu], [rF * 1.05, xFrogBack - 0.4 * bu], [rF * 1.05, xFrogBack - 0.75 * bu], [rF * 0.8, xFrogBack - 0.8 * bu], [rF * 0.8, xFrogBack - 1.6 * bu], [rF * 1.05, xFrogBack - 1.65 * bu], [rF * 1.05, xFrogBack - 1.9 * bu], [rF * 0.5, xFrogBack - 2.0 * bu]], 10, [1, 2, 3, 4, 5, 6]),
-  ], bowOpts()));
+  ], bowOpts({ strokes: [{ cls: "bow-stick", pts: [[xFrogBack, yS, contact], ...Array.from({ length: BENDS + 1 }, (_, i): Vec3 => { const x = xW + ((xT - 0.6 * bu - xW) * i) / BENDS; return [x, hairY + gapAt(x), contact]; })] }] })));
   const frogTop = yS - rF, fw = W.hairW / 2 + 0.14 * bu;
   const frog = smooth2([[xF, hairY - 0.05], [xF, frogTop], [xFrogBack, frogTop], [xFrogBack, frogTop - 0.45 * bu], [xFrogBack + 0.6 * bu, hairY + 0.35 * bu], [xFrogBack + 1.6 * bu, hairY - 0.25 * bu], [xF - 0.9 * bu, hairY - 0.3 * bu], [xF - 0.25 * bu, hairY - 0.2 * bu]], [0, 1, 2], 3);
   parts.push(part("ebony", prism(frog, "z", contact - fw, contact + fw, true), bowOpts({ decals: [decal([xF - 2.3 * bu, (hairY + frogTop) / 2, contact + fw], [1, 0, 0], [0, 1, 0], `<circle class="inlay" r="${(0.3 * bu).toFixed(2)}"/>`)] })));
@@ -500,6 +519,26 @@ export function bowed(kind: BowedKind): Figure {
     hair: [at[0], at[1] + hairY, contact], reach: hairLen / 2 - 5, frog: frogSide, lane: [D.bow.at * 0.45, D.bow.at * 1.7],
     touch: (i, near) => { const z = bridgeZ + near, x = stringX(neck, i, z); return { at: [at[0] + x, at[1] + frontAt(neck, x) + 0.08, z], lean: (Math.asin(x / D.camber) * 180) / Math.PI }; },
   };
-  const held: Vec3 = D.endpin ? [at[0] + pinTop[0], at[1] + pinTop[1], 0] : [at[0], at[1] + yRibMid, endZ - 0.8];
-  return { ...figure, bowing, held, pitchOf: (key) => (key === "bow" ? null : figure.pitchOf(key)) };
+  const held: Vec3 = D.endpin ? add(at, tip) : [at[0], at[1] + yRibMid, endZ - 0.8];
+  return { ...figure, focus: neckFocus(neck, at, far ? neck.frets : 9), bowing, held, pitchOf: (key) => (key === "bow" ? null : figure.pitchOf(key)) };
 }
+
+/** The f-holes, and all of its length, are toward whoever listens. */
+const across = (u: number) => 30 - 14 * u;
+export const strings: Instrument[] = [
+  { kind: "violin", programs: { 40: [67, 81], 110: [67, 81] }, build: () => bowed("violin"), hold: atTheShoulder, alone: 28, turns: across, swing: 0.13 },
+  { kind: "viola", programs: { 41: [55, 67] }, build: () => bowed("viola"), hold: atTheShoulder, alone: 28, turns: across, swing: 0.15 },
+  { kind: "cello", programs: { 42: [41, 55] }, build: (far: boolean) => bowed("cello", far), from: ({ high }) => [high > 66], hold: atTheKnees, sits: true, alone: 10, swing: 0.24 },
+  { kind: "bass", programs: { 43: [29, 43], 32: [29, 43] }, build: (far: boolean) => bowed("bass", far), from: ({ high }) => [high > 52], hold: besideOne, large: 34, stands: 2, alone: 8, turns: (u) => -14 * u, under: true, swing: 0.36 },
+];
+/** These say how strings are played, or that there are many, and not which: tremolo, pizzicato, the ensembles, the synthesizers' strings. */
+export const SECTIONS = [44, 45, 48, 49, 50, 51];
+const ALL = ["violin", "viola", "cello", "bass"] as const;
+/**
+ * Of a section one sees what its part is called after, if that goes down to its lowest note. Otherwise the smallest that has both
+ * the part's lowest and its highest note; if none has, the smallest that goes down to the lowest.
+ */
+export const sectionOf = (low: number, high: number, called: number | null = null): BowedKind => {
+  const from = ALL.filter((kind) => low >= BOWED[kind].tuning[0]!), own = from.find((kind) => ALL.indexOf(kind) + 40 === called);
+  return own ?? from.find((kind) => high <= BOWED[kind].tuning[3]! + stopsOn(DIMS[kind])) ?? from[0] ?? "bass";
+};

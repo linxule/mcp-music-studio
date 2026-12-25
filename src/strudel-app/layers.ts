@@ -328,7 +328,9 @@ export function themeIsDark(): boolean {
 
 /** Only what stands over the code, as large as there is room; or the code as well. */
 export function applyStageMode(): void {
-  document.querySelector(".main")!.classList.toggle("stage-on", widgetState.stageMode);
+  const main = document.querySelector(".main")!;
+  main.classList.toggle("stage-on", widgetState.stageMode);
+  main.scrollTop = 0; // the word for it is at the end of the page, and what it brings at the beginning
   if (widgetState.stageMode) requestAnimationFrame(syncVizCanvasSize);
   changed();
 }

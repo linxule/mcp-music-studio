@@ -7,8 +7,9 @@
  * the next. All other effects are Strudel's own and come after.
  */
 import { SOUNDFONTS } from "../music-logic.js";
+import { kept } from "../sound/kept.js";
 import { rangeOf, type Manner } from "../sound/recorded.js";
-import { RECORDED_ONLY, Samples, type Sample } from "../sound/samples.js";
+import { readers, RECORDED_ONLY, Samples, type Sample } from "../sound/samples.js";
 import { chair } from "../sound/seats.js";
 import { strike } from "../sound/strike.js";
 import type { Cue, Instrument, Voice } from "./engine.js";
@@ -45,8 +46,8 @@ const middleOf = ({ program }: InstrumentName): number => {
 };
 const pitchOf = (it: InstrumentName, { pitch }: Cue): number => pitch ?? middleOf(it);
 
-/** Every recording there is on this page, for the instruments in patterns and for the scores in them. */
-export const recordings = new Samples(() => decoder(), SOUNDFONTS.default);
+/** Every recording there is on this page, for the instruments in patterns and for the scores in them, for the page that plays and for everything it renders. */
+export const recordings = new Samples(readers(() => 48_000), SOUNDFONTS.default, undefined, kept);
 
 export function recordedInstruments(shaping: Shaping, samples: Pick<Samples, "get" | "load" | "folder"> = recordings.in(RECORDED_ONLY)): Map<string, Instrument> {
   return new Map(INSTRUMENT_SOUNDS.map((sound) => [sound, { ...instrument(instrumentNamed(sound)!), takes: takenBy(sound) }]));
@@ -193,7 +194,3 @@ function vibrato(context: BaseAudioContext, detune: AudioParam, rate: number, ce
 }
 
 const after = (seconds: number) => new Promise<"late">((done) => setTimeout(done, Math.max(0, 1000 * seconds), "late"));
-
-/** Files are decoded once, for the page that plays and for everything it renders. */
-let decoding: OfflineAudioContext | undefined;
-const decoder = () => (decoding ??= new OfflineAudioContext(1, 1, 48_000));

@@ -43,7 +43,7 @@ The same script builds superdough into a function that can be called more than o
 [scripts/build-strudel.mjs](scripts/build-strudel.mjs) makes one file of all of it, `strudel-<version>-<hash>.js`, which our Worker serves and the npm package has. Strudel's `repl`,
 scheduler and `<strudel-editor>` are not used: `src/strudel/` takes their place.
 
-On the servers, `@strudel/core`, `mini`, `tonal` and `transpiler` are bundled into one script, `dist/sealed.txt`
+For the server on your own computer, `@strudel/core`, `mini`, `tonal` and `transpiler` are bundled into one script, `dist/sealed.txt`
 (`scripts/build-sealed.mjs`), and run inside QuickJS. There, `fraction.js` is replaced by `src/sealed/fraction.ts`, and
 `src/sealed/shorter.ts` puts shorter ways to the same results in the place of some of Strudel's functions.
 
@@ -53,7 +53,7 @@ Strudel's bundled dependencies retain the notices in that source tree and its pa
 
 - [QuickJS](https://bellard.org/quickjs/), copyright 2017-2021 Fabrice Bellard and Charlie Gordon, as WebAssembly (`dist/quickjs.wasm`) from
   [quickjs-emscripten](https://github.com/justjake/quickjs-emscripten) 0.32.0, copyright 2019-2024 Jake Teton-Landis: both MIT
-  (texts in `dist/THIRD_PARTY_LICENSES.txt`). The server on your own computer runs patterns in it.
+  (texts in `dist/THIRD_PARTY_LICENSES.txt`). That server runs patterns in it.
 - [abc2svg 1.23.8](https://chiselapp.com/user/moinejf/repository/abc2svg), copyright 2014-2026 Jean-François Moine: LGPL-3.0-or-later. Its source is in `vendor/abc2svg/` as it was published; the build puts a counter into each of its loops (`scripts/build-engine.mjs`).
   Its unmodified source and licence texts are in [vendor/abc2svg](vendor/abc2svg/README.md); the music font it embeds is under
   the SIL Open Font License 1.1 ([text](vendor/abc2svg/OFL.txt)), and so are the outlines taken from it (`src/page/glyphs.ts`). Our adaptations are in `src/score/engine.ts`.

@@ -27,6 +27,8 @@ export interface RoomGraph {
   input: GainNode;
   /** The wet path's level; 0 turns the room off. */
   wet: GainNode;
+  /** Without its buffer it is empty: whoever renders one room after another empties each. */
+  convolver: ConvolverNode;
 }
 
 /** input → output (dry), and input → pre-delay → convolver → lowpass → wet → output. */
@@ -53,7 +55,7 @@ export function buildRoom(
   convolver.connect(lowpass);
   lowpass.connect(wet);
   wet.connect(output);
-  return { input, wet };
+  return { input, wet, convolver };
 }
 
 /**
@@ -61,7 +63,7 @@ export function buildRoom(
  * connected: an idle convolver costs next to nothing.
  */
 export class LiveRoom {
-  private graphs = new WeakMap<BaseAudioContext, RoomGraph & { level: AudioParam }>();
+  private graphs = new WeakMap<BaseAudioContext, RoomGraph & { level: AudioParam; output: AudioNode }>();
   private level = 1;
   private enabled: boolean;
 
@@ -74,21 +76,26 @@ export class LiveRoom {
   }
 
   /** Where everything that sounds on `ctx` goes in. */
-  inputFor(ctx: AudioContext): AudioNode {
+  inputFor(ctx: AudioContext): AudioNode { return this.graphFor(ctx).input; }
+  /** Where it all comes out, with what rings in the room. */
+  outputOf(ctx: AudioContext): AudioNode { return this.graphFor(ctx).output; }
+  private graphFor(ctx: AudioContext) {
     let graph = this.graphs.get(ctx);
     if (!graph) {
-      const { input } = ceiling(ctx);
+      const { input, output } = ceiling(ctx);
       input.gain.value = this.level;
-      graph = { ...buildRoom(ctx, input, { enabled: this.enabled, settings: this.settings }), level: input.gain };
+      graph = { ...buildRoom(ctx, input, { enabled: this.enabled, settings: this.settings }), level: input.gain, output };
       this.graphs.set(ctx, graph);
     }
-    return graph.input;
+    return graph;
   }
 
   /** The level of the piece, for all that sounds in here (src/sound/level.ts). */
   setLevel(gain: number, ctx?: AudioContext | null): void {
     this.level = gain;
-    if (ctx) this.graphs.get(ctx)?.level.setTargetAtTime(gain, ctx.currentTime, 0.01);
+    const level = ctx && this.graphs.get(ctx)?.level;
+    // While the clock stands nothing sounds, and the first note finds it done.
+    if (level) ctx.state === "running" ? level.setTargetAtTime(gain, ctx.currentTime, 0.01) : level.setValueAtTime(gain, ctx.currentTime);
   }
 
   /** Turn the wet path on or off; `ctx` is the one playing, if any. */

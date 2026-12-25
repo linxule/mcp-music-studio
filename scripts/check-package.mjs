@@ -26,6 +26,15 @@ assert.match(readFileSync("LICENSE", "utf8"), /GNU AFFERO GENERAL PUBLIC LICENSE
 assert.match(readFileSync("LICENSES/MIT.txt", "utf8"), /Copyright \(c\) 2025 Anthropic, PBC/);
 for (const path of files) assert(!/(^|\/)(\.env(?:\.|$)|\.dev\.vars|node_modules\/|CLAUDE\.md)/.test(path), `Unexpected private input: ${path}`);
 
+// Whoever has the package has the source, and can make the same from it (SOURCE.md): in a folder with nothing else but what it depends on.
+const again = join(away, "again");
+mkdirSync(again);
+execFileSync("tar", ["-xzf", join(away, pack.filename), "-C", again, "--strip-components", "1"]);
+rmSync(join(again, "dist"), { recursive: true });
+symlinkSync(resolve("node_modules"), join(again, "node_modules"));
+try { execFileSync("bun", ["run", "build"], { cwd: again, encoding: "utf8", stdio: "pipe" }); } catch (error) { assert.fail(`The package cannot be built from what it holds:\n${`${error.stdout}${error.stderr}`.slice(-2000)}`); }
+for (const page of ["mcp-app.html", "strudel-app.html"]) assert(readFileSync(join(again, "dist", page)).length > 5e5, `The package builds a ${page} that is not whole`);
+
 // Whoever imports it in TypeScript has no errors from us: alone in an empty project, and beside the SDK, whose types it then has.
 const ours = join(away, "node_modules/mcp-music-studio");
 mkdirSync(ours, { recursive: true });

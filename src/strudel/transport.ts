@@ -12,6 +12,8 @@ export const LATENCY = 0.1;
 const STEP = 0.05, EVERY = 0.1, AHEAD = 0.1;
 /** A page that draws a lot lets the timer wait. Then more is asked for ahead, up to this much, and little by little less again. */
 const MOST_AHEAD = 0.6, CALMING = 0.995;
+/** And this far on a page that nobody sees, which may be woken once a second. */
+const AWAY_AHEAD = 1.5;
 /** Less than this many cycles is nothing. Strudel makes one fraction of both its ends, and finds the note that begins there twice. */
 const NOTHING = 1e-9;
 
@@ -20,7 +22,11 @@ export interface TransportOptions {
   now(): number;
   /** Seconds between handing sound over and hearing it. */
   behind?(): number;
+  /** Nobody sees the page (src/at-rest.ts). */
+  away?(): boolean;
   onNote(hap: Hap, atSeconds: number, cps: number): void;
+  /** From this cycle to that one nobody was given any notes: it was too late for them. Said before the next note, with the moment when the first was due. */
+  onPassed?(from: number, to: number, atSeconds: number): void;
   onPlaying?(playing: boolean): void;
   /** A piece could not be asked for its notes: silence where they would be. */
   onProblem?(message: string): void;
@@ -50,6 +56,8 @@ export class Transport implements Clock {
   private until: Cycle = 0;
   private ahead = AHEAD;
   private last: number | null = null;
+  /** What it was too late for began here. */
+  private passed: number | null = null;
   private tempo = DEFAULT_CPS;
   /** Since when it has been so: from here a cycle is counted in seconds. Null when that is still to be seen. */
   private since: Since | null = null;
@@ -102,7 +110,7 @@ export class Transport implements Clock {
     this.piece = null;
     if (this.timer === null) return;
     (this.o.clearInterval ?? ((timer) => clearInterval(timer as number)))(this.timer);
-    this.timer = this.phase = this.last = this.since = this.before = null;
+    this.timer = this.phase = this.last = this.passed = this.since = this.before = null;
     this.until = 0;
     this.leave(() => true);
     this.o.onPlaying?.(false);
@@ -117,6 +125,7 @@ export class Transport implements Clock {
 
   private arrive({ piece, at, onArrive }: Turn, seconds: number): void {
     this.piece = piece;
+    this.passed = null;
     onArrive?.(at, seconds + LATENCY);
     if (piece.cps !== null) this.cps = piece.cps;
   }
@@ -131,11 +140,12 @@ export class Transport implements Clock {
   }
 
   private go(): void {
-    const now = this.o.now(), late = this.last === null ? 0 : now - this.last - EVERY;
-    this.last = now;
+    // How long a browser lets the timer wait where nobody looks says nothing of the time after that.
+    const now = this.o.now(), away = this.o.away?.() ?? false, late = away || this.last === null ? 0 : now - this.last - EVERY;
+    this.last = away ? null : now;
     this.ahead = Math.min(MOST_AHEAD, Math.max(AHEAD, this.ahead * CALMING, late * 1.2 + STEP));
     this.phase ??= now + 0.01;
-    while (this.playing && this.phase !== null && this.phase < now + EVERY + this.ahead) {
+    while (this.playing && this.phase !== null && this.phase < now + EVERY + (away ? AWAY_AHEAD : this.ahead)) {
       this.since ??= { cycle: Number(this.until), seconds: this.phase };
       const end: number = this.phase + STEP;
       this.stretch(end, this.phase < now);
@@ -150,6 +160,8 @@ export class Transport implements Clock {
       const to = this.cycleAt(end), turn = this.turns[0];
       if (to - Number(this.until) < NOTHING) return;
       const stop = turn && turn.at < to ? turn.at : to;
+      if (late) this.passed ??= Number(this.until);
+      else if (this.passed !== null) this.o.onPassed?.(this.passed, Number(this.until), this.secondsAt(this.passed) + LATENCY), (this.passed = null);
       const changed = late || !this.piece || stop - Number(this.until) < NOTHING ? null : this.ask(this.piece, this.until, stop);
       this.until = changed ?? stop;
       if (changed !== null || stop === to) continue;

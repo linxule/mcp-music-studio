@@ -6,7 +6,7 @@
 
 Ask for music in a chat, and a band comes to play it. You see who plays, you can change the music while it runs, and there is a seat for you.
 
-<a href="https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4"><img src="https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/everybody-loud.jpg" alt="Thirty-three instruments seen from above on a bright red floor: strings and winds in a wide ring, and inside it a grand piano, drums, a double bass, a guitar and a vibraphone. Across them, in large white letters: Everybody. Loud." width="800"></a>
+<a href="https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4"><img src="https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/everybody-loud.jpg" alt="About thirty instruments seen from above on a bright red floor: strings and winds in a wide ring, and inside it a grand piano, drums, a double bass, a guitar and a vibraphone. Across them, in large white letters: Everybody. Loud." width="800"></a>
 
 [Watch the film, with sound](https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4). The instruments and their sounds are the player's own. For the film we chose the seats and moved the camera ourselves.
 
@@ -36,7 +36,7 @@ You do not need an account. Your browser may hold back sound until you tap Play 
 ## What you can make
 
 - **Sheet music.** Scores in ABC notation, drawn as sheet music and played on recordings of real strings, woodwinds, brass, piano, guitar, harp and percussion, soft or loud as the score asks. General MIDI sounds play the rest of its 128 instruments. Add a style, such as rock, jazz or bossa, and a band joins in. [More about sheet music](https://github.com/linxule/mcp-music-studio/blob/main/docs/sheet-music.md)
-- **The band.** The Stage shows an instrument for every part, and what sounds is lit, down to the key and the string. Press a name beside the music, and that player rests. You can turn the room and go up to anyone.
+- **The band.** The Stage shows an instrument for every part, from a violin to a sitar, a church organ or a music box, and what sounds is lit, down to the key and the string. Press a name beside the music, and that player rests. You can turn the room and go up to anyone.
 - **A seat for you.** Press Play along and take over a part, with your computer keyboard, a finger, the mouse or a MIDI keyboard. Slow the music down or repeat a few bars while you learn it.
 - **Live coding.** Patterns in [Strudel](https://strudel.cc), the JavaScript version of TidalCycles, in an editor you can change while they play. Under each line of code you see the notes it makes. Effects, piano rolls and Hydra shader visuals follow the music. [More about live coding](https://github.com/linxule/mcp-music-studio/blob/main/docs/live-coding.md)
 - **Sounds to write with.** Ten drum kits and twenty-five instruments, voices, places and rooms, from a staple gun to the solar wind. All are free to use in your own music, and some ask that you name their maker. [Hear twelve short examples](https://music-studio.linxule.com/listen)

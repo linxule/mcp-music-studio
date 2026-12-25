@@ -66,7 +66,7 @@ describe("what the model reads is what the listener did", () => {
   it("stays inside one storage value, and keeps an unread Pass, whatever is thrown at it", LONG, () => {
     const heavy = "\u0001".repeat(70_000); // six bytes a character once stored
     for (const sequence of everySequence(["edit", "update", "pass", "reports"] as const, 3)) {
-      const data = newSession(ID, 0, heavy);
+      const data = newSession(ID, 0, { seed: heavy });
       for (const step of sequence) {
         if (step === "update") queuePattern(data, heavy, 1, 0);
         else if (step === "reports") for (let i = 0; i < 7; i++) appendEvents(data, coerceEvents(Array(64).fill({ t: "report", text: heavy })), 0);

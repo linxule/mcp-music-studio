@@ -34,14 +34,18 @@ const LIFTED = 0.22, ANEW = 0.45;
 export class Bowing {
   readonly strokes: Stroke[] = [];
 
-  constructor(notes: readonly StageNote[], stringsOf: (pitches: number[]) => number[]) {
+  /** `stringsOf`: where the bow lies when these begin. */
+  constructor(notes: readonly StageNote[], stringsOf: (chord: readonly StageNote[]) => number[]) {
     // What begins together is one stroke; so is a trill, but not a tremolo, which is many.
     for (let i = 0; i < notes.length; ) {
       const first = notes[i]!, together = [first];
       while (notes[++i] && (notes[i]!.start - first.start < 0.02 || (notes[i]!.id === first.id && notes[i]!.pitch !== together.at(-1)!.pitch))) together.push(notes[i]!);
       const chord = together.filter((n) => n.start - first.start < 0.02);
-      this.strokes.push({ start: first.start, end: Math.max(...together.map((n) => n.end)), from: 0, to: 0, strings: stringsOf(chord.map((n) => n.pitch)), loud: Math.max(...chord.map((n) => n.loud)), fades: together.at(-1)!.fades, plucked: Boolean(first.plucked) });
+      this.strokes.push({ start: first.start, end: Math.max(...together.map((n) => n.end)), from: 0, to: 0, strings: stringsOf(chord), loud: Math.max(...chord.map((n) => n.loud)), fades: together.at(-1)!.fades, plucked: Boolean(first.plucked) });
     }
+    // Whatever is held keeps the bow on the string, but a stroke is over when the next one begins.
+    let held = 0;
+    this.strokes.forEach((s, i) => { if (!s.plucked) { held = Math.max(held, s.end); s.end = Math.min(held, this.strokes[i + 1]?.start ?? held); } });
     const bowed = this.strokes.filter((s) => !s.plucked);
     /** Louder is faster; a long note is given what bow there is. */
     const wants = (s: Stroke | undefined) => (s ? between((s.end - s.start) * (0.42 + 0.6 * Math.min(1.6, (s.loud + s.fades) / 2)), 0.1, 1.8) : 0.6);
@@ -123,26 +127,50 @@ export function slideAt(reaches: readonly Reach[], t: number, calm = false): num
 }
 
 // -----------------------------------------------------------------------------
+// A plectrum
+// -----------------------------------------------------------------------------
+
+/** It strikes from string `from` to string `to`, and they sound. */
+export interface Strike { start: number; from: number; to: number }
+/** Seconds it takes back over the strings and through the next; or less, if that is soon. */
+const BACK = 0.24;
+/** Past which string a plectrum is, and how far off: 0 where it has struck, 1 where it falls from. It stays where it fell until the next is near. */
+export function plectrumAt(strikes: readonly Strike[], t: number, calm = false): { string: number; off: number } {
+  const i = lastBy(strikes, t), now = strikes[i], next = strikes[i + 1];
+  if (!next || calm) return { string: (now ?? strikes[0])?.to ?? 0, off: 0 };
+  const way = Math.min(BACK, now ? (next.start - now.start) * 0.8 : BACK), u = between((t - next.start) / way + 1, 0, 1), falls = Math.max(0, u - 0.7) / 0.3;
+  return falls ? { string: mix(next.from, next.to, falls), off: 1 - falls ** 2 } : { string: mix(now?.to ?? next.to, next.from, smooth(u / 0.7)), off: smooth(u / 0.7) };
+}
+
+// -----------------------------------------------------------------------------
 // What sounds
 // -----------------------------------------------------------------------------
 
 /** How a part that is played looks at a moment: how much it sounds, how much of that is yours to play, how far it is down, how far it swings. */
-export interface Struck { sounds: number; hand: number; down: number; swings: number; /** How much of a string rings: from the bridge to the finger. */ stop?: number; /** Under a hand now. */ held?: number }
+export interface Struck { sounds: number; hand: number; down: number; swings: number; /** How much of a string rings: from the bridge to the finger. */ stop?: number; /** Under a hand now. */ held?: number; /** It sounds or is held now, and does not only glow on. */ on?: boolean }
 
 /** Seconds: a key is on its way before the sound, and what is let go goes on glowing for a moment. */
 const EARLY = 0.055, GLOW = 0.28, UP = 0.1;
 
 /** The notes that matter at `t`: sounding, just let go, or about to begin. */
-export function around(player: Player, t: number, before = 0.8, after = 0.1): StageNote[] {
+export function around(player: Player, t: number, before = LASTS, after = 0.1): StageNote[] {
   const out: StageNote[] = [], { notes } = player;
   for (let i = lastBy(notes, t + after); i >= 0 && notes[i]!.start > t - player.longest - before; i--) if (notes[i]!.end > t - before) out.push(notes[i]!);
   return out;
 }
 
+/** Seconds: so long after its end there is still something to be seen of a note. */
+export const LASTS = 0.8;
+/** Seconds: so little before its beginning a note is there already. */
+const AT_ONCE = 0.004;
 /** Lit from the beginning of the note, and going out softly. */
-export const glow = (n: StageNote, t: number) => (t < n.start - 0.004 ? 0 : t <= n.end ? 1 : (1 - smooth((t - n.end) / GLOW)));
+export const glow = (n: StageNote, t: number) => (t < n.start - AT_ONCE ? 0 : t <= n.end ? 1 : (1 - smooth((t - n.end) / GLOW)));
+/** Between its beginning and its end: of two that follow each other it is always one. */
+export const isOn = (n: StageNote, t: number) => t >= n.start - AT_ONCE && t < n.end - AT_ONCE;
 /** Down by the time it sounds. */
 export const pressed = (n: StageNote, t: number) => smooth((t - n.start + EARLY) / EARLY) * (1 - smooth((t - Math.max(n.end, n.start + 0.07)) / UP));
+/** Something springy that is bent before it sounds and let go when it does: how far it is bent, from 1 to a little below zero. */
+export const sprung = (n: StageNote, t: number) => (t < n.start ? smooth((t - n.start) / 0.1 + 1) : Math.exp((n.start - t) / 0.09) * Math.cos((t - n.start) * 75));
 /** A bowed string swings as long as it is bowed; one that was struck or plucked dies away. */
 export function swing(n: StageNote, t: number, bowed: boolean): number {
   if (t < n.start) return 0;
@@ -152,6 +180,6 @@ export function swing(n: StageNote, t: number, bowed: boolean): number {
 }
 
 /** On which strings a figure plays these pitches, and at which stop: from the names its `light` gives. */
-export function stopsOf(figure: Figure, pitches: readonly number[]): { string: number; stop: number }[] {
-  return figure.light(pitches).flatMap((key) => { const m = /^s(\d+)f(\d+)$/.exec(key); return m ? [{ string: Number(m[1]), stop: Number(m[2]) }] : []; });
+export function stopsOf(figure: Figure, pitches: readonly number[], taken?: readonly number[]): { string: number; stop: number }[] {
+  return figure.light(pitches, { taken }).flatMap((key) => { const m = /^s(\d+)f(\d+)$/.exec(key); return m ? [{ string: Number(m[1]), stop: Number(m[2]) }] : []; });
 }

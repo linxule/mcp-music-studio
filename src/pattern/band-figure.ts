@@ -1,10 +1,12 @@
 /** @file The band over the code: the Stage, playing from the lanes, and played by hand with the sounds of the piece. */
+import type { Sight } from "../at-rest";
 import { Band, type Edit, type Page } from "../lanes";
 import { wordFor } from "../lanes/words";
 import { choice, type Choice } from "../marks/marks";
 import { INSTRUMENTS } from "../music-logic";
 import { GM_PROGRAM_SOUNDS } from "../shared/gm-sounds";
 import { DRUMS } from "../sound/gm";
+import { instrumentOf } from "../stage/instruments";
 import { inWords } from "../stage/stage-model";
 import { StageView } from "../stage/stage-view";
 import type { Note } from "../strudel/engine";
@@ -16,7 +18,8 @@ import { successors } from "./seats";
 import { lateBy } from "./when";
 
 /** What a computer keyboard is most like. */
-const KEYS = new Set(["grand", "keys", "mallets"]), MIDDLE_C = 60;
+const hasKeys = (p: Performer) => { const { kind, together } = instrumentOf(p); return together && kind !== "drums"; };
+const MIDDLE_C = 60;
 /** The drums of General MIDI that a kit may have. */
 const KIT = [35, 59] as const;
 type Performer = ReturnType<Band["players"]>[number];
@@ -39,6 +42,7 @@ export interface BandHost {
   change?(edits: Edit[], of: string): boolean;
   /** Somebody has sat down at an instrument, or got up. */
   sits(on: boolean): void;
+  sight?: Sight;
 }
 
 export class BandFigure {
@@ -85,6 +89,7 @@ export class BandFigure {
       },
       // Called as its lane is, or by its instrument where one can choose another.
       menu: (player) => this.choose(player) ?? el("span", { text: player.label }),
+      sight: host.sight,
     });
     this.el = this.stage.el;
   }
@@ -121,8 +126,9 @@ export class BandFigure {
       return known.menu.el;
     }
     // What Strudel makes itself, a sawtooth, is none of the instruments: then it stands first.
-    const names = Object.keys(INSTRUMENTS), now = names.find((name) => GM_PROGRAM_SOUNDS[INSTRUMENTS[name]!] === is) ?? "";
-    const menu = choice("", "Instrument", [...(now ? [] : [["", wordFor(is, true).word] as const]), ...names.map((name) => [name, name, inWords(name)] as const)]);
+    // Strudel has one piano where General MIDI has four: a name that would sound like one before it is not there to choose.
+    const names = Object.keys(INSTRUMENTS).filter((name) => GM_PROGRAM_SOUNDS.indexOf(GM_PROGRAM_SOUNDS[INSTRUMENTS[name]!]!) === INSTRUMENTS[name]), now = names.find((name) => GM_PROGRAM_SOUNDS[INSTRUMENTS[name]!] === is) ?? "";
+    const menu = choice("", "Instrument", [...(now ? [] : [["", wordFor(is.replace(/:.*/, ""), true).word] as const]), ...names.map((name) => [name, name, inWords(name)] as const)]);
     menu.set(now);
     menu.select.addEventListener("change", () => {
       const { page } = this, mine = page?.lanes.filter((l) => parts.includes(l.id)) ?? [], edits = page && otherSound(page.reading.code, mine, INSTRUMENTS[menu.select.value] ?? -1);
@@ -135,7 +141,7 @@ export class BandFigure {
   /** Sit down at the instrument one is looking at, or at the keys that lie nearest to the middle; or get up. */
   playAlong(on: boolean): void {
     const far = (p: Performer) => Math.abs((p.low + p.high) / 2 - MIDDLE_C), nearest = (some: Performer[]) => some.sort((a, b) => far(a) - far(b))[0];
-    const { players } = this, who = this.stage.closeTo ?? nearest(players.filter((p) => KEYS.has(p.figure))) ?? nearest(players.filter((p) => p.program !== DRUMS)) ?? players[0];
+    const { players } = this, who = this.stage.closeTo ?? nearest(players.filter((p) => hasKeys(p))) ?? nearest(players.filter((p) => p.program !== DRUMS)) ?? players[0];
     this.stage.setJoined(on ? who?.id ?? null : null);
     // The button stands outside of the Stage, which hears only the keys pressed in it.
     if (this.along) this.el.focus({ preventScroll: true });
@@ -155,6 +161,7 @@ export class BandFigure {
     this.players = this.band.players(page.lanes, this.length).map((p) => ({ ...p, named: this.choose(p) !== null }));
     // Whoever has sat down stays at their part, whatever it is called now and whatever it is played on.
     this.stage.setPlayers(this.players, title, this.length / 4, fresh && before ? successors(were, before, this.players, page) : undefined);
+    for (const id of this.menus.keys()) if (!this.players.some((p) => p.id === id)) this.menus.delete(id);
     this.wake();
   }
 

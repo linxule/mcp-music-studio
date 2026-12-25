@@ -4,7 +4,7 @@
 //   - so does every sketch in code, from a file, and what it plays is lit as it goes;
 //   - the arrow keys go through a piece as a press on it does;
 //   - when no sound comes, that is said where one pressed;
-//   - "open it" leads to a player with the same music in it;
+//   - "open it" leads to a player with the same music in it, and Back to where one was;
 //   - nothing on any page is wider than a phone, or too faint to read, by day or by night,
 //     or falls apart with letters twice as large.
 //
@@ -134,6 +134,38 @@ for (const { href, title } of listed) {
 }
 await context.close();
 
+// Whoever comes back is where they were, and a link into the page leads to its place.
+{
+  const { context: phone, page: seen } = await open("/", { viewport: { width: 390, height: 664 } });
+  const at = () => seen.evaluate(() => Math.round(scrollY)), rest = () => sleep(1200);
+  const went = [];
+  for (const place of [1200, 2600]) {
+    await seen.evaluate((top) => scrollTo({ top, behavior: "instant" }), place);
+    await sleep(300);
+    await seen.reload();
+    await rest();
+    went.push([place, await at()]);
+    await seen.goto(`${ORIGIN}/privacy`);
+    await seen.goBack();
+    await rest();
+    went.push([place, await at()]);
+  }
+  check(went.every(([was, is]) => Math.abs(was - is) <= 2), "a page that is loaded again, or come back to, is where one left it", JSON.stringify(went));
+  await seen.evaluate(() => scrollTo({ top: 40, behavior: "instant" }));
+  await seen.click('a[href="#connect"]');
+  await rest();
+  const there = await at();
+  await seen.goBack();
+  await rest();
+  check(there > 1000 && Math.abs((await at()) - 40) <= 2, "within the page, Back leads back", `${there}, then ${await at()}`);
+  await seen.goto(`${ORIGIN}/privacy`);
+  await seen.goto(`${ORIGIN}/#connect`);
+  await rest();
+  const top = await seen.evaluate(() => Math.round(document.getElementById("connect").getBoundingClientRect().top));
+  check(Math.abs(top) <= 2, "a link to a place in the page leads there", `${top} px from the top`);
+  await phone.close();
+}
+
 // Every page, on a phone and at a desk, by day and by night.
 const tooFaint = () => {
   const paint = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
@@ -163,6 +195,31 @@ for (const path of ["/", "/listen", "/privacy", "/play?c=%25%25%25", new URL(pie
       check(wide <= width && !faint.length, `${path.slice(0, 8)} at ${width}, ${colorScheme}`, `${wide} px wide, too faint: ${faint.join(", ")}`);
       await other.close();
     }
+
+// Code breaks between words and before a dot, as in the player; never inside a word, and at a desk not inside a list.
+for (const width of [360, 390, 820, 1200]) {
+  const { context: other, page: seen } = await open("/", { viewport: { width, height: 800 } });
+  await seen.waitForSelector("#code pre");
+  const cuts = await seen.evaluate(() => [...document.querySelectorAll("#code pre")].flatMap((pre) => {
+    const words = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT), out = [];
+    let [before, line, text] = ["", null, ""];
+    for (let node = words.nextNode(); node; node = words.nextNode()) for (let i = 0; i < node.length; i++) {
+      const it = document.createRange();
+      it.setStart(node, i);
+      it.setEnd(node, i + 1);
+      const { top, width } = it.getBoundingClientRect(), letter = node.data[i];
+      if (width && letter.trim()) {
+        if (line !== null && top - line > 8 && !/\n\s*$/.test(text)) out.push({ at: `${text.slice(-12)}|${letter}`, word: !/\s$/.test(before) && !(before === ")" && letter === "."), list: (text.match(/"/g) ?? []).length % 2 === 1 });
+        line = top;
+      }
+      before = letter;
+      text += letter;
+    }
+    return out;
+  }));
+  check(cuts.every((cut) => !cut.word && (width < 1000 || !cut.list)), `the code is broken between words at ${width}`, cuts.map((cut) => cut.at).join(", "));
+  await other.close();
+}
 
 // Letters twice as large, on a phone: nothing is cut off, and no two names stand on each other.
 for (const path of ["/", "/listen"]) {

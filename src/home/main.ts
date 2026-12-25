@@ -10,13 +10,14 @@ import "../stage/stage.css";
 import "./home.css";
 import pieces from "../generated/home-pieces.json";
 import sounds from "../generated/home-sounds.json";
+import { watchSight } from "../at-rest.js";
 import { facesReady, playMark } from "../marks/marks.js";
 import { SOUNDFONTS } from "../music-logic.js";
 import { buildPage, type Page } from "../page/page.js";
 import { LiveRoom } from "../room-reverb.js";
 import type { Sound } from "../score/sounds.js";
 import { Player } from "../sound/player.js";
-import { Samples } from "../sound/samples.js";
+import { readers, Samples } from "../sound/samples.js";
 import { LiveVoice } from "../stage/live-voice.js";
 import { playersFrom } from "../stage/stage-model.js";
 import { StageView } from "../stage/stage-view.js";
@@ -29,17 +30,19 @@ import { codePiece, soundRow } from "./sounds.js";
 
 /** Narrower than this, a line of music breaks in two. */
 const NARROW_PX = 560;
+/** Whoever has not scrolled for so long has come to a place. */
+const REST_MS = 200;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-const samples = new Samples(() => decoder, SOUNDFONTS.default);
+const samples = new Samples(readers(() => decoder.sampleRate), SOUNDFONTS.default);
 const room = new LiveRoom();
 const output = (context: AudioContext) => room.inputFor(context);
-const player = new Player({ context: audio, output, samples, on: (event) => { if (event === "failed") current.trouble.show(true); if (event === "failed" || event === "finished") current.places.at(null); reflect(); }, hidden: () => document.hidden });
+const player = new Player({ context: audio, output, samples, on: (event) => { if (event === "failed") current.trouble.show(true); if (event === "failed" || event === "finished") current.places.at(null); reflect(); }, sight: watchSight() });
 const hands = new LiveVoice({ context: audio, output, samples });
 /** This piece has been heard. The Stage lights nothing before that. */
 let begun = false;
 const stage = new StageView({
-  position: () => ({ t: player.position, running: player.playing, begun }),
+  position: () => ({ t: player.position, running: player.playing, begun, over: player.over }),
   noteOn(program, pitch, velocity) {
     void audio().resume();
     hands.noteOn(program, pitch, velocity);
@@ -164,5 +167,28 @@ for (const line of lines) draw(line);
 new ResizeObserver(() => requestAnimationFrame(() => { for (const line of lines) draw(line); })).observe($("lines"));
 show(current);
 reflect();
+
+// Whoever comes back is where they were. A browser goes there while the page is still short, and what is drawn above
+// then pushes them to its end. So the page writes the place down, and goes there itself. A link into the page leads to
+// its place in the same way.
+const goBack = () => {
+  if (history.state?.at !== undefined) scrollTo({ top: history.state.at, behavior: "instant" });
+  else document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: "instant" });
+};
+const here = () => history.replaceState({ at: scrollY }, "");
+/** Within the page the browser knows the way. */
+const stay = () => { history.scrollRestoration = "auto"; };
+const leave = () => { here(); history.scrollRestoration = "manual"; };
+goBack();
+requestAnimationFrame(() => requestAnimationFrame(goBack)); // the code is as high as its page is wide, and learns that in the first picture
+if (document.readyState === "complete") stay();
+addEventListener("pageshow", () => { stay(); goBack(); });
+addEventListener("pagehide", leave);
+// A phone ends a page that nobody looks at, and does not say so.
+document.addEventListener("visibilitychange", () => (document.hidden ? leave() : stay()));
+// And Chromium has read what is written there before it says that it loads the page again.
+let rests: ReturnType<typeof setTimeout> | undefined;
+addEventListener("scroll", () => { clearTimeout(rests); rests = setTimeout(here, REST_MS); }, { passive: true });
+
 // The first piece's notes are here before the first press.
 (globalThis.requestIdleCallback ?? ((then: () => void) => setTimeout(then, 300)))(() => warm(current));

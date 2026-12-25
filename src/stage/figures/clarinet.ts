@@ -1,246 +1,45 @@
-/** @file Stage figures: clarinet (split from src/stage/figures.ts; see its header for conventions). */
-import { add, cross, decal, lathe, norm, part, rod, scale, translate, type Decal, type Face, type Part, type Vec3 } from "../solids";
+/**
+ * @file Stage figures: the clarinet in B♭ (Boehm system, 17 keys and 6 rings), 66.5 cm long.
+ *
+ * Measured on a photograph of a Buffet Crampon E13 from the front (Wikimedia Commons, "BC E13"), and compared with one of the joints of an
+ * R13; which lever of the lower joint closes or opens which cup: US patent 2633048 (Sutter, 1953), figure 1. What cannot be seen there, on
+ * the back and the far side, is where the notes need a hole: a clarinet speaks from the first one that is open. In front of it are the holes for six fingers, five of them in rings, and between those the cups that go along with the rings;
+ * on the back, the thumb's ring and the register key, and at the top the reed, which lies on the lower lip.
+ */
 import { CLARINET } from "../fingerings";
-import { FLOAT, RAD, across, cell, loftRings, nextSurfId, pLathe, pRod, ring3d, spin, woodwindLight, woodwindPitch, type Figure } from "./common";
+import { decal } from "../solids";
+import type { Figure } from "./common";
+import { Bench, Tube } from "./keywork";
+import type { Instrument } from "../instruments";
+import { atTheLips } from "../hold";
 
-/*
- * The B♭ soprano clarinet, Boehm system, 17 keys / 6 rings — built as made.
- *
- * Dimension table (1 unit = 1 cm; u = height above the bell's rim):
- *   overall, assembled          66.5   (real 66–67)
- *   bell                        0–11    mouth Ø 6.7, socket Ø 3.4
- *   lower joint (visible)       11–31   Ø 2.9
- *   upper joint (visible)       31–52   Ø 2.9, bottom socket Ø 3.2
- *   barrel                      52–58.5 6.5 long (Yamaha: 65 mm), Ø 3.2 at the rings, waisted to 3.0
- *   mouthpiece (visible)        58.5–66.5, beak sloping to the tip; table and reed on the reed side
- *   reed                        59.4–66.4, 1.3 wide, 0.3 → 0.04 thick
- *   ligature                    59.7–62.2, two screws on the reed side
- *   tone holes (front column)   L1 41.5  L2 38  L3 35 | R1 26  R2 23  R3 20; thumb 40.6
- *   rings                       Ø 1.28 over a raised chimney Ø 0.84; tone hole Ø 0.6
- *   key touches                 0.65–1.3 long, standing 0.45–0.6 off the wood on posts
- *   bore                        1.46 (not drawn: the ends are capped)
- * Exaggerations: none above ~1.15× — the rings and touches are at real size; the
- * hole dot is drawn a little larger than the bore of the hole so a lit hole reads.
- *
- * Orientation. The front (the tone-hole column) faces the viewer squarely —
- * along (+1, +1), the middle of the default view — so the column runs down the
- * middle like a method-book drawing. Keys sit where they are on the instrument,
- * seen from the front: the player's LEFT side (left pinky cluster, G♯, the
- * thumb's ring and register key) is on the screen's right, the player's RIGHT
- * side (four side trill keys, right pinky cluster) on the screen's left. The
- * thumb hole, the register key and the reed are really on the back; they are
- * turned 60–75° round to the visible left side (screen right), together, so
- * they keep their places relative to each other.
- *
- * Parts (71 solids, 24 of them pressable): bell (lathe, rim bead), bell ring, lower joint, upper joint with
- * its socket, socket ring, barrel (waisted lathe), two barrel rings, mouthpiece
- * (lofted D-section with the beak), reed, ligature, two ligature screws (ears,
- * screw, knurled knob); six chimneys; six rings (L1 L2 T R1 R2 R3), each a flat band
- * on an arm to its hinge tube; the plain L3 hole; two hinge tubes with four
- * posts; throat A and G♯ (touch, lever, pad cup, chimney, post); register key;
- * the E♭/B♭ sliver key; four side trill keys (touch, cranked lever, cup, post);
- * left pinky E/B, F/C, F♯/C♯, C♯/G♯ and their long rods with posts; right pinky
- * E/B, F/C, F♯/C♯, G♯/D♯; the open low E, F and F♯ pads on their chimneys; the
- * joint bridge (two plates and their links). Primitives: lathe for the body,
- * a lofted solid (below) for the mouthpiece, reed, ligature and every turned
- * part not along z (posts, cups, chimneys, knobs), flat washers for the rings, rod for
- * every lever, hinge and link.
- *
- * Sources: Yamaha YCL-450 spec (17 keys / 6 rings, 65 mm barrel)
- * https://au.yamaha.com/en/products/musical_instruments/winds/clarinets/ycl-450_03/specs.html ;
- * which holes carry rings (the left ring finger, L3, is a plain hole; thumb,
- * L1, L2, R1–R3 are ringed): Yamaha's instrument guide, "The Structure of the
- * Clarinet" https://www.yamaha.com/en/musical_instrument_guide/clarinet/mechanism/mechanism002.html
- * and Edinburgh MIMEd records (e.g. https://collections.ed.ac.uk/mimed/record/17147).
- * Other lengths and key placements are typical modern values, not one maker's drawing.
+/**
+ * From the barrel on. The upper joint: the throat's A and G♯; the register key; rings and the two cups that go along; E♭ for the left hand,
+ * C♯; the four at the side for the right hand. The lower joint: rings, the cup above them, the lever between with its cup at the side, and behind the rest for the thumb; three levers for the left
+ * little finger, F, E and F♯; four for the right, G♯, F♯, F and E, and the cups: G♯'s and F♯'s (Fk) are closed, F's (Fv) and E's (Eg) stand open.
  */
-
-const RB = 1.45; // body radius
-const FRONT = 45; // world angle (deg) the tone-hole column faces
-const Z: Vec3 = [0, 0, 1];
-const f3 = (x: number) => x.toFixed(3);
-const theta = (phi: number) => (FRONT - phi) * RAD;
-const rad = (phi: number): Vec3 => [Math.cos(theta(phi)), Math.sin(theta(phi)), 0];
-const tng = (phi: number): Vec3 => [Math.sin(theta(phi)), -Math.cos(theta(phi)), 0];
-const at = (phi: number, r: number, z: number): Vec3 => [Math.cos(theta(phi)) * r, Math.sin(theta(phi)) * r, z];
-const plus = (a: Vec3, b: Vec3, k = 1): Vec3 => add(a, scale(b, k));
-
-/** A key ring: a flat nickel band (a washer) whose top faces `d`. */
-function washer(c: Vec3, d: Vec3, r0: number, r1: number, h: number, n = 28): Face[] {
-  const [e1, e2] = across(d);
-  const ins = ring3d(c, e1, e2, r0, n), out = ring3d(c, e1, e2, r1, n);
-  const insB = ring3d(plus(c, d, -h), e1, e2, r0, n), outB = ring3d(plus(c, d, -h), e1, e2, r1, n);
-  const ow = nextSurfId(), iw = nextSurfId(), faces: Face[] = [];
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n, t = ((i + 0.5) / n) * Math.PI * 2;
-    const r = norm(add(scale(e1, Math.cos(t)), scale(e2, Math.sin(t))));
-    faces.push({ n: r, pts: [out[i], out[j], outB[j], outB[i]], strip: [ow, i, n, 2] });
-    faces.push({ n: [-r[0], -r[1], -r[2]], pts: [ins[i], ins[j], insB[j], insB[i]], strip: [iw, i, n, 2] });
-  }
-  return faces;
-}
-
-const bandTop = (c: Vec3, d: Vec3, r0: number, r1: number): Decal =>
-  decal(plus(c, d, 0.004), norm(cross(d, Z)), [0, 0, -1],
-    `<circle class="clar-band" r="${f3((r0 + r1) / 2)}" stroke-width="${f3(r1 - r0)}"/><circle class="clar-edge" r="${f3(r1)}"/><circle class="clar-edge" r="${f3(r0)}"/>`, [-r1, -r1, r1, r1]);
-
-/** A flat oval touch (a spatula) facing `e`, `a` half-length along z, `b` half-width across. */
-function spatula(c: Vec3, e: Vec3, a: number, b: number, th = 0.13): Face[] {
-  const t = norm(cross(Z, e));
-  return loftRings([ring3d(c, Z, t, a, 14, b), ring3d(plus(c, e, th * 0.7), Z, t, a, 14, b), ring3d(plus(c, e, th), Z, t, a * 0.86, 14, b * 0.8)], { caps: true, creases: [1] });
-}
-
-/*
- * The engine rounds screen points to 0.1 unit, which turns a 1 cm round into a
- * visible polygon at close range; decals are drawn through a matrix and stay
- * round. So the face a player looks at — a touch, a cup's crown, a ring's top
- * band — is a decal in the part's own tones (clarinet.css) over the solid.
- */
-const ovalTop = (c: Vec3, e: Vec3, a: number, b: number, th = 0.13): Decal =>
-  decal(plus(c, e, th + 0.004), norm(cross(e, Z)), [0, 0, -1], `<ellipse class="clar-top" rx="${f3(b * 0.8)}" ry="${f3(a * 0.86)}"/>`, [-b, -a, b, a]);
-const path = (pts: Vec3[], r: number): Face[] => pts.slice(1).flatMap((p, i) => rod(pts[i], p, r, r, 8));
-const band = (faces: Face[]) => faces.filter((f) => f.strip);
-const holeSvg = (r: number, rim = "") =>
-  `<circle class="hit" r="${(r + 0.35).toFixed(2)}"/>${rim}<circle class="tonehole" r="${r}"/><circle class="dot" r="${(r + 0.06).toFixed(2)}"/>`;
+const KEYS = " -75 -75 14.4,-75 17.7,-75 24.1;A 0 -10 15.5 .85 .4,10 12.1 .5;Gs 36 62 15.7 1.05 .4,-36 13.1 .48; 36 36 12.1,36 14.3;Reg 180 170 15.6 .8 .32,190 9.1 .4;L1 -75 0 17 -.6;Gv -75 0 14.8 .4;T -150 -180 16.5 -.6;Ev -75 0 18.9 .5;L2 -75 0 20.3 -.68;" +
+  "Eb_Bb 55 14 21.4 .12 .72,98 20.6 .36;LP_Cs -50 58 23.9 .5 .4,-92 22.9 .4;side1 -98 -88 23.7 .34 .24,-128 8.6 .34;side2 -106 -90 24.5 .34 .24,-134 12.3 .36;side3 -114 -92 25.3 .34 .24,-140 15.6 .36;side4 -122 -94 26.2 .4 .26,-148 20.6 .4;" +
+  " -75 -75 26.4,-75 33.6;Cv -75 0 26.8 .48;R1 -75 0 28.3 -.7;R2 -75 0 30.9 -.7;R3 -75 0 33.2 -.74; -75 6 31.9 .1 .62,-118 28.8 .36; 180 180 30 .3 .7,180 30;LP_F 88 68 24.6 .6 .36,88 35.2;LP_E 46 62 25.8 .95 .34,46 35.6;LP_Fs 60 94 26.4 1 .36,60 35.2;" +
+  "RP_Gs 32 -34 34.9 .56 .4,78 36.5 .7;RP_Fs 9 -82 34.5 .56 .38,9 41.3;RP_F 20 -34 36.2 .56 .4;RP_E -4 -80 35.8 .56 .38,-4 45.3;Fv 20 -60 39 .8,20 37;Fk 9 -16 42 .12 .12,50 42.1 .8;Eg -4 -60 46.1 .8";
+/** What closes along with a ring or a little finger's key. */
+const ALONG = { T: "Gv", L1: "Gv", L2: "Ev", R1: "Cv", R2: "Cv", R3: "Cv", LP_Fs: "Fk Fv", LP_F: "Fv", RP_F: "Fv", RP_Fs: "Fk Fv", LP_E: "Fv Eg", RP_E: "Fv Eg" };
 
 export function clarinet(): Figure {
-  const B = FLOAT + 6;
-  const zOf = (u: number) => B + u;
-  const parts: Part[] = [];
-  const add = (p: Part) => parts.push(p);
-  const zl = (prof: [number, number][]) => prof.map(([r, u]) => [r, zOf(u)] as [number, number]);
-
-  // ---- Body: bell, joints, barrel (grenadilla), tenon rings (nickel silver) ----
-  add(pLathe("ebony", "z", [0, 0], zl([[3.35, 0], [3.38, 0.25], [3.2, 0.5], [2.75, 1.3], [2.3, 2.4], [1.98, 3.8], [1.78, 5.5], [1.66, 7.4], [1.6, 8.8], [1.66, 9.6], [1.7, 9.9], [1.7, 11]]), 28, [1, 2, 9]));
-  add(part("silver", lathe("z", [0, 0], zl([[1.74, 10.4], [1.74, 11]]), 28).filter((f) => f.n[2] > -0.5)));
-  add(pLathe("ebony", "z", [0, 0], zl([[RB, 11], [RB, 31]]), 24, []));
-  add(pLathe("ebony", "z", [0, 0], zl([[1.62, 31], [1.62, 32.6], [1.5, 33.1], [RB, 33.4], [RB, 52]]), 24, [1]));
-  add(part("silver", band(lathe("z", [0, 0], zl([[1.66, 31], [1.66, 31.5]]), 24))));
-  add(pLathe("ebony", "z", [0, 0], zl([[1.62, 52], [1.62, 52.8], [1.55, 53.6], [1.5, 55.2], [1.55, 56.9], [1.62, 57.7], [1.62, 58.5]]), 24, [1, 5]));
-  add(part("silver", band(lathe("z", [0, 0], zl([[1.66, 52], [1.66, 52.45]]), 24))));
-  add(part("silver", lathe("z", [0, 0], zl([[1.66, 58.05], [1.66, 58.5]]), 24).filter((f) => f.n[2] > -0.5)));
-
-  // ---- Mouthpiece, reed, ligature: the reed side turned to φ = 62 with the thumb ----
-  const PR = 62, er = rad(PR), et = tng(PR);
-  /** A D-section: half-width w across, f toward the beak, t to the flat table. */
-  const dsec = (u: number, w: number, f: number, t: number, flat: number, n = 20): Vec3[] =>
-    Array.from({ length: n }, (_, i) => {
-      const a = (i / n) * Math.PI * 2, c = Math.cos(a);
-      const y = c >= 0 ? t * Math.min(1, flat * c) : f * c;
-      return plus(plus([0, 0, zOf(u)], et, w * Math.sin(a)), er, y);
-    });
-  add(part("ebony", loftRings([
-    dsec(58.5, 1.36, 1.36, 1.36, 1), dsec(59.5, 1.34, 1.34, 1.0, 1.6), dsec(62.4, 1.28, 1.28, 0.98, 1.6),
-    dsec(63.6, 1.2, 1.02, 0.96, 1.8), dsec(64.8, 1.08, 0.64, 0.93, 2), dsec(65.8, 0.95, 0.3, 0.9, 2.2), dsec(66.5, 0.8, 0.08, 0.88, 2.4),
-  ], { caps: true })));
-  // The reed, cane: thick at the heel, thinning through the vamp to the tip.
-  const rsec = (u: number, t: number, th: number, w = 0.64): Vec3[] => [
-    plus(plus([0, 0, zOf(u)], et, -w), er, t), plus(plus([0, 0, zOf(u)], et, w), er, t),
-    plus(plus([0, 0, zOf(u)], et, w * 0.97), er, t + th), plus(plus([0, 0, zOf(u)], et, -w * 0.97), er, t + th),
-  ];
-  const reedTip = plus([0, 0, zOf(65.6)], er, 0.95);
-  add(part("cane", loftRings([rsec(59.4, 1.0, 0.3), rsec(62.6, 0.98, 0.28), rsec(64.2, 0.95, 0.16), rsec(65.8, 0.9, 0.06), rsec(66.45, 0.88, 0.035, 0.6)], { caps: true }), {
-    key: "blow", cls: "blow", decals: [decal(plus(reedTip, er, 0.12), et, [0, 0, -1], `<ellipse class="hit" rx="0.9" ry="1.3"/><ellipse class="mouth" rx="0.45" ry="0.22"/>`, [-0.9, -1.3, 0.9, 1.3])],
-  }));
-  // Ligature: a band shaped round mouthpiece and reed, with two screws through ears on the reed side.
-  add(part("silver", loftRings([dsec(59.75, 1.42, 1.42, 1.4, 1.5), dsec(62.2, 1.38, 1.38, 1.36, 1.5)], { creases: [] }).filter((f) => f.strip)));
-  for (const u of [60.35, 61.6]) {
-    const z = zOf(u), faces: Face[] = [];
-    for (const s of [-0.5, 0.5]) faces.push(...spin(plus(plus([0, 0, z], et, s), er, 1.3), er, [[0.11, 0], [0.11, 0.42], [0.08, 0.5]], 8));
-    faces.push(...rod(plus(plus([0, 0, z], et, -0.7), er, 1.62), plus(plus([0, 0, z], et, 0.62), er, 1.62), 0.05, 0.05, 8));
-    faces.push(...spin(plus(plus([0, 0, z], et, 0.62), er, 1.62), et, [[0.12, 0], [0.27, 0.06], [0.27, 0.34], [0.2, 0.4], [0.2, 0.45], [0.24, 0.48], [0.24, 0.58], [0, 0.6]], 12, [1, 2, 3, 5]));
-    add(part("silver", faces));
-  }
-
-  // ---- Mechanism ----
-  // A post: a flanged foot screwed into the wood, a pillar, a ball head the rod's pivot screw passes through.
-  const post = (phi: number, u: number, h = 0.45) =>
-    add(part("silver", spin(at(phi, RB - 0.15, zOf(u)), rad(phi), [[0.22, 0], [0.22, 0.2], [0.12, 0.28], [0.12, h - 0.02], [0.17, h + 0.06], [0.17, h + 0.28], [0.14, h + 0.32]], 12, [1, 2, 4, 5]), {
-      decals: [decal(at(phi, RB - 0.15 + h + 0.325, zOf(u)), tng(phi), [0, 0, -1], `<circle class="clar-top" r="0.15"/><path class="clar-edge" d="M-0.1 0H0.1"/>`, [-0.17, -0.17, 0.17, 0.17])],
-    }));
-  const chimney = (phi: number, u: number, r: number, top = 0.13) =>
-    add(part("ebony", spin(at(phi, RB - 0.25, zOf(u)), rad(phi), [[r, 0], [r, 0.25 + top]], 24)));
-  const cup = (phi: number, u: number, r: number): Face[] =>
-    spin(at(phi, RB - 0.02, zOf(u)), rad(phi), [[r * 0.92, 0], [r, 0.08], [r, 0.18], [r * 0.9, 0.26]], 18, [1, 2]);
-  const crown = (phi: number, u: number, r: number): Decal =>
-    decal(at(phi, RB + 0.245, zOf(u)), tng(phi), [0, 0, -1], `<circle class="clar-top" r="${f3(r * 0.9)}"/><circle class="clar-edge" r="${f3(r * 0.55)}"/>`, [-r, -r, r, r]);
-  const holeDecal = (phi: number, u: number, r: number, lift: number, rim = "") =>
-    decal(at(phi, RB + lift, zOf(u)), tng(phi), [0, 0, -1], holeSvg(r, rim), [-(r + 0.35), -(r + 0.35), r + 0.35, r + 0.35]);
-
-  // Rings: a flat nickel band round a raised chimney, an arm out to its hinge tube.
-  const RR = 0.58, LIFT = RB + 0.2;
-  const ringed = (key: string, phi: number, u: number, hinge: number) => {
-    chimney(phi, u, 0.42, 0.17);
-    const c = at(phi, LIFT, zOf(u)), side = Math.sign(hinge - phi);
-    const edge = plus(plus(c, tng(phi), side * (RR - 0.02)), rad(phi), -0.06);
-    add(part("silver", [...washer(c, rad(phi), 0.46, RR, 0.12), ...rod(edge, at(hinge, RB + 0.42, zOf(u)), 0.07, 0.07, 8)], {
-      key, cls: "hole", decals: [bandTop(c, rad(phi), 0.46, RR), holeDecal(phi, u, 0.3, 0.18)],
-    }));
-  };
-  /** A hinge tube on its steel rod between two posts. */
-  const hinge = (phi: number, u0: number, u1: number) => {
-    post(phi, u0); post(phi, u1);
-    add(pRod("silver", at(phi, RB + 0.42, zOf(u0 + 0.17)), at(phi, RB + 0.42, zOf(u1 - 0.17)), 0.1, 0.1, 10));
-  };
-  /** A key: a touch, a lever through `via`, a pad cup (on its chimney) or a post at the far end. */
-  const key = (k: string, t: { phi: number; u: number; a: number; b: number; lift?: number }, via: Vec3[], end?: { phi: number; u: number; r: number } | "post") => {
-    const lift = t.lift ?? 0.5, from = at(t.phi, RB + lift, zOf(t.u));
-    const faces = spatula(from, rad(t.phi), t.a, t.b), decals = [ovalTop(from, rad(t.phi), t.a, t.b)], pts = [from, ...via];
-    if (end && end !== "post") { faces.push(...cup(end.phi, end.u, end.r)); decals.push(crown(end.phi, end.u, end.r)); pts.push(at(end.phi, RB + 0.2, zOf(end.u))); }
-    if (pts.length > 1) faces.push(...path(pts, 0.065));
-    add(part("silver", faces, { key: k, cls: "wkey", decals }));
-  };
-  const lv = (phi: number, u: number, lift = 0.45) => at(phi, RB + lift, zOf(u));
-
-  // Upper joint: L1, L2 and the thumb ringed on one hinge (player's left); L3 a plain hole.
-  hinge(38, 37.3, 42.6);
-  for (const [k, p, u] of [["L1", 0, 41.5], ["L2", 0, 38], ["T", 62, 40.6]] as const) ringed(k, p, u, 38);
-  add(cell("L3", "hole", [holeDecal(0, 35, 0.32, 0.02, `<circle class="clar-rim" r="0.42"/><circle class="clar-rim" r="0.33"/>`)]));
-  for (const [k, phi, u, a, b, lift, vphi, vu, vl, ephi, eu, er, pphi, pu, ph] of [
-    ["A", -6, 45.4, 0.62, 0.36, 0.5, 4, 46.8, 0.45, 10, 48.3, 0.42, 4, 46.8, 0.3],
-    ["Gs", 28, 44.3, 0.45, 0.3, 0.5, 36, 45.6, 0.45, 44, 47.1, 0.38, 36, 45.6, 0.3],
-    ["Reg", 66, 43.3, 0.5, 0.28, 0.55, 71, 46.4, 0.45, 76, 49.4, 0.34, 71, 46.4, 0.3],
-    ["Eb_Bb", -22, 39.7, 0.7, 0.15, 0.4, -26, 40.9, 0.4, -28, 43.4, 0.34, -26, 40.9, 0.25],
-  ] as const) {
-    key(k, { phi, u, a, b, lift }, [lv(vphi, vu, vl)], { phi: ephi, u: eu, r: er });
-    post(pphi, pu, ph);
-  }
-  for (const [k, u, ch, up] of [["side1", 37.6, -54, 46.8], ["side2", 36.1, -50, 45.2], ["side3", 34.6, -46, 43.6], ["side4", 33.1, -42, 41.2]] as const) {
-    key(k, { phi: -64, u, a: 0.42, b: 0.3, lift: 0.6 }, [lv(-58, u, 0.5), lv(ch, u, 0.45), lv(ch, up - 0.6)], { phi: ch, u: up, r: 0.34 });
-    post(ch, (u + up) / 2, 0.3);
-  }
-
-  // Lower joint: R1–R3 ringed on one hinge (player's right) ending in the bridge key, plus pinky clusters.
-  hinge(-38, 19.4, 29.6);
-  for (const [u, a, b, lift, r0, r1, rl, rr] of [[30.55, 0.45, 0.3, 0.36, 29.75, 30.2, 0.42, 0.08], [31.45, 0.42, 0.28, 0.46, 31.8, 33.6, 0.5, 0.07]] as const) {
-    add(part("silver", [...spatula(at(-38, RB + lift, zOf(u)), rad(-38), a, b, 0.08), ...rod(lv(-38, r0, rl), lv(-38, r1, rl), rr, rr, 8)], {
-      decals: [ovalTop(at(-38, RB + lift, zOf(u)), rad(-38), a, b, 0.08)] }));
-  }
-  post(-38, 33.8, 0.36);
-  for (const [k, u] of [["R1", 26], ["R2", 23], ["R3", 20]] as const) ringed(k, 0, u, -38);
-  for (const [phi, u, r] of [[-2, 12.5, 0.48], [16, 14.3, 0.46], [74, 15.6, 0.44]] as const) {
-    add(part("silver", cup(phi, u, r), { decals: [crown(phi, u, r)] }));
-  }
-  key("LP_Cs", { phi: 38, u: 29.8, a: 0.5, b: 0.32, lift: 0.6 }, [lv(28, 29.8, 0.45), lv(26, 25.2)], { phi: 22, u: 24.45, r: 0.4 });
-  key("LP_Fs", { phi: 57, u: 29.6, a: 0.48, b: 0.3, lift: 0.6 }, [lv(70, 29.4), lv(70, 16.2), lv(74, 15.9, 0.5)]);
-  key("LP_E", { phi: 58, u: 27.4, a: 0.5, b: 0.32, lift: 0.6 }, [lv(62, 26.9), lv(62, 12.5), lv(14, 12.5, 0.5)]);
-  key("LP_F", { phi: 40, u: 27.6, a: 0.5, b: 0.32, lift: 0.6 }, [lv(46, 27.1), lv(46, 14.3), lv(30, 14.3, 0.5)]);
-  for (const [phi, u0, u1] of [[70, 17.2, 28.4], [62, 13.6, 25.8], [46, 15.3, 26.1]] as const) { post(phi, u0, 0.3); post(phi, u1, 0.3); }
-  post(26, 26.4, 0.3);
-  key("RP_Gs", { phi: -40, u: 18.4, a: 0.42, b: 0.3, lift: 0.6 }, [lv(-30, 18.4)], { phi: -22, u: 18.3, r: 0.38 });
-  key("RP_F", { phi: -40, u: 15.3, a: 0.5, b: 0.32, lift: 0.6 }, [lv(-30, 15.0), lv(-3, 14.3, 0.5)]);
-  key("RP_Fs", { phi: -56, u: 16.9, a: 0.48, b: 0.3, lift: 0.6 }, [lv(-66, 16.9), lv(-74, 16.0)], "post");
-  key("RP_E", { phi: -56, u: 14.5, a: 0.5, b: 0.32, lift: 0.6 }, [lv(-44, 13.2), lv(-18, 12.5, 0.5)]);
-  post(-74, 16.0, 0.3); post(-30, 16.7, 0.3);
-
-  const at0: Vec3 = [10, 12, 0];
-  const placed = translate(parts, at0);
-  return {
-    kind: "clarinet",
-    parts: placed,
-    size: [20, 24, zOf(66.5)],
-    light: woodwindLight(CLARINET),
-    pitchOf: woodwindPitch(CLARINET),
-    focus: { min: [at0[0] - 4, at0[1] - 4, zOf(11)], max: [at0[0] + 4, at0[1] + 4, zOf(50)] },
-  };
+  const bench = new Bench(), joint = (from: number, r: number, pieces: readonly (readonly [number, number, number])[]) => new Tube(0, 0, 58.5 - from, -90, r, pieces);
+  const barrel = joint(0, 1.5, [[3.2, 0, 1.4], [3.3, 0, 1.52]]), body = joint(6.5, 1.37, [[41.4, 0, 1.37]]), bell = joint(47.9, 1.6, [[2.4, 0, 1.55], [4, 0, 1.95], [3.2, 0, 2.7], [1, 0, 3.3]]);
+  // The third finger's hole is the only one without a ring: black in black, one sees its edge.
+  bench.put("ebony", barrel.wall()); bench.put("ebony", body.wall(), { decals: [decal(body.spot(4, 16.1, 0.07), [1, 0, 0], [0, 0, -1], `<circle class="clar-rim" r="0.46"/>`)] });
+  bench.put("ebony", bell.wall().slice(0, -1)); bench.put("ebony", bell.wall(0, bell.long, -0.2, true));
+  bench.put("hollow", [{ n: bell.at(6).t, pts: bell.ring(6, -0.25) }]);
+  for (const [tube, from, to, more] of [[barrel, 0, 0.5, 0.1], [barrel, 6, 6.5, 0.1], [body, 17.9, 18.7, 0.16], [bell, 0, 0.8, 0.12], [bell, 10.3, 10.6, 0.06]] as const) bench.put("silver", tube.wall(from, to, more).slice(0, tube === bell && from ? -2 : undefined));
+  // On from the barrel to the lips; the reed is behind, as the front of a tube that goes up is.
+  const top = new Tube(0, 0, 58.5, 90, 1.25, [[0.3, 0, 1.25]]), lips = bench.beak(top, 0.98);
+  const all = joint(0, 1.37, [[47.9, 0, 1.37]]);
+  bench.hole(all, "L3", 4, 22.6, 0.36);
+  bench.keys(all, "ebony", 0.5, 0.11, KEYS);
+  // By themselves: the cups that go along, and what no first fingering uses; the two for trills as high as their holes are. It sounds a tone lower than it is written.
+  return bench.figure("clarinet", CLARINET, lips, { Gv: 64, Ev: 61, Cv: 57, Fv: 51, Fk: 52, Eg: 50, Eb_Bb: 61, side1: 69, side2: 68, side3: 64, LP_F: 51, RP_Fs: 52, RP_E: 50 }, ALONG);
 }
+
+export const clarinets: Instrument = { kind: "clarinet", programs: { 71: [60, 74] }, build: clarinet, hold: atTheLips([0, 0.62, 1], [0, -1, 0.4], [0.2, 1, -0.3]), alone: 24 };

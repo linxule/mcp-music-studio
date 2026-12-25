@@ -12,6 +12,7 @@ function hands({ here = true } = {}) {
   const samples = {
     get: (_: number, pitch: number) => (arrived ? { buffer: { pitch }, detune: 0, offset: 0, gain: 1 } : null),
     load: () => new Promise<void>((done) => void waiting.push(done)),
+    need: () => () => true, leave() {},
   } as unknown as Samples;
   const voice = new LiveVoice({ context: () => audio as unknown as AudioContext, output: () => audio.destination as unknown as AudioNode, samples });
   return {

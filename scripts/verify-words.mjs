@@ -137,6 +137,12 @@ for (const width of [900, 390]) {
   await press("#stage-btn");
   is = await until((s) => !s.codeSeen);
   check(!is.codeSeen && is.band && /Back to the code/.test(is.watch ?? ""), `watch the band: the code is put away ${on}`, JSON.stringify([is.codeSeen, is.band, is.watch]));
+  await page.selectOption("#host-sizing", "max420");
+  await sleep(600);
+  const low = await w.evaluate(() => { const [drawing, names, last] = [".stage-picture", ".stage-who", ".last"].map((s) => document.querySelector(s).getBoundingClientRect()); return { drawing: Math.round(drawing.height), names: Math.round(names.top - drawing.bottom), words: Math.round(last.top - names.bottom) }; });
+  check(low.drawing >= 150 && low.names >= 0 && low.words >= 0, `in a low chat the names stand under the band, and the words under the names ${on}`, JSON.stringify(low));
+  await page.selectOption("#host-sizing", "auto");
+  await sleep(300);
   await press("#stage-btn");
   check((await until((s) => s.codeSeen)).codeSeen, `and comes back ${on}`);
   await press("#viz-btn");
@@ -202,9 +208,17 @@ for (const width of [900, 390]) {
   });
   let most = { players: 0, names: 0, red: 0 };
   for (let t = 0; t < 6000 && !(most.players && most.names && most.red > 50); t += 100) { const s = await sounding(); most = { players: Math.max(most.players, s.players), names: Math.max(most.names, s.names), red: Math.max(most.red, s.red) }; await sleep(100); }
+  // The finger that pressed Play is on Pause now, and every other word is where it was.
+  const strip = () => w.evaluate(() => {
+    const places = [...document.querySelectorAll(".foot, .foot button")].filter((e) => e.checkVisibility()).map((e) => { const { left, top, height } = e.getBoundingClientRect(); return [e.id || e.className, Math.round(left), Math.round(top + height / 2)].join(" "); });
+    return { bar: /bar \d/.test(document.querySelector(".foot > .voice").innerText), places: places.join(", ") };
+  });
+  const plays = await strip();
   await press("#play-btn");
   is = await until((s) => !s.playing);
   await sleep(1500);
+  const rests = await strip();
+  check(plays.bar && !rests.bar && plays.places === rests.places, `nothing in the strip moves when it plays, or stops ${on}`, JSON.stringify([plays, rests]));
   const quiet = await sounding();
   check(most.players && most.names && most.red > 50 && !quiet.players && !quiet.names && quiet.red < 30, `what sounds is red in the band, and after Pause nothing is ${on}`, JSON.stringify([most, quiet]));
   await sleep(1500);
@@ -332,6 +346,43 @@ for (const width of [900, 390]) {
   await sleep(600);
   seats.push(await answers());
   check(seats.join() === "guitar,guitar,flute,guitar" && (await now()).along === "true", `one keeps the seat after keep, another instrument and take it back ${on}`, seats.join());
+  // Whoever has turned the picture, or has come closer, still sees it so when the page turns: also when a player has something else in hand then.
+  await press("#play-along");
+  await w.evaluate(() => { globalThis.__player.code = 'setcps(2)\nkoto: note("<[c5 d5 e5 g5]!4 [db5 eb5 gb5 ab5]!4>").s("gm_koto")\ndrums: stack(s("bd*4"), s("sh*8").mask("<0!4 1!4>"))\nkeys: note("c3*2").s("gm_piano")'; });
+  await press("#run-btn");
+  await w.waitForFunction(() => document.querySelector(".stage").stage.state.players.some((p) => p.figure.startsWith("koto") && p.box), null, { timeout: 15000 });
+  const paper = await (await w.$(".stage-picture")).boundingBox();
+  for (const how of ["turned", "come closer"]) {
+    if (how === "turned") {
+      await page.mouse.move(paper.x + paper.width * 0.6, paper.y + 8); await page.mouse.down();
+      for (let i = 1; i <= 8; i++) await page.mouse.move(paper.x + paper.width * 0.6 - i * 10, paper.y + 8);
+      await page.mouse.up();
+      await sleep(300);
+    } else {
+      await w.focus(".stage");
+      for (let k = 0; k < 3; k++) await page.keyboard.press("+");
+      await sleep(1500);
+    }
+    // Five pages.
+    const seen = await w.evaluate(async () => {
+      const { stage } = document.querySelector(".stage"), at = [], figures = new Set(), pages = new Set();
+      let lost = 0;
+      for (const from = globalThis.__player.cycle(); globalThis.__player.cycle() < from + 20;) {
+        const { whole, players } = stage.state, box = players.find((p) => p.figure.startsWith("grand")).box;
+        if (whole || !box) lost++; else at.push([box.left, box.right]);
+        figures.add(players.map((p) => p.figure).join()); pages.add(Math.floor(globalThis.__player.cycle() / 4));
+        await new Promise((r) => setTimeout(r, 40));
+      }
+      // By how many pixels the piano has moved to either side.
+      const moved = Math.max(...[0, 1].map((k) => Math.max(...at.map((x) => x[k])) - Math.min(...at.map((x) => x[k]))));
+      return { looks: at.length, lost, moved, figures: figures.size, pages: pages.size };
+    });
+    check(seen.looks > 50 && !seen.lost && seen.moved < 1 && seen.pages > 4 && seen.figures < 3, `whoever has ${how} stays there from page to page ${on}`, JSON.stringify(seen));
+  }
+  // Whom General MIDI has no name for, and whom somebody asked for by its number.
+  const alone = async (code) => { await w.evaluate((code) => { globalThis.__player.code = code; return globalThis.__player.evaluate(true); }, code); await sleep(600); return w.evaluate(() => [...document.querySelectorAll(".stage-name")].map((e) => [...e.querySelectorAll("span:not(.choice)")].map((s) => s.textContent).join("").trim()).join()); };
+  const own = [await alone('note("e4 g4").s("erhu")'), await alone('s("angelpad:1").slow(2)'), await alone('tune: note("e4 g4").s("zither")')];
+  check(own.join("; ") === "erhu; pad; tune: zither", `a sound of ours is called what it is, and once ${on}`, own.join("; "));
   check(errors.length === 0, `no errors ${on}`, errors.join("; "));
   await context.close();
 }

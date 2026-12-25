@@ -37,16 +37,17 @@ export class Past {
 
   constructor(private readonly piece: Piece, private readonly cps: number) { this.filters = piece.code.includes("djf"); }
 
-  private read(from: number, to: number): Note[] {
+  /** With `begins`, only what is played then: a long note comes in pieces if something in it changes, and only the first of them is heard. */
+  private read(from: number, to: number, begins = false): Note[] {
     try {
-      return this.piece.pattern.queryArc(from, to, { _cps: this.cps, cyclist: PLAYS }).flatMap((hap) => noteOf(hap, null, false) ?? []);
+      return this.piece.pattern.queryArc(from, to, { _cps: this.cps, cyclist: PLAYS }).flatMap((hap) => (begins && !hap.hasOnset() ? [] : noteOf(hap, null, false) ?? []));
     } catch {
       return []; // It says so when it is asked for its notes.
     }
   }
   /** What begins there. */
   private begin(from: number, to: number): Note[] {
-    return this.read(from, to).filter((note) => note.from >= from && note.from < to && (filterOf(note) !== null || note.to > to));
+    return this.read(from, to, true).filter((note) => note.from >= from && note.from < to && (filterOf(note) !== null || note.to > to));
   }
   private first(cycle: number): number { return Math.max(0, cycle - (this.filters ? CYCLES : 1)); }
 
@@ -61,6 +62,11 @@ export class Past {
     }
   }
 
+  /** The filters that are set from there to there, whatever they were before. */
+  between(from: number, to: number): ReadonlyMap<string, number> {
+    return this.filters ? lastOf(this.begin(Math.max(0, from - BESIDE, to - CYCLES), to)) : new Map();
+  }
+
   at(cycle: number): Said {
     const all = this.from <= this.first(this.to);
     // The music has gone on since.
@@ -69,13 +75,17 @@ export class Past {
     const nameOf = ({ from, sound, variant, pitch }: Note) => [from, sound, variant, pitch].join();
     for (const note of this.notes) known.set(nameOf(note), note);
     const begun = (note: Note): Note => {
-      if (!known.has(nameOf(note))) for (const it of this.read(Math.max(0, note.from - BESIDE), note.from + BESIDE)) if (it.from === note.from) known.set(nameOf(it), it);
+      if (!known.has(nameOf(note))) for (const it of this.read(Math.max(0, note.from - BESIDE), note.from + BESIDE, true)) if (it.from === note.from) known.set(nameOf(it), it);
       return known.get(nameOf(note)) ?? note;
     };
-    const last = new Map<string, Note>();
-    // Of two that begin together the later one in the code is right, as when they are played.
-    for (const note of [...held.filter((it) => it.from < this.from && filterOf(it) !== null).map(begun), ...this.notes])
-      if (note.from < cycle && filterOf(note) !== null && !(last.get(orbitOf(note))?.from! > note.from)) last.set(orbitOf(note), note);
-    return { held, begun, filters: new Map([...last].map(([orbit, note]) => [orbit, filterOf(note)!])), all: all || !this.filters };
+    const filters = lastOf([...held.filter((it) => it.from < this.from && filterOf(it) !== null).map(begun), ...this.notes].filter((note) => note.from < cycle));
+    return { held, begun, filters, all: all || !this.filters };
   }
+}
+
+/** The filter that each orbit has after these notes. Of two that begin together the later one in the code is right, as when they are played. */
+function lastOf(notes: readonly Note[]): ReadonlyMap<string, number> {
+  const last = new Map<string, Note>();
+  for (const note of notes) if (filterOf(note) !== null && !(last.get(orbitOf(note))?.from! > note.from)) last.set(orbitOf(note), note);
+  return new Map([...last].map(([orbit, note]) => [orbit, filterOf(note)!]));
 }

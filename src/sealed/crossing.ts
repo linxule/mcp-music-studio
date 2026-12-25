@@ -36,8 +36,9 @@ export interface Ran {
   pace: number;
   onsets: number;
   usesNotes: boolean;
-  /** `own`: this code made it, with score(). */
-  sounds: { s: string; bank: string | null; own: boolean }[];
+  sounds: { s: string; bank: string | null }[];
+  /** Sounds that this code has made itself, with score(). */
+  own: string[];
   /** The words of its mini-notation, where they stand. */
   words: [from: number, to: number][];
   layers: number;
@@ -114,7 +115,7 @@ export function ranFrom(said: string, length: number): Ran {
     error: thrown(it.error), lost: thrown(it.lost), expands: above(it.expands), changed: textOrNull(it.changed, 80), missed: textOrNull(it.missed, 80),
     cps: above(it.cps), pace: above(it.pace) ?? 0.5,
     onsets: Math.max(0, number(it.onsets, 0)), usesNotes: it.usesNotes === true,
-    sounds: list(it.sounds, 4 * MOST_SOUNDS, (x) => { const { s, bank, own } = bag(x); return { s: text(s), bank: textOrNull(bank), own: own === true }; }),
+    sounds: list(it.sounds, 4 * MOST_SOUNDS, (x) => { const { s, bank } = bag(x); return { s: text(s), bank: textOrNull(bank) }; }), own: list(it.own, 4 * MOST_SOUNDS, (x) => text(x)),
     words: placesIn(it.words, length),
     layers: number(it.layers, 0), usesHydra: it.usesHydra === true,
     visuals: lines(it.visuals), sampleUrls: lines(it.sampleUrls), warnings: list(it.warnings, MOST_LINES, (x) => { const { from, said, of } = bag(x); return { from: CALLS.find((name) => name === from) ?? "onFrame", said: text(said), of: text(of, 60) }; }), logs: lines(it.logs),

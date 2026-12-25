@@ -43,6 +43,13 @@ html {
 .beat { fill: currentColor; margin-right: 0.12em; vertical-align: -3px; }
 @media (max-width: 600px) { .foot .beat, .foot .equals { display: none; } }
 
+/* A phone on its side has width to give and no height: the ruler stands beside the words, and the music has the line it took. */
+@media (max-height: 420px) and (min-width: 800px) and (max-width: 960px) {
+  :root[data-frame="fill"] .main > .foot { grid-template-columns: var(--margin) minmax(0, 1fr) auto; column-gap: 0; }
+  :root[data-frame="fill"] .foot > .play { grid-row: 1; }
+  :root[data-frame="fill"] .foot > .verbs { grid-area: 1 / 3; margin-left: 30px; }
+}
+
 /* ---- The band ---- */
 
 /* It stays at the top and gives way as the score comes up (SheetView.settle). */
@@ -54,8 +61,13 @@ html {
 .stage-room { transform: scale(var(--small, 1)); transform-origin: 50% 0; }
 .main > .stage > .stage-caption { transform: translateY(var(--up, 0)); }
 .stage.over > .stage-caption { box-shadow: 0 1px var(--rule); }
-/* Too short for both: the music is what it was opened for. */
-:root[data-short] :is(.stage-room, .stage-zoom) { display: none; }
+/* On a phone's side every line counts for whoever plays: nothing is left free over the instrument, and what is said about it goes on where there is room. */
+@media (max-height: 420px) {
+  :root[data-frame="fill"] .main > .stage.near { top: -14px; padding-top: 0; }
+  :root[data-frame="fill"] .stage-hint { flex-basis: auto; }
+}
+/* Too short for both: the music is what it was opened for. But who has gone up to an instrument keeps it: their own part may be silent, and waits for them there. */
+:root[data-short] .stage:not(.near) :is(.stage-room, .stage-zoom) { display: none; }
 
 /* ---- The heading ---- */
 

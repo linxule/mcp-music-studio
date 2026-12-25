@@ -3,6 +3,7 @@
  * started by listener.ts. The sound arrives a slice at a time and is not kept.
  */
 import type { Bars, Heard, Written } from "./heard.js";
+import { giveBack } from "../sound/give-back.js";
 import { hear } from "./hear.js";
 import { Ear } from "./listen.js";
 import { Weighing } from "./loudness.js";
@@ -52,6 +53,7 @@ scope.onmessage = ({ data }: { data: Begin | Take | End }) => {
         if (!sum) sum = [channels[0]!, channels[1] ?? channels[0]!].map((x) => x.slice());
         else sum.forEach((all, c) => { const x = channels[c] ?? channels[0]!; for (let i = 0; i < all.length; i++) all[i]! += x[i] ?? 0; });
       });
+      giveBack([...(data.mix ?? []), ...(data.before ?? []), ...data.parts.flatMap((channels) => channels ?? [])]);
       scope.postMessage("taken");
     }
   } catch (error) {

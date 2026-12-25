@@ -6,7 +6,7 @@
 
 Demandez de la musique dans un chat, et un groupe vient la jouer. Vous voyez qui joue, vous pouvez modifier la musique pendant qu'elle tourne, et une place vous attend.
 
-<a href="https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4"><img src="https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/everybody-loud.jpg" alt="Trente-trois instruments vus d'en haut sur un sol rouge vif : cordes et vents en un grand cercle et, au milieu, un piano à queue, une batterie, une contrebasse, une guitare et un vibraphone. Par-dessus, en grandes lettres blanches : Everybody. Loud." width="800"></a>
+<a href="https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4"><img src="https://raw.githubusercontent.com/linxule/mcp-music-studio/main/assets/everybody-loud.jpg" alt="Une trentaine d'instruments vus d'en haut sur un sol rouge vif : cordes et vents en un grand cercle et, au milieu, un piano à queue, une batterie, une contrebasse, une guitare et un vibraphone. Par-dessus, en grandes lettres blanches : Everybody. Loud." width="800"></a>
 
 [Voir le film, avec le son](https://github.com/linxule/mcp-music-studio/releases/download/v0.16.0/music-studio-0.16.mp4). Les instruments et leurs sons sont ceux du lecteur. Pour le film, nous avons choisi les places et déplacé la caméra nous-mêmes.
 
@@ -36,7 +36,7 @@ Aucun compte n'est requis. Votre navigateur peut bloquer le son jusqu'à ce que 
 ## Ce que vous pouvez créer
 
 - **Partitions.** Des partitions en notation ABC, affichées sous forme de partition et jouées, avec les nuances écrites, sur des enregistrements de vrais instruments : cordes, bois, cuivres, piano, guitare, harpe et percussions. Des sons General MIDI jouent le reste des 128 instruments. Ajoutez un style, comme rock, jazz ou bossa, et un groupe vous rejoint. [En savoir plus sur les partitions](https://github.com/linxule/mcp-music-studio/blob/main/docs/sheet-music.md) (en anglais)
-- **Le groupe.** Le Stage montre un instrument pour chaque partie, et ce qui sonne s'allume, jusqu'à la touche et à la corde. Appuyez sur un nom à côté de la partition, et ce musicien se tait. Vous pouvez faire tourner la salle et vous approcher de chacun.
+- **Le groupe.** Le Stage montre un instrument pour chaque partie, du violon au sitar, à l'orgue d'église ou à la boîte à musique, et ce qui sonne s'allume, jusqu'à la touche et à la corde. Appuyez sur un nom à côté de la partition, et ce musicien se tait. Vous pouvez faire tourner la salle et vous approcher de chacun.
 - **Une place pour vous.** Appuyez sur Play along (jouer avec le groupe) et prenez la place d'un musicien, avec le clavier de l'ordinateur, un doigt, la souris ou un clavier MIDI. Ralentissez la musique ou répétez quelques mesures pour l'apprendre.
 - **Live coding.** Des motifs dans [Strudel](https://strudel.cc), la version JavaScript de TidalCycles, dans un éditeur modifiable pendant la lecture. Sous chaque ligne de code, vous voyez les notes qu'elle joue. Effets, piano rolls et visuels de shaders Hydra suivent la musique. [En savoir plus sur le live coding](https://github.com/linxule/mcp-music-studio/blob/main/docs/live-coding.md) (en anglais)
 - **Des sons pour composer.** Dix batteries et vingt-cinq instruments, voix, lieux et salles, de l'agrafeuse au vent solaire. Tous sont libres d'emploi dans votre propre musique ; certains demandent que l'on cite leur auteur. [Écouter douze courts exemples](https://music-studio.linxule.com/listen) (en anglais)
