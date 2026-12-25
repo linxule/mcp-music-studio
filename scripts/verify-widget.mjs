@@ -22,9 +22,16 @@ const DRAW_COUNT = `(() => {
   }
 })();`;
 
+// A browser that takes its time to set the first sound going, but less than the player waits for it before it says what it does.
+const SLOW_SOUND = `(() => {
+  const Real = globalThis.AudioContext, resume = Real.prototype.resume;
+  Real.prototype.resume = async function () { await new Promise((done) => setTimeout(done, 200)); return resume.call(this); };
+  globalThis.AudioContext = class extends Real { constructor(...how) { super(...how); void this.suspend(); } };
+})();`;
+
 /** A player on a page of its own. `run` replaces the code, as Ctrl+Enter does. */
-async function player(code, { routes = {}, args = {} } = {}) {
-  const { context, page } = await openPage(browser, { viewport: { width: 900, height: 900 }, initScripts: [LEVEL_TAP, DRAW_COUNT] });
+async function player(code, { routes = {}, args = {}, initScripts = [] } = {}) {
+  const { context, page } = await openPage(browser, { viewport: { width: 900, height: 900 }, initScripts: [LEVEL_TAP, DRAW_COUNT, ...initScripts] });
   for (const [url, handler] of Object.entries(routes)) await page.route(url, handler);
   const { frame } = await loadHarness(page, HARNESS, { args: { code, autoplay: true, ...args } });
   const inFrame = (fn, arg) => frame().evaluate(fn, arg);
@@ -96,6 +103,13 @@ async function player(code, { routes = {}, args = {} } = {}) {
     }
     return Object.entries({ lanes, words, names, players }).map(([what, all]) => `${what}: ${[...all].sort().join(", ")}`).join("; ");
   });
+  // The player hears that the sound goes before the browser says so to everybody.
+  const slow = await player(`tone: note("a3*4").s("sine").gain(.3)`, { initScripts: [SLOW_SOUND] });
+  await slow.until(async () => (await slow.playing()) && (await slow.peak(200)) > 0.05);
+  const late = await red(slow);
+  check(late.startsWith("lanes: tone; words: 4, a3, sine; "), "notes and words light up also where the browser holds the sound back at first", late);
+  await slow.close();
+
   // The server of a sound has it no more, or cannot be reached. The tones beside it play.
   for (const [how, answer] of [["a server that has a sound no more", (route) => route.fulfill({ status: 404, headers: { "access-control-allow-origin": "*" }, body: "no" })], ["a server that cannot be reached", (route) => route.abort()]]) {
     const q = await player(`tune: note("c4 e4").s("gm_flute")\nbeat: s("bd triangle")\ntone: note("a3*4").s("sine").gain(.3)`, { routes: { "**/*": (route) => (/^(127\.0\.0\.1|localhost)$/.test(new URL(route.request().url()).hostname) ? route.continue() : answer(route)) } });

@@ -72,6 +72,8 @@ export class SheetView {
   private playing: System | null = null;
   /** Somebody scrolled. They are left where they are until they ask for the music again. */
   private away = false;
+  /** When that was, last. */
+  scrolled = -Infinity;
   private readonly still = matchMedia("(prefers-reduced-motion: reduce)");
 
   constructor(private readonly at: Places, private readonly on: Presses) {
@@ -88,7 +90,7 @@ export class SheetView {
     });
     // Shift-click extends our selection, not the browser's.
     at.sheet.addEventListener("mousedown", (event) => { if (event.shiftKey) event.preventDefault(); });
-    const byHand = () => { this.away = true; };
+    const byHand = () => { this.away = true; this.scrolled = performance.now(); };
     at.scroller.addEventListener("wheel", (event) => { if (!event.ctrlKey && !event.metaKey) byHand(); }, { passive: true });
     at.scroller.addEventListener("touchmove", (event) => { if (!at.foot.contains(event.target as Node)) byHand(); }, { passive: true }); // there it drags
     at.scroller.addEventListener("keydown", (event) => { if (SCROLL_KEYS.has(event.key) && event.target === at.sheet.parentElement) byHand(); });

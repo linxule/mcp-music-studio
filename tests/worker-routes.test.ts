@@ -705,6 +705,17 @@ describe("/film", () => {
       expect([response.status, response.headers.get("cache-control"), await response.text()]).toEqual([502, "no-store", "The film did not come"]);
     });
 
+    it.each([
+      ["a page about some trouble", 200, { "content-type": "text/html; charset=utf-8" }, undefined],
+      ["another part than the one that was asked for", 206, { "content-range": "bytes 0-3/100" }, "bytes=50-53"],
+      ["a part that says nothing of where it belongs", 206, {}, "bytes=50-53"],
+      ["a part when all of it was asked for", 206, { "content-range": "bytes 0-3/100" }, undefined],
+    ])("%s does not pass for the film", async (_, status, headers, range) => {
+      github(status, headers as Record<string, string>);
+      const response = await get(FILM, range ? { headers: { range } } : {});
+      expect([response.status, response.headers.get("cache-control"), await response.text()]).toEqual([502, "no-store", "The film did not come"]);
+    });
+
     it("does not wait for ever, and does not fall over when nobody answers", async () => {
       vi.useFakeTimers();
       try {

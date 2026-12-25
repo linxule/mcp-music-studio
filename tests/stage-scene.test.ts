@@ -42,7 +42,7 @@ it("whoever has come close stays there when somebody gets another figure, goes w
         const was = cameraOf(before), now = cameraOf(after), [from, to] = [before.seats[one]!.at, after.seats[one]!.at];
         was.go(one); was.turn(was.view(0, false), round, -4); for (let k = 0; k < steps; k++) was.zoom(was.view(0), 1.5);
         const then = was.view(0), by = [to.x - from.x, to.y - from.y, 0] as const;
-        now.go(one); now.keep(was.held, by);
+        now.go(one); now.keep(was.held, after.seats.map((s, i) => [s.at.x - before.seats[i]!.at.x, s.at.y - before.seats[i]!.at.y, 0]));
         const view = now.view(0), there = { ...then, at: then.at.map((v, i) => v + by[i]!) };
         expect(walls.around(shotOf(view).eye), `${program} ${wide} ${one} ${round} ${steps}`).toBe(false);
         expect([view.round, view.down]).toEqual([then.round, then.down]);

@@ -73,3 +73,27 @@ it("of a stretch it says the filters that are set in it, and not those that stoo
   // Whoever counts in seconds may come a hair after the note that begins there.
   expect(between(held, 1 + 1e-9, 1.5)).toEqual({ 1: 0.3 });
 });
+
+it("of a stretch that nobody heard it knows what still goes on, as it was when it began", () => {
+  const since = (pattern: unknown, from: number, to: number) => new Past(piece(pattern, ""), 1).heldSince(from, to).map(({ from, to, pitch, controls }) => [from, to, pitch, controls.gain]);
+  const chord = stack!(note!("c3").slow(4).gain(m("<.1 .3 .5 .7>")), note!(m("c5*8")).gain(1));
+  // The long one began in it, the short ones are over, and what begins at its end has yet to be asked for.
+  expect(since(chord, 3.9, 5)).toEqual([[4, 8, 48, 0.1]]);
+  expect(since(chord, 4 + 1e-9, 5)).toEqual([[4, 8, 48, 0.1]]);
+  // It began before, and has been handed on.
+  expect([since(chord, 5, 6), since(chord, 3, 4)]).toEqual([[], []]);
+});
+
+it("two notes in unison are two, each with its own effects", () => {
+  const both = stack!(note!("c3").slow(4).gain(0.1).cut(1), note!("c3").slow(4).gain(0.9).cut(2));
+  const found = new Past(piece(both, ""), 1).heldSince(0, 1).map(({ controls: { gain, cut } }) => [gain, cut]);
+  expect(found.sort()).toEqual([[0.1, 1], [0.9, 2]]);
+});
+
+it("a drone that began while the page slept for long is found, both of two in unison, and not one that had been handed on", () => {
+  const since = (pattern: unknown, from: number, to: number) => new Past(piece(pattern, ""), 1).heldSince(from, to).map(({ from, to, controls }) => [from, to, controls.gain]);
+  const drone = stack!(note!("c3").slow(40).gain(0.1), note!("c3").slow(40).gain(0.9), note!("e3").slow(3).gain(1));
+  expect(since(drone, 0, 20)).toEqual([[0, 40, 0.1], [0, 40, 0.9], [18, 21, 1]]);
+  expect(since(drone, 1, 20)).toEqual([[18, 21, 1]]);
+  expect(since(drone, 39.5, 70)).toEqual([[40, 80, 0.1], [40, 80, 0.9], [69, 72, 1]]);
+});

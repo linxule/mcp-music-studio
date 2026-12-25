@@ -12,7 +12,7 @@ interface ReportsHost {
   piece(): Piece | null;
   currentPlaybackState(): PlaybackState;
   isSchedulerStarted(): boolean;
-  audioIsBlockedNow(): boolean;
+  followAudio(): void;
   renderPlayButton(): void;
   updatePlayState(playing: boolean): void;
   setStatus(text: string, type?: StatusType): void;
@@ -27,7 +27,7 @@ let app: ReportsHost["app"];
 let piece: ReportsHost["piece"];
 let currentPlaybackState: ReportsHost["currentPlaybackState"];
 let isSchedulerStarted: ReportsHost["isSchedulerStarted"];
-let audioIsBlockedNow: ReportsHost["audioIsBlockedNow"];
+let followAudio: ReportsHost["followAudio"];
 let renderPlayButton: ReportsHost["renderPlayButton"];
 let updatePlayState: ReportsHost["updatePlayState"];
 let setStatus: ReportsHost["setStatus"];
@@ -38,7 +38,7 @@ let singNote: ReportsHost["singNote"];
 export function initReports(host: ReportsHost): void {
   ({
     app, piece, currentPlaybackState,
-    isSchedulerStarted, audioIsBlockedNow, renderPlayButton,
+    isSchedulerStarted, followAudio, renderPlayButton,
     updatePlayState, setStatus, showPlayingStatus,
     sensorNotes, singNote,
   } = host);
@@ -156,7 +156,7 @@ export function reportEvaluation(
     // re-evaluation leaves the PREVIOUS pattern running.
     const playing = isSchedulerStarted();
     widgetState.setIsPlaying(playing);
-    widgetState.setAudioBlocked(playing && audioIsBlockedNow());
+    followAudio();
     renderPlayButton();
     const state = currentPlaybackState();
     markReportedPlaying(state, msg);

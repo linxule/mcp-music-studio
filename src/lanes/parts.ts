@@ -17,7 +17,7 @@ type Step = { call: number; arg: number } | { run: number };
 export const WAY = "studioWay";
 
 interface Run { id: string; muted: boolean; pattern: Pattern }
-interface Ran { name: string; args: number; /** Arguments that were silenced with `.hush()`: what they would play. */ hushed: Map<number, Pattern> }
+interface Ran { name: string; args: number; /** Of what puts one part after the other: how many cycles they are together. */ cycles?: number; /** Arguments that were silenced with `.hush()`: what they would play. */ hushed: Map<number, Pattern> }
 
 /** What a run of the code did. */
 export interface Trace {
@@ -49,6 +49,7 @@ export class Listener {
       if (!trace) return original.apply(this, args);
       const call = trace.calls.length;
       const ran: Ran = { name, args: args.length, hushed: new Map() };
+      if (name !== "stack") ran.cycles = name === "arrange" ? args.reduce((sum, part) => sum + Number(Array.isArray(part) ? part[0] : NaN), 0) : args.length;
       trace.calls.push(ran);
       const through = (value: any, arg: number): any => {
         if (name === "arrange" && Array.isArray(value) && value.length === 2) return [value[0], through(value[1], arg)];

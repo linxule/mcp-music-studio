@@ -90,6 +90,18 @@ async function pattern(name, page) {
   check(!(await page.isVisible("#send-btn")) && !(await page.isVisible("#fullscreen-btn")), `${name}: offers nothing that needs a chat`);
 }
 
+/** A song that is longer than anybody waits for: 64 bars of an A, and 16 of the one two octaves above it, two to a second. */
+const SONG = 'setcps(2)\nstack(arrange([64, note("a3")], [16, note("a5")]).s("sine"), s("white*4").gain(rand.range(0, .01)))';
+async function song(name, page) {
+  await page.waitForFunction(() => globalThis.__player?.code?.includes("arrange"), null, { timeout: 45000 });
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }).catch(() => null), page.click("#save-wav")]);
+  const bytes = download ? readFileSync(await download.path()) : Buffer.alloc(44), rate = bytes.readUInt32LE(24), said = await page.locator(".answer").innerText();
+  const pitch = (from) => { let ups = 0; const at = (i) => bytes.readInt16LE(44 + 4 * i); for (let i = Math.round(from * rate); i < (from + 0.2) * rate; i++) if (at(i) < 0 && at(i + 1) >= 0) ups++; return ups / 0.2; };
+  const seconds = (bytes.length - 44) / 4 / rate, tones = seconds > 39 ? [1.1, 31.6, 32.1, 39.6].map(pitch) : [];
+  check(seconds >= 40 && seconds < 41 && tones.map((hz) => Math.round(hz / 220)).join() === "1,1,4,4", `${name}: is saved from its first bar to its last, though chance is in it`, `${seconds.toFixed(1)} s, ${tones.map(Math.round).join(" ")} Hz`);
+  check(said.includes("Saved 80 bars"), `${name}: and that is said`, said);
+}
+
 const dir = mkdtempSync(join(tmpdir(), "standalone-"));
 // The server opens what it saves; here that must not reach anyone's own browser.
 for (const name of ["open", "xdg-open"]) writeFileSync(join(dir, name), "#!/bin/sh\n", { mode: 0o755 });
@@ -112,6 +124,8 @@ for (const [what, tool, args, look, file] of [
     await p.route(`https://cdn.jsdelivr.net/npm/mcp-music-studio@*/dist/${file}`, (r) => r.fulfill({ body: widget(file), contentType: "text/plain", headers: { "access-control-allow-origin": "*" } }));
   });
 }
+
+await tryPage("a song of 80 bars", pathToFileURL((await answer("play-live-pattern", { title: "Song", code: SONG }, "browser", dir))[0].text.match(/file:\/\/(\S+\.html)/)[1]).href, song);
 
 await browser.close();
 finish();

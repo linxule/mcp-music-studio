@@ -15,7 +15,7 @@ import { execute, fetchRare, names, namesFor, publish, reset } from "./names.js"
 import { recordings } from "./instruments.js";
 import { loaders, Unfetched } from "./loaders.js";
 import { Past } from "./past.js";
-import { noteOf } from "./piece.js";
+import { elsewhere, noteOf } from "./piece.js";
 import { render } from "./render.js";
 import { createRunner, problemOf, type Watch } from "./run.js";
 import { Scores } from "./score.js";
@@ -91,8 +91,14 @@ export async function createEngine({ canvas, onCanvas, onShaderFrame, master, ev
     now: () => sounding().context.currentTime,
     behind: () => { const { outputLatency, baseLatency } = sounding().context as AudioContext; return outputLatency || baseLatency || 0; },
     onNote: (hap, atSeconds, cps) => { const of = said; void note(hap, atSeconds, cps, of).catch((error) => problem(error, of)); },
-    // The notes are gone by, and what they said of filters stands.
-    onPassed: (from, to, atSeconds) => { const { piece, cps } = transport; if (piece) sounding().passed(new Past(piece, cps).between(from, to), atSeconds); },
+    // Those that are held join in, the others are gone by, and what they all said of filters stands.
+    onPassed(from, to, atSeconds) {
+      const { piece, cps } = transport, of = said;
+      if (!piece) return;
+      const past = new Past(piece, cps);
+      for (const it of past.heldSince(from, to)) if (!elsewhere(it)) void playNote(it, atSeconds + (it.from - Number(from)) / cps, cps, of).catch((error) => problem(error, of));
+      sounding().passed(past.between(Number(from), Number(to)), atSeconds);
+    },
     onProblem: problem,
     away: () => sight?.away ?? false,
     setInterval: (tick, ms) => everyWhile(sounding().context, tick, ms, sight),
@@ -115,29 +121,34 @@ export async function createEngine({ canvas, onCanvas, onShaderFrame, master, ev
   });
 
   async function note(hap: Hap, atSeconds: number, cps: number, of = said): Promise<void> {
-    const { onSchedule, dominantSchedule } = hap.context as { onSchedule?: (hap: Hap, at: number, cps: number) => unknown; dominantSchedule?: unknown };
-    if (!onSchedule || !dominantSchedule) {
+    const { onSchedule } = hap.context as { onSchedule?: (hap: Hap, at: number, cps: number) => unknown };
+    if (!elsewhere(hap)) {
       const it = noteOf(hap, null, false);
       if (!it) throw new Error(`"${String(hap.value)}" makes no sound: put .note() or .s() behind it`);
-      const { context } = sounding(), missing = sounding().missing(it), intime = context.currentTime < atSeconds;
-      if (missing === null) {
-        onNote?.(it);
-        // Its moment goes by, and it is still being waited for.
-        const late = () => { if (intime && context.currentTime > atSeconds && transport.playing) once(`late ${it.sound}`, () => onLate?.(it.sound), of); };
-        const timer = setTimeout(late, (atSeconds - context.currentTime) * 1000 + LATE_MS);
-        try {
-          await sounding().play(it, atSeconds, cps);
-          found(it);
-          late();
-        } catch (error) {
-          if (!(error instanceof Unfetched)) throw error;
-          unfetched(it, error.url, of);
-        } finally {
-          clearTimeout(timer);
-        }
-      } else if (!lists.size) once(`sound ${missing}`, () => onMissing?.(missing), of);
+      await playNote(it, atSeconds, cps, of);
     }
     await onSchedule?.(hap, atSeconds, cps);
+  }
+  async function playNote(it: Note, atSeconds: number, cps: number, of: typeof said): Promise<void> {
+    const { context } = sounding(), missing = sounding().missing(it), intime = context.currentTime < atSeconds;
+    if (missing !== null) {
+      if (!lists.size) once(`sound ${missing}`, () => onMissing?.(missing), of);
+      return;
+    }
+    onNote?.(it);
+    // Its moment goes by, and it is still being waited for.
+    const late = () => { if (intime && context.currentTime > atSeconds && transport.playing) once(`late ${it.sound}`, () => onLate?.(it.sound), of); };
+    const timer = setTimeout(late, (atSeconds - context.currentTime) * 1000 + LATE_MS);
+    try {
+      await sounding().play(it, atSeconds, cps);
+      found(it);
+      late();
+    } catch (error) {
+      if (!(error instanceof Unfetched)) throw error;
+      unfetched(it, error.url, of);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /** So many files are being made, or listened to, and whether somebody has asked meanwhile to let go of what they need. */

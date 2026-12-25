@@ -1,7 +1,9 @@
 /** @file A piece as sound, faster than it plays, in a context of its own. */
 import { cutOut, renderBit } from "../sound/offline.js";
 import { breathing } from "./breath.js";
-import type { Note, Piece, RenderOptions } from "./engine.js";
+import { notesOf, tempoReader } from "./ahead.js";
+import type { Note, Piece, RenderOptions, Tempo } from "./engine.js";
+import { elsewhere } from "./piece.js";
 import type { Setting, Sound } from "./sound.js";
 
 /** Strudel moves some notes forward a little, and a limiter begins shut (src/sound/ceiling.ts). The first notes need somewhere to go; it is cut off again. */
@@ -28,9 +30,9 @@ async function endOf(work: Promise<unknown>): Promise<"played" | "failed" | "nev
 }
 
 /** Seconds from the beginning, for any cycle after it. */
-export function timing(piece: Piece, from: number, to: number, cps?: number): { seconds(cycle: number): number; cpsAt(cycle: number): number } {
+export function timing(tempi: readonly Tempo[]): { seconds(cycle: number): number; cpsAt(cycle: number): number } {
   let sum = 0;
-  const steps = piece.tempo(from, to, cps).map((tempo, i, all) => {
+  const steps = tempi.map((tempo, i, all) => {
     const before = all[i - 1];
     if (before) sum += (tempo.at - before.at) / before.cps;
     return { ...tempo, seconds: sum };
@@ -39,8 +41,8 @@ export function timing(piece: Piece, from: number, to: number, cps?: number): { 
   return { seconds: (cycle) => stepAt(cycle).seconds + (cycle - stepAt(cycle).at) / stepAt(cycle).cps, cpsAt: (cycle) => stepAt(cycle).cps };
 }
 
-export async function render(piece: Piece, { from, to, cps, sampleRate = 48000, tailSeconds = 2, level = 1, onProgress, onLeftOut, signal }: RenderOptions, into: (context: BaseAudioContext) => Sound, settings: readonly Setting[]): Promise<AudioBuffer> {
-  const time = timing(piece, from, to, cps), seconds = time.seconds(to) + tailSeconds;
+export async function render(piece: Piece, { from, to, cps, sampleRate = 48000, tailSeconds = 2, level = 1, onProgress, onLeftOut, signal, tempoOf = tempoReader() }: RenderOptions, into: (context: BaseAudioContext) => Sound, settings: readonly Setting[]): Promise<AudioBuffer> {
+  const tempi = await tempoOf(piece, from, to, cps, signal), time = timing(tempi), seconds = time.seconds(to) + tailSeconds;
   const context = new OfflineAudioContext(2, Math.ceil((LEAD_SECONDS + seconds + LATE_SECONDS) * sampleRate), sampleRate);
   const sound = into(context);
   sound.level.value = level;
@@ -49,10 +51,9 @@ export async function render(piece: Piece, { from, to, cps, sampleRate = 48000, 
   await sound.ready();
   signal?.throwIfAborted();
 
-  const { notes, problem } = piece.notes(from, to, { cps: piece.tempo(from, to, cps) });
+  const { notes, problem } = await notesOf(piece, from, to, tempi, signal);
   if (problem !== null) throw new Error(problem);
   // Strudel plays none of these either: a triangle in their place would be a sound that nobody has heard.
-  const elsewhere = ({ context }: Note) => !!context.onSchedule && !!context.dominantSchedule;
   for (const note of notes) if (elsewhere(note)) onLeftOut?.(note, "played elsewhere");
   const due = notes.filter((note) => !elsewhere(note)).map((note) => ({ note, at: LEAD_SECONDS + time.seconds(note.from), cps: time.cpsAt(note.from) }));
   // All there is to fetch, at once and before the first of it is needed. A note whose sound does not come is left out: nothing waits for it twice.

@@ -4,6 +4,7 @@ import * as core from "@strudel/core";
 // @ts-ignore -- no types published
 import { mini } from "@strudel/mini";
 import fc from "fast-check";
+import { Past } from "../src/strudel/past";
 import { pieceOf } from "../src/strudel/piece";
 import { ahead, LATENCY, Transport } from "../src/strudel/transport";
 import type { Pattern } from "../src/strudel/engine";
@@ -18,7 +19,7 @@ function booth(away = () => false) {
   const transport = new Transport({
     now: () => seconds,
     onNote: (hap, at, cps) => notes.push({ at: +(at - LATENCY - 5.01).toFixed(4), what: String((hap.value as any).s ?? (hap.value as any).note), cps }),
-    onPassed: (from, to, at) => passed.push([from, to, +(at - LATENCY - 5.01).toFixed(4)]),
+    onPassed: (from, to, at) => passed.push([Number(from), Number(to), +(at - LATENCY - 5.01).toFixed(4)]),
     onPlaying,
     away,
     onProblem: (message) => problems.push(message),
@@ -249,6 +250,45 @@ describe("the transport", () => {
       for (let i = 0; i / 8 < transport.asked()! - 1e-6; i++) expect(given.has(i) ? !isPassed(i / 8, -1e-6) : isPassed(i / 8, 1e-6)).toBe(true);
     }), { numRuns: 60 });
   });
+
+  it("a note that is held comes once, on whichever side of the edge it begins: given in time, or found among what was passed over", () => {
+    // Thirds, fifths and sevenths have no number of their own. Some notes last four times as long as their place.
+    const voice = fc.record({ parts: fc.constantFrom(1, 2, 3, 5, 7, 12), over: fc.constantFrom(1, 2, 3, 4, 5, 24), long: fc.constantFrom(1, 4) });
+    // The page comes back just when it would ask for what begins with a note, or a moment before or after: that is where the edges are.
+    const stop = fc.record({ steps: fc.integer({ min: 1, max: 12 }), before: fc.oneof(fc.constantFrom(0, 0.05, 1e-9, 0.05 - 1e-9), fc.double({ min: -0.05, max: 0.1, noNaN: true })) });
+    fc.assert(fc.property(fc.array(voice, { minLength: 1, maxLength: 3 }), fc.constantFrom(0.5, 1, 0.3, 7 / 12), fc.array(stop, { minLength: 1, maxLength: 10 }), (voices, cps, stops) => {
+      const pattern = stack(...voices.map(({ parts, over, long }, i) => note(mini(Array(parts).fill(`c${i}`).join(" "))).slow(over).clip(long)));
+      const [{ parts, over }] = voices as [{ parts: number; over: number }];
+      // What lasts longer than its place is looked for as far back as 16 cycles, and what is in its place wherever it began.
+      const most = voices.some(({ long }) => long > 1) ? 15 : 60, unit = over / parts > most ? 1 : over / parts;
+      let step = 0;
+      comesOnce(pattern, cps, stops.map(({ steps, before }) => 5.01 + ((step += Math.min(steps, Math.floor(most / unit))) * unit) / cps - before));
+    }), { numRuns: 200 });
+    // Found by Kimi: a few millionths of a second decide it.
+    comesOnce(note("c3").slow(4), 1, [11.0848, 12.960000001]);
+  });
+  /** The page is there at these seconds only, and then as usual. Every note that is still held when it comes back has been given, once. */
+  function comesOnce(pattern: any, cps: number, at: number[]) {
+    const it = piece(pattern, cps), came: string[] = [], over: string[] = [], name = (from: number, what: unknown) => `${from.toFixed(6)} ${String(what)}`;
+    let seconds = 5, tick = () => {};
+    const transport = new Transport({
+      now: () => seconds, setInterval: (f) => (tick = f), clearInterval() {},
+      onNote: (hap) => came.push(name(Number(hap.whole!.begin), (hap.value as any).note)),
+      onPassed(from, to) {
+        for (const { from: at, controls } of new Past(it, cps).heldSince(from, to)) came.push(name(at, controls.note));
+        for (const hap of pattern.queryArc(Number(from), Number(to))) if (hap.hasOnset() && Number(hap.endClipped) <= Number(to) + 1e-6) over.push(name(Number(hap.whole.begin), hap.value.note));
+      },
+    });
+    transport.play(it);
+    for (const moment of at) if (moment > seconds) (seconds = moment), tick();
+    for (let i = 0; i < 3; i++) (seconds += 0.1), tick();
+    const due = pattern.queryArc(0, transport.asked()! - 1e-6).filter((hap: any) => hap.hasOnset()).map((hap: any) => name(Number(hap.whole.begin), hap.value.note));
+    const times = (list: string[], one: string) => list.filter((it) => it === one).length;
+    for (const one of new Set<string>(due)) {
+      const meant = times(due, one), got = times(came, one);
+      if (got !== meant && !(got < meant && over.includes(one))) throw new Error(`${one}: ${got} instead of ${meant}`);
+    }
+  }
 
   it("says of a piece that came meanwhile only what was its own", () => {
     const { transport, passed, run } = booth();

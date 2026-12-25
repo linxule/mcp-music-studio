@@ -59,10 +59,15 @@ describe("where the Stage looks", () => {
     }), { numRuns: 400 });
   });
 
-  it("whoever turns the whole band still sees all of it, from every side", () => {
-    fc.assert(fc.property(bandArb, fc.constantFrom(...ASPECTS), fc.array(fc.tuple(fc.integer({ min: -180, max: 180 }), fc.integer({ min: -90, max: 90 })), { minLength: 1, maxLength: 6 }), (band, aspect, turns) => {
+  it("whoever turns the whole band still sees all of it, from every side and on a page of every shape", () => {
+    fc.assert(fc.property(bandArb, fc.constantFrom(...ASPECTS), fc.array(fc.tuple(fc.integer({ min: -180, max: 180 }), fc.integer({ min: -90, max: 90 }), fc.constantFrom(...ASPECTS)), { minLength: 1, maxLength: 6 }), (band, aspect, turns) => {
       const { camera, all } = start(band, aspect);
-      for (const [dx, dy] of turns) { camera.turn(camera.view(0, false), dx, dy); expect(inside(camera.view(0), aspect, all)).toBe(true); }
+      for (const [dx, dy, then] of turns) {
+        camera.turn(camera.view(0, false), dx, dy);
+        const { round, down } = camera.view(0);
+        // A phone is turned, a player leaves the whole window: from the same side, and as large as there is room.
+        for (const shape of [camera.aspect, then]) { camera.aspect = shape; expect(camera.view(0)).toEqual(camera.home({ round, down })); expect(inside(camera.view(0), shape, all)).toBe(true); }
+      }
     }), { numRuns: 200 });
   });
 
@@ -81,23 +86,28 @@ describe("where the Stage looks", () => {
       for (const a of acts) doIt(camera, a, band.length, t);
       const seen = camera.view(t), { held, focus } = camera;
       const back = (now: typeof band) => {
-        const it = start(now, camera.aspect), i = held.about ?? 0;
-        it.camera.go(focus); it.camera.keep(held, [now[i]![0].x - band[i]![0].x, now[i]![0].y - band[i]![0].y, 0]);
+        const it = start(now, camera.aspect);
+        it.camera.go(focus); it.camera.keep(held, now.map(([to], i): Vec3 => [to.x - band[i]![0].x, to.y - band[i]![0].y, 0]));
         return it;
       };
       // Nobody stands elsewhere: it is the same picture, to the last figure.
       const same = back(band).camera;
       expect(same.free).toBe(camera.free);
-      if (!held.hand) return;
+      if (!held.hand && !held.from) return;
       expect(same.view(t)).toEqual(seen);
       // Somebody has something larger, and stands elsewhere: it is seen from the same side, one of them as near as before, and all of them whole.
       const other = band.map(([p, notes], i): typeof band[number] => (i === k % band.length ? [{ ...p, x: p.x + dx, y: p.y + dy, w: p.w * 1.5 }, notes] : [p, notes])), after = back(other), now = after.camera.view(t);
       expect([now.round, now.down]).toEqual([seen.round, seen.down]);
-      if (held.about === undefined) { whole++; if (inside(seen, camera.aspect, all)) expect(inside({ ...now, away: now.away * 1.011 }, camera.aspect, after.all)).toBe(true); return; }
+      if (!held.hand) { whole++; expect(inside(now, camera.aspect, after.all)).toBe(true); return; }
       close++; if (held.about === k % band.length && (dx || dy)) moved++;
       expect(now.away).toBe(seen.away);
       now.at.forEach((v, axis) => expect(v - seen.at[axis]!).toBeCloseTo(held.about === k % band.length ? [dx, dy, 0][axis]! : 0, 9));
-    }), { numRuns: 400 });
+    }), { numRuns: 400, examples: [
+      // Two who stand close, turned on a wide page that is a narrow one then: the second gets something half as wide again, and was cut off.
+      [[[{ x: 0, y: 0, w: 10, h: 20, round: 0, down: 5 }, [[0, 1, 40]]], [{ x: 2, y: 1, w: 11, h: 20, round: 0, down: 5 }, [[0, 1, 40]]]], 0.75, [{ kind: "shape", aspect: 4 }, { kind: "turn", dx: -77, dy: 0 }, { kind: "shape", aspect: 1.3 }], 49, 431248839, [0, 0]],
+      // So near that everybody is behind the eye: it is about nobody, and stays where it is when somebody moves.
+      [[[{ x: 0, y: 0, w: 10, h: 85, round: 0, down: 5 }, [[0, 1, 40]]]], 1.3, [{ kind: "turn", dx: -160, dy: 45 }, { kind: "turn", dx: 71, dy: 20 }, { kind: "zoom", by: 2.396892670215481, x: 0, y: 0 }, { kind: "zoom", by: 2.4579319850665837, x: 0, y: 0 }], 25, 0, [0, -1]],
+    ] });
     met({ whole, close, moved });
   });
 

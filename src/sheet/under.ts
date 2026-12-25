@@ -15,6 +15,9 @@ import type { SheetView } from "./view.js";
 /** This part of the bars may be cut short until somebody is in them. */
 const CUT_SHORT = 1 / 8;
 
+/** Milliseconds: so long after a press another may belong to it, and the two are a double click. */
+const AGAIN = 500;
+
 /** `room` is for its letters. `wide` is all that a press may hit: as far as the next bar. */
 interface Shown { cell: Cell; el: HTMLElement; row: HTMLElement; left: number; room: number; wide: number }
 
@@ -26,7 +29,9 @@ export class UnderBars {
   /** A line of the text that belongs to no bar, for as long as the caret is in it. */
   private readonly line = el("pre", { className: "cell line" });
 
-  constructor(private readonly at: { view: SheetView; sheet: HTMLElement; editor: HTMLTextAreaElement; scroller: HTMLElement }, private readonly choose: (from: number, to: number) => void) {
+  constructor(private readonly at: { view: SheetView; sheet: HTMLElement; editor: HTMLTextAreaElement; scroller: HTMLElement }, private readonly select: (from: number, to: number) => void) {
+    // Whoever has a key under the finger is not about to press again.
+    at.editor.addEventListener("keydown", () => { this.still = 0; });
     for (const type of ["selectionchange", "focusin", "focusout"]) document.addEventListener(type, () => this.moved());
     // A finger may only be scrolling; it presses when it has been lifted.
     let pressed = false;
@@ -67,6 +72,10 @@ export class UnderBars {
     this.moved();
     return this.shown.filter(({ el: text }) => text.scrollWidth > text.clientWidth + 1).length <= this.shown.length * CUT_SHORT;
   }
+  private choose(from: number, to: number): void {
+    this.wrote = performance.now();
+    this.select(from, to);
+  }
   /** Somebody wants to write: where they were, if that was in a bar, or else in the first. */
   begin(): void {
     const { selectionStart: from, selectionEnd: to } = this.at.editor;
@@ -83,8 +92,9 @@ export class UnderBars {
 
   /** The text as it is now, which may be ahead of the page, with what is chosen in it. */
   write(): void {
+    const { value, selectionStart: from, selectionEnd: to } = this.at.editor, { was } = this;
+    if (value !== was.value || from !== was.from || to !== was.to) { this.was = { value, from, to }; this.wrote = performance.now(); }
     if (!this.shown.length) return;
-    const { value, selectionStart: from, selectionEnd: to } = this.at.editor;
     const now = moving(this.abc, value, to);
     this.live = this.shown.map(({ cell }) => ({ ...cell, start: now(cell.start, false), end: now(cell.end, true) }));
     const here = document.activeElement === this.at.editor, place = placeOf(value, this.live, to);
@@ -132,9 +142,17 @@ export class UnderBars {
     this.write();
     clearTimeout(this.soon);
     // A browser scrolls to a text box by its own lights, and has the last word if one does not wait for it.
-    this.soon = setTimeout(() => { if (this.row) this.at.view.reveal(this.row); }, 50);
+    const wait = Math.max(50, this.still - performance.now());
+    if (wait === Infinity) return;
+    // Whoever has scrolled since is not fetched back until they write again.
+    this.soon = setTimeout(() => { if (this.row && this.at.view.scrolled < this.wrote) this.at.view.reveal(this.row); }, wait);
   }
   private soon: ReturnType<typeof setTimeout> | undefined;
+  /** Until when the page stands still, so that nothing moves away from under a mouse: while it is down, and as long as it may come down again. */
+  private still = 0;
+  /** When somebody has last written, or gone somewhere in the text; and what there was then. */
+  private wrote = 0;
+  private was = { value: "", from: 0, to: 0 };
   /** What the caret is in: a line of music, or of the text that has none. */
   get row(): HTMLElement | null { return this.line.isConnected ? this.line : this.shown.find((s) => s.el.matches(".here"))?.row ?? null; }
   private pick(from: number, to: number): void {
@@ -171,12 +189,13 @@ export class UnderBars {
     if (at === null) return;
     const { editor } = this.at, anchor = event.shiftKey ? (editor.selectionStart === at ? editor.selectionEnd : editor.selectionStart) : at;
     const choose = (to: number) => this.choose(Math.min(anchor, to), Math.max(anchor, to));
+    if (event.type === "pointerdown") { this.still = Infinity; clearTimeout(this.soon); }
     choose(at);
     if (event.type !== "pointerdown") return;
     const drag = (moved: PointerEvent) => { const to = this.offsetAt(moved); if (to !== null) choose(to); };
     const stop = new AbortController();
     addEventListener("pointermove", drag, { signal: stop.signal });
-    for (const type of ["pointerup", "pointercancel"]) addEventListener(type, () => stop.abort(), { signal: stop.signal });
+    for (const type of ["pointerup", "pointercancel"]) addEventListener(type, () => { stop.abort(); this.still = performance.now() + AGAIN; this.moved(); }, { signal: stop.signal });
   }
 }
 

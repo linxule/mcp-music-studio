@@ -6,6 +6,7 @@
  */
 import type { Cue, Instrument, Voice } from "../engine.js";
 import type { Shaping } from "../instruments.js";
+import { join, worthwhile } from "../join.js";
 
 export interface Take {
   buffer: AudioBuffer;
@@ -42,12 +43,13 @@ export function reading({ controls: c, pitch, seconds }: Cue, { buffer, pitch: o
   const bent = pitch === null ? 0 : pitch - (own ?? STRUDELS_C);
   const rate = Math.abs(speed) * 2 ** (bent / 12) * (c.unit === "c" ? buffer.duration : 1);
   const loop = !!c.loop;
+  const slice = ((end - begin) * buffer.duration) / rate;
   // Left alone, a sample rings to its end; told how long, it stops there.
   const alone = c.clip === undefined && !loop && c.release === undefined && !held;
   // What is cut in pieces or turned back to front is a sample, whatever it was before.
   const round = held && begin === 0 && end === 1 && speed > 0 ? held : null;
   return {
-    rate, backwards: speed < 0, offset: begin * buffer.duration, lasts: alone ? ((end - begin) * buffer.duration) / rate : seconds,
+    rate, backwards: speed < 0, offset: begin * buffer.duration, slice, lasts: alone ? slice : seconds,
     loop: loop ? ([number("loopBegin", 0) * buffer.duration, number("loopEnd", 1) * buffer.duration] as const) : round,
   };
 }
@@ -58,8 +60,8 @@ export function recording(find: (cue: Cue, context?: BaseAudioContext) => Take |
     async play(cue, context): Promise<Voice | null> {
       const take = await find(cue, context);
       if (!take) return null;
-      const { rate, backwards: back, offset, lasts, loop } = reading(cue, take);
-      if (!(rate > 0) || !(lasts > 0) || context.currentTime > cue.atSeconds) return null;
+      const { rate, backwards: back, offset, slice, lasts, loop } = reading(cue, take);
+      if (!(rate > 0) || !(lasts > 0) || !worthwhile(context, cue.atSeconds, loop ? lasts : Math.min(lasts, slice))) return null;
       const { controls, atSeconds: at } = cue;
       const source = context.createBufferSource(), shape = context.createGain(), out = context.createGain();
       // Born at 1, it would let the first sample through before the envelope takes hold: a click, where a note begins between two frames.
@@ -68,10 +70,10 @@ export function recording(find: (cue: Cue, context?: BaseAudioContext) => Take |
       source.playbackRate.value = rate;
       if (loop) [source.loop, source.loopStart, source.loopEnd] = [true, ...loop];
       const [attack, decay, sustain, release] = shaping.getADSRValues([controls.attack, controls.decay, controls.sustain, controls.release ?? (take.held ? RINGS : undefined)]);
-      shaping.getParamADSR(shape.gain, attack, decay, sustain, release, 0, 1, at, at + lasts, "linear");
-      shaping.getPitchEnvelope(source.detune, controls, at, at + lasts);
+      shaping.getParamADSR(shape.gain, attack, decay, sustain, release, 0, 1, at, at + lasts, "linear", context.currentTime);
+      shaping.getPitchEnvelope(source.detune, controls, at, at + lasts, context.currentTime);
       source.connect(shape).connect(out);
-      source.start(at, offset);
+      join(source, at, offset);
       source.stop(at + lasts + release + DECLICK);
       const group = controls.cut;
       if (group !== undefined) {

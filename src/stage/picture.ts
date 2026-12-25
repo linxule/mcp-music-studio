@@ -109,8 +109,7 @@ export class Picture {
   /** The people of `was` are here again with something else, each of them as number `now[i]`. Whoever has turned them, or has come closer, still sees them so. */
   goOn({ held, seats, shown, way }: Picture["sight"], now: readonly number[]): void {
     if (!held || !this.camera) return;
-    const i = held.about ?? 0, from = seats[i]!.at, to = this.seats[now[i]!]!.at;
-    this.camera.keep(held, [to.x - from.x, to.y - from.y, 0]);
+    this.camera.keep(held, seats.map(({ at }, i) => { const to = this.seats[now[i]!]!.at; return [to.x - at.x, to.y - at.y, 0]; }));
     this.shown = shown; this.way = way;
   }
 

@@ -2,8 +2,13 @@
 
 Notable changes per release, newest first. Nearly every release, including those not listed here, also has notes on [GitHub Releases](https://github.com/linxule/mcp-music-studio/releases).
 
-## Unreleased
+## 0.16.1 — December 25, 2026
 
+- **Save gives the whole song.** A pattern of more than 32 bars was saved as its first 16, and never more than two minutes of any. Now the player reads it to its end, also when chance is in it, and saves all of it: as MIDI, as sheet music, and up to seven minutes as sound. When something is longer, it says how much of it you have.
+- **A busy page no longer loses a held chord or a loop.** When the browser was held up for a moment, a long note or a loop that should have begun just then was missing until it came round again. Now it joins in, on the beat.
+- **The notes light up from the first press.** Where the browser took a moment to start the sound, the notes under the code and the words in it could stay dark for the whole piece, while the music played. Now they follow it from the first note.
+- **Turn the band, turn the phone, and everybody is still there.** After a turn by hand, a page that became narrower cut players off, and on a wider one the band stayed small. Now the Stage keeps the side you look from and makes room for all of them.
+- **The page stands still under your hand.** In the notation under the bars, a double click and a drag choose what they are on, also where the line lies half out of sight. Whoever scrolls away from what they have just written is left there until they go on.
 - **The film plays where you press it.** The picture in the README leads to [a page with the film](https://music-studio.linxule.com/film), also on a phone, and the Chinese README to [the Chinese one](https://music-studio.linxule.com/film/zh). It used to be a file of 72 MB to download first.
 
 ## 0.16.0 — December 25, 2026

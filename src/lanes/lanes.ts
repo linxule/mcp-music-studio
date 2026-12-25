@@ -7,7 +7,7 @@ import type { Ask, Hap, Note, Pattern, Piece } from "../strudel/notes";
 import { atTempo, noteOf, pieceOf } from "../strudel/piece";
 import { readCode, type Code, type Range } from "./code";
 import { PAGE } from "./lit";
-import { placesOf, type Place, type Placed, type Trace } from "./parts";
+import { placesOf, WAY, type Place, type Placed, type Trace } from "./parts";
 import { KIT_ORDER, wordFor } from "./words";
 
 export { litAt, PAGE } from "./lit";
@@ -146,6 +146,16 @@ export class Reading {
   }
 
   /**
+   * Which voice of the code a note is of, by the calls that it came through; and by the outermost that puts one part after the
+   * other, in which part of which running order it is, and how many cycles that says it has.
+   */
+  wayOf({ context, part }: Pick<Note, "context" | "part">): { voice: string; order?: { call: number; part: number; cycles: number } } {
+    const way = (context[WAY] ?? []) as { call?: number; arg?: number }[], voice = JSON.stringify([part, way]);
+    for (const { call, arg } of [...way].reverse()) { const cycles = this.trace.calls[call!]?.cycles; if (cycles !== undefined) return { voice, order: { call: call!, part: arg!, cycles } }; }
+    return { voice };
+  }
+
+  /**
    * It took over from `last` at `since`. A note that should have begun before that is only
    * heard if it had begun already, in what was playing until then.
    */
@@ -207,11 +217,11 @@ export class Reading {
   /**
    * All that begins from `from` up to `to`, part by part, silent ones too: for a file, a score,
    * an answer. A part that this has not met before is called after its first four bars in here,
-   * so whoever wants the lanes' names reads from the start.
+   * so whoever wants the lanes' names reads from the start. `read`: its notes, if somebody has them.
    */
-  parts(from: number, to: number, ask: Ask = {}): { parts: Part[]; until: number; /** What it threw at `until`. */ problem: string | null } {
+  parts(from: number, to: number, ask: Ask = {}, read = this.piece.notes(from, to, ask)): { parts: Part[]; until: number; /** What it threw at `until`. */ problem: string | null } {
     const found = new Map<string, Pick<Part, "place" | "silent" | "notes">>();
-    const { notes, until, problem } = this.piece.notes(from, to, ask);
+    const { notes, until, problem } = read;
     for (const note of notes) {
       const place = this.placed.of(note.context), part = found.get(place.id);
       if (part) part.notes.push(note);

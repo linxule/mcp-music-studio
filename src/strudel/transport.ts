@@ -26,7 +26,7 @@ export interface TransportOptions {
   away?(): boolean;
   onNote(hap: Hap, atSeconds: number, cps: number): void;
   /** From this cycle to that one nobody was given any notes: it was too late for them. Said before the next note, with the moment when the first was due. */
-  onPassed?(from: number, to: number, atSeconds: number): void;
+  onPassed?(from: Cycle, to: Cycle, atSeconds: number): void;
   onPlaying?(playing: boolean): void;
   /** A piece could not be asked for its notes: silence where they would be. */
   onProblem?(message: string): void;
@@ -44,7 +44,7 @@ export interface Turn {
   onGivenUp?(): void;
 }
 /** Strudel counts in fractions. One that was got from it is given back as it was. */
-type Cycle = number | { valueOf(): number };
+export type Cycle = number | { valueOf(): number };
 
 export class Transport implements Clock {
   piece: Piece | null = null;
@@ -57,7 +57,7 @@ export class Transport implements Clock {
   private ahead = AHEAD;
   private last: number | null = null;
   /** What it was too late for began here. */
-  private passed: number | null = null;
+  private passed: Cycle | null = null;
   private tempo = DEFAULT_CPS;
   /** Since when it has been so: from here a cycle is counted in seconds. Null when that is still to be seen. */
   private since: Since | null = null;
@@ -160,8 +160,8 @@ export class Transport implements Clock {
       const to = this.cycleAt(end), turn = this.turns[0];
       if (to - Number(this.until) < NOTHING) return;
       const stop = turn && turn.at < to ? turn.at : to;
-      if (late) this.passed ??= Number(this.until);
-      else if (this.passed !== null) this.o.onPassed?.(this.passed, Number(this.until), this.secondsAt(this.passed) + LATENCY), (this.passed = null);
+      if (late) this.passed ??= this.until;
+      else if (this.passed !== null) this.o.onPassed?.(this.passed, this.until, this.secondsAt(Number(this.passed)) + LATENCY), (this.passed = null);
       const changed = late || !this.piece || stop - Number(this.until) < NOTHING ? null : this.ask(this.piece, this.until, stop);
       this.until = changed ?? stop;
       if (changed !== null || stop === to) continue;

@@ -81,10 +81,11 @@ footer { padding-left: 90px; }
 .film video { display: block; width: 100%; height: auto; background: #0a2224; }
 .film h1 { margin-top: 24px; font-size: clamp(34px, 5vw, 56px); word-break: keep-all; }
 .film .trouble { margin-top: 16px; }
+.film .trouble a { white-space: nowrap; }
 .film .lead { max-width: none; margin-top: 12px; }
 .film .mono { display: flex; flex-wrap: wrap; column-gap: 1.8em; margin-top: 14px; padding-bottom: 20px; line-height: 38px; }
-/* A tall film has its words beside it, where there is room for them. */
-@media (min-width: 900px) {
+/* A tall film has its words beside it, where there is room for them: not on a tablet held upright. */
+@media (min-width: 900px) and (min-aspect-ratio: 11/10) {
   .film[data-shape="tall"] { --tall: calc(100svh - 80px); display: grid; grid-template-columns: calc(var(--tall) * var(--wide) / var(--high)) minmax(0, 1fr); align-items: end; column-gap: 44px; width: min(calc(var(--tall) * var(--wide) / var(--high) + 460px), 100vw); }
   .film[data-shape="tall"] .lead > a { display: block; width: max-content; margin-top: 10px; }
 }

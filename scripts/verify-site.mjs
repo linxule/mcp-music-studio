@@ -229,6 +229,19 @@ for (const path of ["/", "/listen", "/film", "/film/zh", "/privacy", "/play?c=%2
       await other.close();
     }
 
+// A tablet held upright and turned, a small phone turned, a screen on its side: what is wide is not always wider than high.
+for (const path of ["/", "/listen", "/film", "/film/zh", "/privacy"]) {
+  const wrong = [];
+  for (const [width, height] of [[844, 390], [820, 1180], [900, 900], [1024, 768], [1024, 1366], [1080, 1920]]) {
+    const { context: other, page: seen } = await open(path, { viewport: { width, height } });
+    await sleep(300);
+    const [wide, lost] = await seen.evaluate(() => [document.documentElement.scrollWidth, [...document.querySelectorAll("h1, h2, p, a")].filter((e) => e.offsetParent && e.textContent.trim()).filter((e) => { const { left, right, width } = e.getBoundingClientRect(); return width < 8 || left < 0 || right > innerWidth + 1; }).map((e) => e.textContent.trim().slice(0, 20))]);
+    if (wide > width || lost.length) wrong.push(`${width}x${height}: ${wide} px wide, out of sight: ${lost.join(", ")}`);
+    await other.close();
+  }
+  check(!wrong.length, `${path} has its words in sight in a window of any shape`, wrong.join(" | "));
+}
+
 // Code breaks between words and before a dot, as in the player; never inside a word, and at a desk not inside a list.
 for (const width of [360, 390, 820, 1200]) {
   const { context: other, page: seen } = await open("/", { viewport: { width, height: 800 } });

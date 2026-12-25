@@ -171,8 +171,8 @@ const STEP = 0.5;
 // The camera
 // -----------------------------------------------------------------------------
 
-/** What a hand has made of a view: about one of them, or of `all` as they are seen from there. */
-export type Held = { tame: boolean; hand: View | null; about?: number; all?: View };
+/** What a hand has made of a view, and which of them it is about: nobody, if all are behind the eye. */
+export interface Held { tame: boolean; hand: View | null; from: Side | null; about?: number }
 
 export class Camera {
   aspect = 2.5;
@@ -187,8 +187,9 @@ export class Camera {
   private entire = false;
   /** Instead of where the sound is made: where your own hands are. */
   private mine: Near | null = null;
-  /** What a hand has made of it. */
+  /** What a hand has made of it: a view of its own, or only the side from which all of them are seen, as large as the page has room for them just then. */
   private hand: View | null = null;
+  private from: Side | null = null;
   private readonly front: Side;
   private readonly all: Vec3[];
   private readonly middle: number;
@@ -212,7 +213,7 @@ export class Camera {
 
   get focus(): number | null { return this.to; }
   /** Nobody has touched it, and it is close to nobody. */
-  get free(): boolean { return this.to === null && !this.hand; }
+  get free(): boolean { return this.to === null && !this.hand && !this.from; }
 
   /** The whole band, from a side, and in a picture of another shape if somebody asks for that. */
   home(side: Side = this.front, aspect = this.aspect): View { return viewOf(this.all, side, aspect, AROUND); }
@@ -224,26 +225,24 @@ export class Camera {
 
   /** Go to somebody, or (null) back to the band. */
   go(i: number | null, entire = false, mine: Near | null = null): void {
-    this.to = i; this.entire = entire; this.mine = mine; this.hand = null; this.tame = true;
+    this.to = i; this.entire = entire; this.mine = mine; this.hand = this.from = null; this.tame = true;
   }
 
   get held(): Held {
-    const { hand, tame, to } = this;
-    if (!hand) return { tame, hand };
-    const about = to ?? (this.isWhole(hand) ? undefined : this.inTheMiddle(hand)?.i);
-    return about === undefined ? { tame, hand, all: this.home(hand) } : { tame, hand, about };
+    const { hand, from, tame, to } = this;
+    return { hand, from, tame, ...(hand ? { about: to ?? this.inTheMiddle(hand)?.i } : {}) };
   }
-  /** The same people are back with something else: whoever had them in their hand goes on from there. `moved`: how far the one it is about stands from where they stood. */
-  keep({ hand, tame, all }: Held, moved: Vec3): void {
-    this.tame = tame; this.hand = hand;
-    if (hand && all) { const now = this.home(hand); this.hand = { ...hand, at: add(hand.at, sub(now.at, all.at)), away: hand.away * (now.away / all.away) }; }
+  /** The same people are back with something else: whoever had them in their hand goes on from there. `moved`: how far each of them stands from where they stood. The view goes with the one it is about. */
+  keep({ hand, from, tame, about }: Held, moved: readonly Vec3[]): void {
+    this.tame = tame; this.from = from;
     // What is larger now than it was: the eye goes back until there is room for it.
-    else if (hand) this.hand = this.inTheAir({ ...hand, away: 0 }, { ...hand, at: add(hand.at, moved) });
+    this.hand = hand && this.inTheAir({ ...hand, away: 0 }, about === undefined ? hand : { ...hand, at: add(hand.at, moved[about]!) });
   }
 
   /** What there is to be seen at `t`. Before the music has begun, everybody. */
   view(t: number, begun = true): View {
     if (this.hand) return this.hand;
+    if (this.from) return this.home(this.from);
     if (this.to !== null) return this.alive && begun && !this.mine ? breathing(this.near(this.to), t, 0.5) : this.near(this.to);
     return this.alive && begun ? this.listening(t) : this.home();
   }
@@ -352,13 +351,15 @@ export class Camera {
     if (away >= furthest * 0.99) return this.go(null);
     const point = add(shown.at, add(scale(right, x * shown.lens * this.aspect * shown.away), scale(up, y * shown.lens * shown.away)));
     const eye = add(point, scale(sub(sub(shown.at, scale(ahead, shown.away)), point), 1 / f));
+    this.from = null;
     this.hand = this.inTheAir(shown, this.within({ ...shown, at: add(eye, scale(ahead, away)), away, close: Math.max(shown.close, this.to === null ? 0 : 1) }));
   }
 
   /** To another side, about what is in the middle. The whole band stays whole. */
   turn(shown: View, round: number, down: number): void {
     const side = { round: turn(0, shown.round + round, 1), down: between(shown.down + down, 1, 80) };
-    this.hand = this.to === null && this.isWhole(shown) ? this.home(side) : this.inTheAir(shown, this.within({ ...shown, ...side }));
+    this.from = this.to === null && this.isWhole(shown) ? side : null;
+    this.hand = this.from ? null : this.inTheAir(shown, this.within({ ...shown, ...side }));
   }
   /** Closer, the eye stops in front of what stands there; to the side it stops where it is; further out it goes on until there is room for it. */
   private inTheAir(from: View, to: View): View {

@@ -11,6 +11,7 @@
  * Times are in cycles, as in Strudel, unless a name says seconds.
  */
 
+import type { TempoOf } from "./ahead.js";
 import type { Sight } from "../at-rest.js";
 import type { Note, Piece, Range } from "./notes.js";
 export type * from "./notes.js";
@@ -143,6 +144,8 @@ export interface RenderOptions {
   /** A note that is not in it: its sound is not there or fails, or the code plays it itself (`onSchedule`, MIDI). */
   onLeftOut?(note: Note, why: "no sound" | "played elsewhere"): void;
   signal?: AbortSignal;
+  /** Who has read the tempo already. */
+  tempoOf?: TempoOf;
 }
 
 // --------------------------------------------------------------- the editor

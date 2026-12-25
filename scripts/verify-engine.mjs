@@ -205,9 +205,10 @@ check("an instrument of ours plays, live and rendered", r.has && r.level > 0.05 
 
 r = await tab.evaluate(async () => {
   await quiet();
-  const own = (name, get) => `registerSound('${name}', async (t, value, onEnded) => {
+  const own = (name, get, shape = "") => `registerSound('${name}', async (t, value, onEnded) => {
     ${get}
     const o = new OscillatorNode(ac, { frequency: 440 }), node = new GainNode(ac, { gain: .3 });
+    ${shape}
     o.connect(node); o.start(t); o.stop(t + value.duration); o.onended = onEnded;
     return { node, stop: (at) => o.stop(at) };
   });\nsetcps(1)\n`, gone = (piece, more) => { const left = []; return engine.render(piece, { from: 0, to: 1, tailSeconds: 0, onLeftOut: ({ sound, part }, why) => left.push([part, sound, why].join(" ")), ...more }).then((buffer) => [levels(buffer, 0, 0.45), left]); };
@@ -215,13 +216,15 @@ r = await tab.evaluate(async () => {
   engine.stop();
   return {
     heard: Math.max(...live.peaks.map(({ peak }) => peak)), mine: await gone(piece),
+    // Strudel's envelope is for whatever context it is given. The one that is heard is long past this note.
+    shaped: await gone(await pieceOf(`${own("shaped", "const ac = getAudioContext(); await 0;", "node.gain.value = 0; getParamADSR(node.gain, .01, .01, 1, .01, 0, .3, t, t + value.duration, 'linear');")}s("shaped ~")`)),
     late: await gone(await pieceOf(`${own("later", "await 0; const ac = getAudioContext();")}s("later ~")`)),
     // The code makes the sound itself: a triangle in its place is one that nobody has heard.
     elsewhere: await gone(await pieceOf('setcps(1)\nbell: note("c4").onSchedule(() => {})\ndrum: s("~ square").onSchedule(() => {}, false)')),
     back: getAudioContext() === engine.audio,
   };
 });
-check("a sound that the code makes itself is in the rendering", r.heard > 0.1 && r.mine[0] > 0.05 && r.mine[1].length === 0 && r.back, JSON.stringify([r.heard, r.mine]));
+check("a sound that the code makes itself is in the rendering", r.heard > 0.1 && r.mine[0] > 0.05 && r.mine[1].length === 0 && near(r.shaped[0], r.mine[0], 0.1 * r.mine[0]) && r.back, JSON.stringify([r.heard, r.mine, r.shaped]));
 check("and what cannot be in it is named", r.late[1].join() === " later no sound" && r.elsewhere[0] < 1e-6 && r.elsewhere[1].join() === "bell triangle played elsewhere", JSON.stringify([r.late, r.elsewhere]));
 
 r = await tab.evaluate(async () => {
@@ -354,6 +357,44 @@ r = await plain.evaluate(async () => {
   return { alone, inTurn: [await key(0.2), await key(0.5), await key(0.2)] };
 });
 check("of keys that are played by hand after Stop each has its own filter", r.alone[1] - r.alone[0] > 5 && [0, 1, 0].every((which, i) => Math.abs(r.inTurn[i] - r.alone[which]) < 1), `${r.inTurn.map((x) => x.toFixed(1)).join(", ")}; alone ${r.alone.map((x) => x.toFixed(1)).join(" and ")}`);
+// A page that is held up for a tenth of a second when a note is due, or between asking for it and hearing it.
+{
+  // Two seconds with a click every quarter of one, and a drum that is over in 0.3 s. A loop over two bars of two seconds plays the first at half its speed.
+  const rate = 44100, wav = (seconds, at) => { const n = Math.round(seconds * rate), bytes = Buffer.alloc(44 + 2 * n); bytes.write("RIFF", 0); bytes.writeUInt32LE(36 + 2 * n, 4); bytes.write("WAVEfmt ", 8); [16, 1 | (1 << 16), rate, 2 * rate, 2 | (16 << 16)].forEach((x, i) => bytes.writeUInt32LE(x, 16 + 4 * i)); bytes.write("data", 36); bytes.writeUInt32LE(2 * n, 40); for (let i = 0; i < n; i++) bytes.writeInt16LE(Math.round(30000 * at(i / rate)), 44 + 2 * i); return bytes; };
+  const files = { beats: wav(2, (t) => (t % 0.25 < 0.01 ? Math.sin(2 * Math.PI * 2000 * t) : 0)), drum: wav(0.3, (t) => Math.sin(2 * Math.PI * 100 * t)), boom: wav(1.4, (t) => Math.sin(2 * Math.PI * 55 * t) * Math.exp(-5 * t)) };
+  await plain.route(/raw\.githubusercontent\.com\/test\//, (route) => route.fulfill({ headers: { "access-control-allow-origin": "*" }, contentType: "audio/wav", body: files[/(\w+)\.wav/.exec(route.request().url())[1]] }));
+}
+r = await plain.evaluate(async () => {
+  const from = "https://raw.githubusercontent.com/test", busy = (ms) => { const t = performance.now(); while (performance.now() - t < ms); };
+  const list = `samples({ beats: '${from}/beats.wav', drum: '${from}/drum.wav', boom: '${from}/boom.wav' })\nregisterSound('own', (t, value, over) => { const o = new OscillatorNode(getAudioContext()); o.start(t); o.stop(t + value.duration); o.onended = over; return { node: o, stop: (at) => o.stop(at) }; }, { type: 'synth' })\nsetcps(0.5)\n`;
+  await engine.sounds.load(await pieceOf(`${list}stack(s("beats"), s("drum"), s("boom"))`), 0, 1);
+  const alone = async (value, seconds) => {
+    const most = [];
+    for (const [late, after] of [[0.15, 0], [-0.03, 150]]) { await quiet(); const { peaks } = await hear(async () => { superdough({ gain: 0.5, ...value }, engine.audio.currentTime - late, seconds); busy(after); await wait(500); }); most.push(+Math.max(0, ...peaks.map(({ peak }) => peak)).toFixed(4)); }
+    return most;
+  };
+  const sine = { s: "sine", note: 57 }, chord = await alone(sine, 4), pluck = { decay: 0.3, sustain: 0 };
+  const left = { stroke: await alone(sine, 0.125), drum: await alone({ s: "drum" }, 4), "drum, cut to its slot": await alone({ s: "drum", clip: 1 }, 4), "a long drum": await alone({ s: "boom" }, 4), own: await alone({ s: "own" }, 4),
+    pluck: await alone({ ...sine, ...pluck }, 4), "only decay": await alone({ s: "supersaw", note: 45, decay: 0.3 }, 4), pulse: await alone({ s: "pulse", note: 45, ...pluck }, 4), sbd: await alone({ s: "sbd" }, 4), "a recording that is bent": await alone({ s: "beats", penv: 12 }, 4) };
+  // It begins with a stroke, three times as loud as what is held of it. A synth that is told nothing is held at 0.6.
+  const accent = await alone({ ...sine, decay: 0.6, sustain: 0.3 }, 4);
+  // The page is held up when it asks for this cycle, and not when it looks ahead for what to fetch. The loop begins again in the third.
+  const around = async (cycle, ms) => {
+    await quiet();
+    let held = false;
+    globalThis.asked = ({ begin, end }) => { if (!held && begin >= cycle && end - begin < 0.03 && engine.clock.heard() > cycle - 0.3) held = true, busy(ms); };
+    const piece = await pieceOf(`${list}stack(new Pattern((state) => (asked(state.span), [])), s("beats").loopAt(2), note("a3").s("sine").gain(.3).slow(2))`);
+    const { sound } = await hear(async () => { await engine.play(piece); await wait(8000); }), half = engine.audio.sampleRate / 2, clicks = [];
+    for (let i = 0; i < sound.length; i++) if (Math.abs(sound[i]) > 0.4) clicks.push(i), (i += half / 5);
+    const beats = clicks.map((i) => (i - clicks[0]) / half), between = [10, 11, 12, 13].map((beat) => sound.subarray(clicks[0] + (beat + 0.3) * half, clicks[0] + (beat + 0.7) * half).reduce((most, x) => Math.max(most, Math.abs(x)), 0));
+    return { beats: beats.map(Math.round), beside: +Math.max(...beats.map((beat) => Math.abs(beat - Math.round(beat)) * 500)).toFixed(2), held: +Math.min(...between).toFixed(3) };
+  };
+  return { chord, accent, left, short: await around(2, 300), long: await around(1.9, 900) };
+});
+check("a long note that is late is there from then on, without the stroke it begins with", r.chord.every((peak) => peak > 0.05) && r.accent.every((peak, i) => near(peak / r.chord[i], 0.3 / 0.6, 0.03)), JSON.stringify([r.chord, r.accent]));
+check("what ends by itself is left out when it is late, and so is a sound of the code's own", Object.values(r.left).flat().every((peak) => peak < 0.001), JSON.stringify(r.left));
+for (const [how, { beats, beside, held }, from] of [["a little", r.short, 9], ["for most of a second", r.long, 10]])
+  check(`a page that is held up ${how} where a loop begins has it on its beat afterwards, and a held note too`, !beats.includes(8) && [11, 12, 13, 14, 15].every((beat) => beats.includes(beat)) && beats.includes(from) && beside < 1 && held > 0.02, JSON.stringify({ beats: beats.join(" "), ms: beside, held }));
 await plain.close();
 
 // ------------------------------------------------------- sounds on their way

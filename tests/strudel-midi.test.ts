@@ -2,15 +2,17 @@
 import { met } from "./helpers/met";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { lengthOf, listensTo, toMidiFile, toSheet } from "../src/strudel/files";
+import { listensTo, toMidiFile, toSheet } from "../src/strudel/files";
+import { lengthOf } from "../src/strudel/length";
 import type { Tempo } from "../src/strudel/engine";
 import { readMidi } from "./helpers/midi";
 import { tracksOf } from "./helpers/tracks";
 
 async function midi(code: string, to: number, tempo?: Tempo[]) {
   const { reading, tracks } = await tracksOf(code, to);
-  if (tempo) reading.piece.tempo = () => tempo;
-  const { file, left } = toMidiFile(reading, { from: 0, to, title: "t" });
+  // Said by the pattern, as `.cps()` would.
+  if (tempo) Object.assign(reading.piece, { pattern: { queryArc: (begin: number, end: number) => tempo.filter(({ at }) => begin <= at && at < end).map(({ at, cps }) => ({ value: { cps }, whole: { begin: at, end: at + 1 }, hasOnset: () => true })) } });
+  const { file, left } = await toMidiFile(reading, { from: 0, to, title: "t" });
   return { tracks, left, ...readMidi(file) };
 }
 
@@ -105,21 +107,21 @@ describe("the MIDI file of a pattern", () => {
 describe("how much is kept, and of what", () => {
   it("a loop once round, and repeated on the page; what never comes round, sixteen cycles", async () => {
     const loop = await tracksOf('lead: note("<c4 d4 e4>").s("violin")', 4), never = await tracksOf('s("hh*8?")', 4);
-    expect([lengthOf(loop.piece), lengthOf(never.piece)]).toEqual([{ cycles: 3, loops: true }, { cycles: 16, loops: false }]);
-    expect(toSheet(loop.reading, { from: 0, to: 3, title: "Three" }).abc).toMatch(/T:Three\n[^]*\|:C8\|D8\|E8:\|/);
-    expect(toSheet(loop.reading, { from: 0, to: 2 }).abc).not.toContain("|:");
+    expect([await lengthOf(loop.reading), await lengthOf(never.reading)]).toEqual([{ cycles: 3, loops: true, whole: true }, { cycles: 16, loops: false, whole: false }]);
+    expect((await toSheet(loop.reading, { from: 0, to: 3, loops: true, title: "Three" })).abc).toMatch(/T:Three\n[^]*\|:C8\|D8\|E8:\|/);
+    expect((await toSheet(loop.reading, { from: 0, to: 2 })).abc).not.toContain("|:");
   });
 
   it("what the code silences is in neither file", async () => {
     const { reading } = await tracksOf('_drums: s("bd*4")\nlead: note("c4").s("violin")\n$: s("hh*8").hush()', 1), stretch = { from: 0, to: 1 };
-    expect(readMidi(toMidiFile(reading, stretch).file).names).toEqual(["", "lead"]);
-    expect(toSheet(reading, stretch).abc.match(/^V:.*/gm)).toEqual(['V:1 clef=treble name="lead"']);
+    expect(readMidi((await toMidiFile(reading, stretch)).file).names).toEqual(["", "lead"]);
+    expect((await toSheet(reading, stretch)).abc.match(/^V:.*/gm)).toEqual(['V:1 clef=treble name="lead"']);
   });
 
   it("nothing at all is an empty page and an empty file, not an error", async () => {
     const { reading } = await tracksOf('s("~")', 1), stretch = { from: 0, to: 1 };
-    expect(toSheet(reading, stretch)).toMatchObject({ left: [] });
-    expect(readMidi(toMidiFile(reading, stretch).file).notes).toEqual([]);
+    expect(await toSheet(reading, stretch)).toMatchObject({ left: [] });
+    expect(readMidi((await toMidiFile(reading, stretch)).file).notes).toEqual([]);
   });
 
   it("knows what only a recording has, and does not take a word in a string for it", () => {

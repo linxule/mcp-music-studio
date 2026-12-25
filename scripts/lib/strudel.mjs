@@ -22,6 +22,9 @@ const CHANGES = {
   "superdough/sampler.mjs": [
     [/export const loadBuffer = \(url, ac, s, n = 0\) => \{[^]*?\n\};\n/, "export const loadBuffer = (url, ac) => loaders.sample(url, ac);\n"],
     ["const bufferCache = {};", "const bufferCache = loaders.decoded;"],
+    // Late, it is left out, or it would play from its beginning, beside the beat.
+    ["  if (ac.currentTime > t) {\n    logger(`[sampler] loading", "  if (!loaders.worthwhile(ac, t, loop ? duration : clip == null && loop == null && value.release == null ? sliceDuration : Math.min(duration, sliceDuration))) {\n    logger(`[sampler] loading"],
+    ["  bufferSource.start(time, offset);\n", "  loaders.join(bufferSource, time, offset);\n"],
     [/const loadCache = \{\};.*\n/, ""],
   ],
   // It waits until a duck is due and then asks how loud the orbit is. Rendering is long past by then, and a page that is busy is late.
@@ -41,7 +44,11 @@ const CHANGES = {
     ["    val.setValueAtTime(value, t);\n", "    val.setValueAtTime(value, Math.max(0, t - 128 / this.audioContext.sampleRate));\n"],
   ],
   // Its other processors end when nothing comes in any more. The filter of an orbit runs for as long as the page is open.
-  "superdough/worklets.mjs": [["    const value = clamp(parameters.value[0], 0, 1);\n    let filterType", "    if (parameters.value[0] <= -1e9) return false;\n    const value = clamp(parameters.value[0], 0, 1);\n    let filterType"]],
+  "superdough/worklets.mjs": [
+    // It counts from the beginning of its note, and so it does when it is late.
+    ["      this.t = params.begin[0] * sampleRate;\n", "      this.t = (currentTime - params.begin[0] > 0.01 ? currentTime : params.begin[0]) * sampleRate;\n"],
+    ["    const value = clamp(parameters.value[0], 0, 1);\n    let filterType", "    if (parameters.value[0] <= -1e9) return false;\n    const value = clamp(parameters.value[0], 0, 1);\n    let filterType"],
+  ],
   // The same, and it takes whatever answer comes for a table.
   "superdough/wavetable.mjs": [
     [/const loadCache = \{\};\nconst loadBuffer = \(url, label\) => \{[^]*?\n\};\n/, "const loadBuffer = (url) => loaders.table(url);\n"],
@@ -52,8 +59,13 @@ const CHANGES = {
     ["orbitBus.getReverb(roomsize, roomfade, roomlp, roomdim, roomIR, irspeed, irbegin)", "orbitBus.getReverb([roomsize, roomfade, roomlp, roomdim, roomIR, irspeed, irbegin], t, endWithRelease)"],
     // Once the note's sound has come, and that may be after the one of a note that has the last word on the filter. The engine has put it there with the note (src/strudel/sound.ts), and says so on the orbit. A key that is played by hand has nobody else.
     ["orbitBus.getDjf(djf, t)", "(orbitBus.filter === undefined ? orbitBus.getDjf(djf, t) : orbitBus.djfNode)"],
+    // It leaves out every note whose moment has passed when it gets to it: also a chord that is held, or eight bars of a loop. They join in (src/strudel/join.ts).
+    ["  if (t < ac.currentTime) {\n", "  const joining = value.source ? 0 : loaders.held(getSound(value.bank && value.s ? `${value.bank}_${value.s}` : (value.s ?? getDefaultValue('s'))), value, hapDuration);\n  if (!loaders.worthwhile(ac, t, joining)) {\n"],
+    ["  if (ac.currentTime > t) {\n    logger('[webaudio] skip", "  if (!loaders.worthwhile(ac, t, joining)) {\n    logger('[webaudio] skip"],
+    // Once the page has done all that it does in one go: a source that is started before a hold-up and connected after it begins only then.
+    ["    const soundHandle = await onTrigger(", "    await null;\n    if (!loaders.worthwhile(ac, t, joining)) return;\n    const soundHandle = await onTrigger("],
     // Whatever sounds can be ended before its time.
-    ["  chain.connect(post);\n", "  chain.connect(post);\n  loaders.voice(ac, value, { out: post, from: t, to: end, rings: () => activeSoundSources.has(chainID), stop: ((handle) => (at) => handle?.stop?.(at))(activeSoundSources.get(chainID)?.deref()) });\n"],
+    ["  chain.connect(post);\n", "  chain.connect(post);\n  loaders.rise(post, t, postgain);\n  loaders.voice(ac, value, { out: post, from: t, to: end, rings: () => activeSoundSources.has(chainID), stop: ((handle) => (at) => handle?.stop?.(at))(activeSoundSources.get(chainID)?.deref()) });\n"],
     ["const reverbNode = ac.createReverb(\n", "const reverbNode = loaders.roomFor(\n        ac,\n"],
     [/        let url;\n        let sample = getSound\(fx\.ir\);\n[^]*?roomIR = await loadBuffer\(url, ac, fx\.ir, 0\);\n      \}\n([^]*?fxNodes\['room_mix'\] = \[wetReverb\];\n)/, "        roomIR = loaders.room(getSound(fx.ir), fx.i, ac);\n      }\n      if (fx.ir === undefined || roomIR) {\n$1      }\n"],
   ],
@@ -64,7 +76,19 @@ const CHANGES = {
   ],
   // Sounds that the code registers itself ask it for the context: while one of them is rendered, that is another one.
   "superdough/audioContext.mjs": [["    return setDefaultAudioContext();\n  }\n\n  return audioContext;\n", "    return setDefaultAudioContext();\n  }\n\n  return loaders.instead.get(audioContext) ?? audioContext;\n"]],
+  // An envelope whose beginning has passed: only who plays into a context knows what time it is there.
+  "superdough/helpers.mjs": [
+    ["  curve = 'exponential',\n) => {\n  attack = ", "  curve = 'exponential',\n  now = getAudioContext().currentTime,\n  loudness = curve === 'linear',\n) => {\n  attack = "],
+    ["  const range = max - min;\n  const sustainVal", "  if (now > begin) return loaders.envelope(param, [attack, decay, sustain, release], [min, max], begin, end, curve, now, loudness);\n  const range = max - min;\n  const sustainVal"],
+    ["min, max, start, holdEnd, curve);", "min, max, start, holdEnd, curve, audioContext.currentTime, false);"],
+    ["min, max, start, end, 'exponential');", "min, max, start, end, 'exponential', context.currentTime);"],
+    ["export function getPitchEnvelope(param, value, t, holdEnd) {", "export function getPitchEnvelope(param, value, t, holdEnd, now) {"],
+    ["min, max, t, holdEnd, curve);", "min, max, t, holdEnd, curve, now, false);"],
+    ["fmEnvelopeType === 'exp' ? 'exponential' : 'linear',\n", "fmEnvelopeType === 'exp' ? 'exponential' : 'linear',\n              undefined,\n              false,\n"],
+  ],
+  "superdough/zzfx.mjs": [["  source.start(t);\n", "  loaders.join(source, t);\n"]],
   "@strudel/soundfonts/fontloader.mjs": [
+    ["        bufferSource.start(time);\n", "        loaders.join(bufferSource, time);\n"],
     // It runs what it fetched. The same file can be read.
     [/let loadCache = \{\};\nasync function loadFont\(name\) \{[^]*?\n\}\n/, ""],
     // Where a key has no recording, or one that cannot be decoded, it is silent, or waits for ever.

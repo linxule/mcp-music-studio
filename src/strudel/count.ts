@@ -74,12 +74,29 @@ export function countOf(code: string, notes: readonly Timed[]): Count {
 /** The furthest that is looked for the end of a loop, in cycles. */
 export const FURTHEST = 64;
 
-/** After how many cycles the music is where it began, if it is within what was read. */
-export function loopOf(notes: readonly Pick<Note, "from" | "to" | "pitch" | "sound" | "gain">[], read = FURTHEST): number | null {
-  const near = (x: number) => Math.round(x * 1e6);
-  const cycles = Array.from({ length: read }, (): string[] => []);
-  for (const { from, to, pitch, sound, gain } of notes) cycles[Math.floor(from + 1e-9)]?.push([near(from - Math.floor(from + 1e-9)), near(to - from), pitch === null ? "" : near(pitch), sound, near(gain)].join());
-  const whole = cycles.map((notes) => notes.sort().join(" "));
-  for (let length = 1; length <= read / 2; length++) if (whole.every((cycle, i) => i < length || cycle === whole[i - length])) return length;
-  return null;
+type Sounding = Pick<Note, "from" | "to" | "pitch" | "sound" | "gain">;
+/** What each of so many cycles plays, in a word that is the same for two that sound the same. */
+export function cyclesOf(notes: readonly Sounding[], first: number, many: number): string[] {
+  const near = (x: number) => Math.round(x * 1e6), cycles = Array.from({ length: many }, (): string[] => []);
+  for (const { from, to, pitch, sound, gain } of notes) {
+    const cycle = Math.floor(from + 1e-9);
+    cycles[cycle - first]?.push([near(from - cycle), near(to - from), pitch === null ? "" : near(pitch), sound, near(gain)].join());
+  }
+  return cycles.map((notes) => notes.sort().join(" "));
 }
+
+/** After how many of them they begin again, if they have come round twice. */
+export function roundOf(cycles: readonly string[]): number | null {
+  // For each, how much of the beginning ends with it (Knuth, Morris and Pratt): a thousand cycles are read once and not each with each.
+  const again: number[] = [];
+  cycles.forEach((cycle, i) => {
+    let of = i ? again[i - 1]! : 0;
+    while (of && cycles[of] !== cycle) of = again[of - 1]!;
+    again.push(i && cycles[of] === cycle ? of + 1 : 0);
+  });
+  const round = cycles.length - (again.at(-1) ?? 0);
+  return round > 0 && 2 * round <= cycles.length ? round : null;
+}
+
+/** After how many cycles the music is where it began, if it is within what was read. */
+export const loopOf = (notes: readonly Sounding[], read = FURTHEST): number | null => roundOf(cyclesOf(notes, 0, read));

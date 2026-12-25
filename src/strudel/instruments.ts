@@ -13,13 +13,15 @@ import { readers, RECORDED_ONLY, Samples, type Sample } from "../sound/samples.j
 import { chair } from "../sound/seats.js";
 import { strike } from "../sound/strike.js";
 import type { Cue, Instrument, Voice } from "./engine.js";
+import { diesAway, missed } from "./join.js";
 import { INSTRUMENT_SOUNDS, instrumentNamed, twinOf, type InstrumentName } from "./instrument-names.js";
 
 /** Strudel's own, so that `.attack()` and `.penv()` do to a violin what they do to everything else. */
 export interface Shaping {
   getADSRValues(asked: unknown[]): [attack: number, decay: number, sustain: number, release: number];
-  getParamADSR(param: AudioParam, attack: number, decay: number, sustain: number, release: number, min: number, max: number, begin: number, end: number, curve: "linear" | "exponential"): void;
-  getPitchEnvelope(detune: AudioParam, controls: Readonly<Record<string, unknown>>, begin: number, end: number): void;
+  /** `now` on the clock that the param goes by. Without it nobody asks whether the beginning has passed. */
+  getParamADSR(param: AudioParam, attack: number, decay: number, sustain: number, release: number, min: number, max: number, begin: number, end: number, curve: "linear" | "exponential", now?: number): void;
+  getPitchEnvelope(detune: AudioParam, controls: Readonly<Record<string, unknown>>, begin: number, end: number, now?: number): void;
 }
 
 /** Strudel's gain when the code names none, and so an ordinary note. */
@@ -94,16 +96,17 @@ export function recordedInstruments(shaping: Shaping, samples: Pick<Samples, "ge
     if (!some) return null;
     const { sample, seconds } = some;
     const [attack, decay, sustain, asked, vib, vibmod] = ["attack", "decay", "sustain", "release", "vib", "vibmod"].map((name) => number(controls[name]));
-    const out = context.createGain();
-    const { source, gain, release } = strike(context, out, sample, { pitch, hold: seconds, release: RELEASE, gain: 1, fades: 1 }, at, asked === undefined ? {} : { release: Math.max(asked, DECLICK) });
+    const out = context.createGain(), elapsed = missed(context, at);
+    if (elapsed && !sample.held && diesAway(sample.buffer, sample.offset + elapsed * 2 ** (sample.detune / 1200), 2 ** (sample.detune / 1200))) return null;
+    const { source, gain, release } = strike(context, out, sample, { pitch, hold: seconds, release: RELEASE, gain: 1, fades: 1 }, at + elapsed, { elapsed, ...(asked === undefined ? {} : { release: Math.max(asked, DECLICK) }) });
     if (attack !== undefined || decay !== undefined || sustain !== undefined) {
       // It is shaped from the beat on. What a bow does before it is not heard then.
       const [a, d, s] = shaping.getADSRValues([attack, decay, sustain, release]);
       gain.gain.cancelScheduledValues(0);
       gain.gain.value = 0;
-      shaping.getParamADSR(gain.gain, Math.max(a, DECLICK), d, s, release, 0, sample.gain, at, at + seconds, "linear");
+      shaping.getParamADSR(gain.gain, Math.max(a, DECLICK), d, s, release, 0, sample.gain, at, at + seconds, "linear", context.currentTime);
     }
-    shaping.getPitchEnvelope(source.detune, controls, at, at + seconds);
+    shaping.getPitchEnvelope(source.detune, controls, at, at + seconds, context.currentTime);
     const over = choking(context, controls, out, at);
     const wobble = vib && vib > 0 ? vibrato(context, source.detune, vib, 100 * (vibmod ?? 0.5), at) : null;
     return {

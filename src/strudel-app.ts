@@ -198,7 +198,7 @@ initRecording({
 });
 
 initReports({
-  app, piece: () => piece, currentPlaybackState, isSchedulerStarted, audioIsBlockedNow,
+  app, piece: () => piece, currentPlaybackState, isSchedulerStarted, followAudio,
   renderPlayButton, updatePlayState, setStatus, showPlayingStatus, sensorNotes,
   // Read at report time (after the stage below exists).
   singNote: () => describeSung(stage.sung({ noted: true })),
@@ -306,9 +306,9 @@ function followMusic(playing: boolean): void {
   if (playing === widgetState.isPlaying) return;
   widgetState.setIsPlaying(playing);
   const nobodyMisses = !playing && stopMissingSounds();
-  if (playing) watchAudioContext(replAudioContext()), lanes.run(), band.wake();
+  if (playing) watchAudioContext(replAudioContext());
   rest();
-  widgetState.setAudioBlocked(playing && audioIsBlockedNow());
+  followAudio();
   if (!playing) {
     audibleStatus = null;
     clearDrawLayers();
@@ -354,7 +354,7 @@ function updatePlayState(playing: boolean) {
     } catch { /* not initialised yet */ }
   }
   widgetState.setIsPlaying(playing);
-  widgetState.setAudioBlocked(playing && audioIsBlockedNow());
+  followAudio();
   audibleStatus = null;
   renderPlayButton();
   if (!widgetState.isRecording) {
@@ -415,6 +415,15 @@ function audioIsBlockedNow(): boolean {
   return currentPlaybackState() === "audio-blocked";
 }
 
+/**
+ * Notes that it is held back, or no more. The lanes and the band stand still while it is, so whoever finds out first has to
+ * set them going: the browser says so a little later, and then nothing has changed.
+ */
+function followAudio(): void {
+  widgetState.setAudioBlocked(widgetState.isPlaying && audioIsBlockedNow());
+  if (widgetState.isPlaying) lanes.run(), band.wake();
+}
+
 function currentPlaybackState(): PlaybackState {
   const started = isSchedulerStarted();
   return playbackState(started, started ? replAudioContext()?.state : null);
@@ -457,9 +466,8 @@ function showPlayingStatus(text: string, type: StatusType): void {
 function syncAudioState(): void {
   const blocked = widgetState.isPlaying && audioIsBlockedNow();
   if (blocked === widgetState.audioBlocked) return;
-  widgetState.setAudioBlocked(blocked);
+  followAudio();
   renderPlayButton();
-  lanes.run();
   if (blocked) {
     const text = statusEl.textContent ?? "";
     if (!widgetState.isRecording && !statusEl.classList.contains("error") && text !== AUDIO_BLOCKED_STATUS) {

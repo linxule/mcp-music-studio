@@ -19,12 +19,13 @@ for (const version of ["1.4.0", "1.3.0"]) {
     return existsSync(file) ? route.fulfill({ body: readFileSync(file), headers, contentType: path.endsWith(".js") ? "text/javascript" : "audio/mpeg" }) : route.fulfill({ status: 404, body: "", headers });
   });
   await page.goto("https://strudel.test/");
-  await page.waitForFunction(() => globalThis.__player?.repl && globalThis.registerSound, null, { timeout: 90_000 });
+  await page.waitForFunction(() => document.querySelector("strudel-editor")?.editor?.repl && globalThis.registerSound, null, { timeout: 90_000 });
   await page.mouse.click(5, 5);
   await page.waitForTimeout(1500);
   const told = await page.evaluate(async (url) => {
-    const { repl } = globalThis.__player, audio = getAudioContext(), blocks = [];
-    const module = "registerProcessor('tape', class extends AudioWorkletProcessor { process([[x]]) { this.port.postMessage([currentFrame, x ? x.slice() : new Float32Array(128)]); return true; } })";
+    const { repl } = document.querySelector("strudel-editor").editor, audio = getAudioContext(), blocks = [];
+    // It counts for itself: Chromium leaves `currentFrame` as it was for a block when the page is just connecting something, and is right again after it. That may be its very first one.
+    const module = "registerProcessor('tape', class extends AudioWorkletProcessor { process([[x]]) { this.at = Math.max(currentFrame, (this.at ?? -128) + 128); this.port.postMessage([this.at, x ? x.slice() : new Float32Array(128)]); return true; } })";
     await audio.audioWorklet.addModule(`data:text/javascript,${encodeURIComponent(module)}`);
     const tape = new AudioWorkletNode(audio, "tape");
     tape.port.onmessage = ({ data }) => blocks.push(data);

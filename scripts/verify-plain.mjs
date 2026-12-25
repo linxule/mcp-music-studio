@@ -63,7 +63,7 @@ async function play(code) {
   });
   const consoleErrors = [];
   const sessionRequests = [];
-  page.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text()));
+  page.on("console", (m) => m.type() === "error" && consoleErrors.push(`${m.text()} ${m.location().url}`));
   page.on("request", (r) => /\/session(\/|$)/.test(new URL(r.url()).pathname) && sessionRequests.push(r.url()));
   const { frame } = await loadHarness(page, HARNESS, { args: { code, autoplay: true } });
   let peak = 0;

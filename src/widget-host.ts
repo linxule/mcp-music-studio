@@ -40,12 +40,12 @@ export interface WidgetResourceExport {
   text?: string;
 }
 
-/** Dispatch a `ui/download-file` resource export (`blob` base64 or `text`). */
+/** Dispatch a `ui/download-file` resource export (`blob` base64 or `text`). A host says so when it does not take it. */
 export async function downloadWidgetResource(
   app: App,
   { uri, mimeType, blob, text }: WidgetResourceExport,
 ): Promise<void> {
-  await app.downloadFile({
+  const answer = await app.downloadFile({
     contents: [
       {
         type: "resource",
@@ -54,6 +54,7 @@ export async function downloadWidgetResource(
       },
     ],
   });
+  if (answer?.isError) throw new Error("cancelled, or refused by the app");
 }
 
 /** Send a user text message back to the host chat via `ui/message`. */

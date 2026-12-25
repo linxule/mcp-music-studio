@@ -6,6 +6,7 @@
 import { breathing } from "./breath.js";
 import type { Note, Piece } from "./notes.js";
 import { noteOf, PLAYS } from "./piece.js";
+import type { Cycle } from "./transport.js";
 
 /** What nobody has said for so many cycles is not looked for. */
 const CYCLES = 16;
@@ -38,9 +39,9 @@ export class Past {
   constructor(private readonly piece: Piece, private readonly cps: number) { this.filters = piece.code.includes("djf"); }
 
   /** With `begins`, only what is played then: a long note comes in pieces if something in it changes, and only the first of them is heard. */
-  private read(from: number, to: number, begins = false): Note[] {
+  private read(from: Cycle, to: Cycle, begins = false): Note[] {
     try {
-      return this.piece.pattern.queryArc(from, to, { _cps: this.cps, cyclist: PLAYS }).flatMap((hap) => (begins && !hap.hasOnset() ? [] : noteOf(hap, null, false) ?? []));
+      return this.piece.pattern.queryArc(from as number, to as number, { _cps: this.cps, cyclist: PLAYS }).flatMap((hap) => (begins && !hap.hasOnset() ? [] : noteOf(hap, null, false) ?? []));
     } catch {
       return []; // It says so when it is asked for its notes.
     }
@@ -65,6 +66,18 @@ export class Past {
   /** The filters that are set from there to there, whatever they were before. */
   between(from: number, to: number): ReadonlyMap<string, number> {
     return this.filters ? lastOf(this.begin(Math.max(0, from - BESIDE, to - CYCLES), to)) : new Map();
+  }
+
+  /**
+   * What began in this stretch and is still held at its end. The pattern is asked with the very numbers that the transport asks
+   * with, and says itself on which side of an edge a note is: so none comes twice, or not at all.
+   */
+  heldSince(from: Cycle, to: Cycle): Note[] {
+    const [first, end] = [Number(from), Number(to)], near = end - CYCLES > first ? end - CYCLES : from;
+    // Of what began before that only what is still in its place is looked for, each at its beginning: a drone, while the page slept.
+    const long = near === from ? [] : [...new Set(this.read(end, end + BESIDE).map((note) => note.from))].filter((at) => at > first - BESIDE && at < Number(near));
+    const begun = long.flatMap((at) => this.read(at - BESIDE < first ? from : at - BESIDE, Math.min(at + BESIDE, Number(near)), true));
+    return [...begun, ...this.read(near, to, true)].filter((note) => note.to > end);
   }
 
   at(cycle: number): Said {

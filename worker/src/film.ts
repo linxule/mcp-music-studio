@@ -19,8 +19,8 @@ const PAGES: Record<string, Record<string, string>> = {
     LINE: "在聊天里点一段音乐，就来一支乐队为你演奏。",
     STARTS: "快速开始", START: `${REPO}/blob/main/README.zh-CN.md#快速开始`,
     FILM: "/films/1/music-studio-zh.mp4", POSTER: "/films/1/music-studio-zh.jpg", SHAPE: "tall", WIDE: "1080", HIGH: "1440",
-    WHOLE: `${RELEASES}/v0.16.0/music-studio-0.16-zh.mp4`, WHOLE_NAME: "music-studio-0.16-zh.mp4, 55 MB",
-    TROUBLE: "GitHub:",
+    WHOLE: `${RELEASES}/v0.16.0/music-studio-0.16-zh.mp4`, WHOLE_NAME: "原片下载，55 MB",
+    TROUBLE: "短片没有加载出来。GitHub 上也有：",
     OTHER: "/film", OTHER_LANG: "en", OTHER_NAME: "English",
   },
 };
@@ -51,7 +51,9 @@ export async function filmFile(request: Request, path: string): Promise<Response
   // Past Cloudflare's cache, which would take the range away and could keep GitHub's redirect for longer than its address works.
   const answer = await fetch(file, { method: request.method, headers: wanted, redirect: "follow", cache: "no-store", signal: stop.signal }).catch(() => undefined);
   clearTimeout(late);
-  if (!answer || ![200, 206, 416].includes(answer.status)) {
+  // It is kept for a year. So a page about some trouble must not pass for the film, nor another part for the one that was asked for.
+  const comes = /octet-stream|^video\//.test(answer?.headers.get("content-type") ?? ""), part = wanted && answer?.headers.get("content-range")?.startsWith(`bytes ${Number(from)}-`);
+  if (!answer || !(answer.status === 416 || (comes && (answer.status === 200 || (answer.status === 206 && part))))) {
     await answer?.body?.cancel();
     return new Response("The film did not come", { status: 502, headers: { "cache-control": "no-store" } });
   }

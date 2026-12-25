@@ -43,6 +43,9 @@ export function noteOf(hap: Hap, part: string | null, muted: boolean): Note | nu
   };
 }
 
+/** It goes to a MIDI instrument, or whatever else the code hands it to, and makes no sound here. */
+export const elsewhere = ({ context }: Pick<Hap, "context">): boolean => !!context.onSchedule && !!context.dominantSchedule;
+
 /** Where the note says which part it came through. */
 export const PART = "studioPart";
 /** So that a note can be told from the parts beside it: what `.p()` is given, on every note that comes through. */
@@ -78,6 +81,22 @@ function begun(pattern: Pattern, from: number, to: number, tempi: readonly Tempo
   return { notes, until: to, problem: null };
 }
 
+/** Where the pattern itself says how fast it goes. */
+export const changesIn = (pattern: Pattern, from: number, to: number): Tempo[] => pattern.queryArc(from, to).flatMap((hap): Tempo[] => {
+  const value = hap.value && typeof hap.value === "object" ? number((hap.value as Record<string, unknown>).cps) : null;
+  return value !== null && value > 0 && hap.hasOnset() ? [{ at: Number(hap.whole!.begin), cps: value }] : [];
+});
+/** What that makes of a piece, from here on. */
+export function tempiFrom({ cps }: Pick<Piece, "cps">, changes: readonly Tempo[], from: number, fallback = DEFAULT_CPS): Tempo[] {
+  const found: Tempo[] = [{ at: from, cps: cps ?? fallback }];
+  for (const change of [...changes].sort((a, b) => a.at - b.at)) {
+    const last = found.at(-1)!;
+    if (change.at <= last.at) last.cps = change.cps;
+    else if (change.cps !== last.cps) found.push({ ...change });
+  }
+  return found;
+}
+
 export function pieceOf({ code, cps, parts, pattern }: { code: string; cps: number | null; parts: readonly Part[]; pattern: Pattern }): Piece {
   return {
     code,
@@ -101,20 +120,8 @@ export function pieceOf({ code, cps, parts, pattern }: { code: string; cps: numb
       read.notes.sort(byTime);
       return read;
     },
-    tempo(from, to, fallback = DEFAULT_CPS) {
-      const found: Tempo[] = [{ at: from, cps: cps ?? fallback }];
-      // A tempo in the pattern holds until the next one, so what came before `from` counts.
-      const changes = pattern.queryArc(0, to).flatMap((hap): Tempo[] => {
-        const value = hap.value && typeof hap.value === "object" ? number((hap.value as Record<string, unknown>).cps) : null;
-        return value !== null && value > 0 && hap.hasOnset() ? [{ at: Number(hap.whole!.begin), cps: value }] : [];
-      });
-      for (const change of changes.sort((a, b) => a.at - b.at)) {
-        const last = found.at(-1)!;
-        if (change.at <= last.at) last.cps = change.cps;
-        else if (change.cps !== last.cps) found.push(change);
-      }
-      return found;
-    },
+    // A tempo in the pattern holds until the next one, so what came before `from` counts.
+    tempo: (from, to, fallback) => tempiFrom({ cps }, changesIn(pattern, 0, to), from, fallback),
   };
 }
 

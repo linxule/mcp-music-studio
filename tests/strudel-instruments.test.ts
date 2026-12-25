@@ -71,7 +71,7 @@ function stage({ has = () => true, ms = 0, live = true }: { has?: (file: string)
   const shaping: Shaping = {
     getADSRValues: ([a, d, s, r]: any) => [a ?? 0.001, d ?? 0.001, s ?? (d === undefined ? 1 : 0.001), r ?? 0.01],
     getParamADSR: (param: any, ...rest) => void calls.push(["envelope", param.name, ...rest]),
-    getPitchEnvelope: (param: any, controls, begin, end) => void (controls.penv !== undefined && calls.push(["slide", param.name, controls.penv, begin, end])),
+    getPitchEnvelope: (param: any, controls, begin, end, now) => void (controls.penv !== undefined && calls.push(["slide", param.name, controls.penv, begin, end, now])),
   };
   const twins: [name: string, pitch: number | null][] = [];
   const others: Others = { load: async () => {}, play: async (name, cue) => (twins.push([name, cue.pitch]), { out: node(), stop() {}, ended: Promise.resolve() }) };
@@ -113,12 +113,14 @@ describe("a note", () => {
 
   it("is shaped, bent and shaken by what Strudel has for that", async () => {
     const { play, calls, context } = stage();
+    // What time it is where they play: Strudel's own clock is another one while a file is made, and there every note would be late.
+    context.currentTime = 0.4;
     await play("violin", 76, { attack: 0.2, sustain: 0.5 });
     // The release is the bow's own, for Strudel's would cut it off.
-    expect(calls).toEqual([["cancelled", "gain"], ["envelope", "gain", 0.2, 0.001, 0.5, 0.15, 0, expect.any(Number), 1, 1.5, "linear"]]);
+    expect(calls).toEqual([["cancelled", "gain"], ["envelope", "gain", 0.2, 0.001, 0.5, 0.15, 0, expect.any(Number), 1, 1.5, "linear", 0.4]]);
     calls.length = 0;
     await play("violin", 76, { penv: 3, vib: 6, vibmod: 0.2 });
-    expect(calls).toEqual([["slide", "detune", 3, 1, 1.5], ["vibrato", 6, 1]]);
+    expect(calls).toEqual([["slide", "detune", 3, 1, 1.5, 0.4], ["vibrato", 6, 1]]);
     context.last.over();
     expect(calls.at(-1)).toEqual(["vibrato over"]);
     calls.length = 0;

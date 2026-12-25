@@ -124,7 +124,7 @@ export class Scores {
         const now = this.named.get(name)!, instead = this.nearest(now, cue), coming = this.take(now, cue).then((take) => ({ take, seconds: lasts(now, cue) }), () => null);
         // A rendering waits; the beat does not, and until its own is there it plays the nearest there was when it was asked, bent to fit.
         const late = context instanceof OfflineAudioContext ? [] : [new Promise<null>((done) => setTimeout(done, Math.max(0, 1000 * (cue.atSeconds - context.currentTime - HAND_OVER)), null))];
-        const it = (await Promise.race([coming, ...late])) ?? instead;
+        const it = (await Promise.race([coming, ...late])) ?? instead ?? (await coming);
         return it && instrument(() => it.take).play(fitted(cue, it.take, it.seconds), context, others);
       },
     });

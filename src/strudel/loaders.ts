@@ -4,6 +4,7 @@
  */
 import { fixSampleUrl } from "../shared/sample-url-fix.js";
 import { ducker } from "./duck.js";
+import { envelope, held, join, rise, worthwhile } from "./join.js";
 import { bytesOf, kept } from "../sound/kept.js";
 import { roomFor, rooms } from "./rooms.js";
 import { voice } from "./voices.js";
@@ -33,6 +34,11 @@ export interface Loaders {
   /** Seconds until nothing is heard of an echo. One that hardly gets softer is given up. */
   echo(seconds: number, feedback: number): number;
   voice: typeof voice;
+  held: typeof held;
+  worthwhile: typeof worthwhile;
+  join: typeof join;
+  rise: typeof rise;
+  envelope: typeof envelope;
   /** The context that is asked for, and the one to be given instead. */
   instead: Map<BaseAudioContext, BaseAudioContext>;
 }
@@ -148,5 +154,6 @@ export const loaders: Loaders = {
   roomFor,
   echo: (seconds, feedback) => Math.min(30, seconds * (1 + Math.log(1e-4) / Math.log(Math.min(0.98, Math.max(1e-4, feedback))))),
   voice,
+  held, worthwhile, join, rise, envelope,
   instead: new Map(),
 };

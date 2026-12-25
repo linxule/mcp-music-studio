@@ -1148,21 +1148,79 @@ await page.selectOption("#frame-width", { index: 0 });
     await page.keyboard.type('"');
     check(/^"\^man/.test(forming) && (await until(async () => (await cells.first().textContent()) === '"^慢""G"GABc', 3000)) && !(await seen()), "Chinese can be written there", `${forming}, then ${await cells.first().textContent()}, ${await seen()}`);
   }
+  /** To the top as somebody goes there, with the wheel: a page that is only set there does not know that it was a hand. */
+  const scrolledTo = () => f().evaluate(() => Math.round(document.querySelector(".main").scrollTop));
+  const wheelUp = async () => {
+    const at = await page.locator("#widget-frame").boundingBox(), y = await f().evaluate(() => document.querySelector(".foot").getBoundingClientRect().top - 40);
+    await page.mouse.move(at.x + 200, at.y + y);
+    await page.mouse.wheel(0, -3000);
+    return until(async () => (await scrolledTo()) === 0, 2000);
+  };
+  /** In the window, exactly after so many letters of a bar, where the caret will stand. A bar that has just been drawn anew is asked for again: the old one is nowhere. */
+  const after = async (n, letter) => {
+    for (;;) {
+      const there = await cells.nth(n).evaluate((cell, k) => { const range = document.createRange(); range.setStart(cell.firstChild, k - 1); range.setEnd(cell.firstChild, k); const { right, top, height } = range.getBoundingClientRect(); return cell.isConnected && { x: right + 0.5, y: top + height / 2 }; }, letter);
+      if (!there) continue;
+      const at = await page.locator("#widget-frame").boundingBox();
+      return [at.x + there.x, at.y + there.y];
+    }
+  };
   // A double click picks up what one writes for a note, wherever the caret already is: the first of the two puts it under the mouse.
   await f().evaluate((abc) => { const e = document.getElementById("abc-editor"); e.value = abc; e.dispatchEvent(new Event("input", { bubbles: true })); }, TUNE);
   await sleep(600);
-  await f().evaluate(() => { document.querySelector(".main").scrollTop = 0; });
+  await wheelUp();
   await sleep(300);
   const picked = [];
   for (const [n, letter] of [[0, 1], [1, 2], [0, 4], [1, 1]]) {
-    // Exactly between two letters, where the caret will stand.
-    const { x, y } = await cells.nth(n).evaluate((cell, k) => { const range = document.createRange(); range.setStart(cell.firstChild, k - 1); range.setEnd(cell.firstChild, k); const { right, top, height } = range.getBoundingClientRect(); return { x: right + 0.5, y: top + height / 2 }; }, letter);
-    const at = await page.locator("#widget-frame").boundingBox();
-    await page.mouse.dblclick(at.x + x, at.y + y);
+    await page.mouse.dblclick(...(await after(n, letter)));
     await sleep(700); // or two of them are four
     picked.push(await f().evaluate(() => { const e = document.getElementById("abc-editor"); return e.value.slice(e.selectionStart, e.selectionEnd); }));
   }
   check(picked.every((word) => word && !/[\s|]/.test(word)), "a double click under a bar picks up what stands there", JSON.stringify(picked));
+  // The page stands still under a hand: also where a line lies half beneath the band, and would come out from there for whoever goes into it.
+  const chosenText = async () => (await editor()).text;
+  const halfBeneath = async () => {
+    await f().evaluate(() => { const e = document.getElementById("abc-editor"), at = e.value.lastIndexOf("AGFE"); e.focus(); e.setSelectionRange(at, at); document.dispatchEvent(new Event("selectionchange")); });
+    await sleep(900);
+    // The band becomes lower as the page goes, and so this takes a few steps.
+    for (let k = 0; k < 12; k++) {
+      const more = await f().evaluate(() => { const more = document.querySelector(".cell:not(.line)").closest(".system").getBoundingClientRect().top - document.querySelector(".stage-room").getBoundingClientRect().bottom + 40; if (Math.abs(more) > 8) document.querySelector(".main").scrollTop += more; return more; });
+      await sleep(150);
+      if (Math.abs(more) <= 8) break;
+    }
+    return scrolledTo();
+  };
+  const [from2, twice] = [await halfBeneath(), await after(0, 1)];
+  await page.mouse.move(...twice);
+  // As quick as a hand is, and not as a machine.
+  for (const clickCount of [1, 2]) { if (clickCount === 2) await sleep(150); await page.mouse.down({ clickCount }); await page.mouse.up({ clickCount }); }
+  await sleep(900);
+  const [double, went] = [await chosenText(), await scrolledTo()];
+  await halfBeneath();
+  const [begins, ends] = [await after(0, 3), await after(0, 6)];
+  await page.mouse.move(...begins);
+  await page.mouse.down();
+  await sleep(200);
+  await page.mouse.move(...ends, { steps: 4 });
+  await sleep(200);
+  await page.mouse.up();
+  const drawn = await chosenText();
+  check(double === '"G"GABc' && drawn === "GAB" && went < from2 - 10, "the page stands still for a double click and a drag, and then the line comes out from beneath the band", JSON.stringify([double, drawn, from2, went]));
+  // Whoever has written and turns the wheel is not fetched back by what the page still has to say of it. When they write again, their line is there.
+  await halfBeneath();
+  await f().evaluate(() => { const e = document.getElementById("abc-editor"), at = e.value.lastIndexOf("AGFE"); e.setSelectionRange(at, at); document.dispatchEvent(new Event("selectionchange")); });
+  await sleep(700);
+  await page.keyboard.type("c");
+  await sleep(100);
+  const up = await wheelUp();
+  await sleep(1500);
+  const stayed = await scrolledTo();
+  await page.keyboard.type("d");
+  const back = await until(async () => (await scrolledTo()) > 0 && !(await seen()), 3000);
+  check(up && stayed === 0 && back, "whoever scrolls away from where they write stays there until they write again", JSON.stringify([up, stayed, back, await seen()]));
+  for (let i = 0; i < 2; i++) await page.keyboard.press("Backspace");
+  await until(async () => (await text()) === TUNE, 3000);
+  await sleep(700);
   // And in a line that belongs to no bar, which shows itself while the caret is in it.
   await f().evaluate(() => { const e = document.getElementById("abc-editor"); e.focus(); e.setSelectionRange(3, 3); document.dispatchEvent(new Event("selectionchange")); });
   await f().locator(".cell.line").waitFor({ timeout: 3000 });
