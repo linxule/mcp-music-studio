@@ -1,3 +1,5 @@
+import { GM_INSTRUMENTS } from "./core/gm-catalog.js";
+
 export const DEFAULT_INSTRUMENT = "Acoustic Grand Piano";
 export const DEFAULT_STYLE = "";
 
@@ -5,11 +7,12 @@ export const DEFAULT_STYLE = "";
 // General MIDI instruments
 // =============================================================================
 //
-// All 128 GM melodic programs. This used to be a 30-name shortlist while the
-// tool description called it "the full list" and get-music-guide's 'instruments'
-// topic printed the whole GM table — so `instrument: "Banjo"` matched nothing
-// and silently played a grand piano. The `%%MIDI program N` escape hatch always
-// covered every program; only the friendly-name lookup was short.
+// All 128 GM melodic programs (derived from `src/core/gm-catalog.ts`). This used
+// to be a 30-name shortlist while the tool description called it "the full list"
+// and get-music-guide's 'instruments' topic printed the whole GM table — so
+// `instrument: "Banjo"` matched nothing and silently played a grand piano. The
+// `%%MIDI program N` escape hatch always covered every program; only the
+// friendly-name lookup was short.
 //
 // Names are the GM spellings, EXCEPT where an older key here or the guide
 // already spells one differently (`Electric Piano` for 4, `String Ensemble` for
@@ -18,152 +21,8 @@ export const DEFAULT_STYLE = "";
 // selection keep working; the GM spelling is reachable through INSTRUMENT_ALIASES.
 // The Lead/Pad families use the descriptor-first spelling the guide uses
 // ("Square Lead", not "Lead 1 (square)").
-export const INSTRUMENTS: Record<string, number> = {
-  // Piano (0-7)
-  "Acoustic Grand Piano": 0,
-  "Bright Acoustic Piano": 1,
-  "Electric Grand Piano": 2,
-  "Honky-tonk Piano": 3,
-  "Electric Piano": 4,
-  "Electric Piano 2": 5,
-  "Harpsichord": 6,
-  "Clavinet": 7,
-  // Chromatic percussion (8-15)
-  "Celesta": 8,
-  "Glockenspiel": 9,
-  "Music Box": 10,
-  "Vibraphone": 11,
-  "Marimba": 12,
-  "Xylophone": 13,
-  "Tubular Bells": 14,
-  "Dulcimer": 15,
-  // Organ (16-23)
-  "Drawbar Organ": 16,
-  "Percussive Organ": 17,
-  "Rock Organ": 18,
-  "Church Organ": 19,
-  "Reed Organ": 20,
-  "Accordion": 21,
-  "Harmonica": 22,
-  "Tango Accordion": 23,
-  // Guitar (24-31)
-  "Acoustic Guitar (Nylon)": 24,
-  "Acoustic Guitar (Steel)": 25,
-  "Electric Guitar (Jazz)": 26,
-  "Electric Guitar (Clean)": 27,
-  "Electric Guitar (Muted)": 28,
-  "Overdriven Guitar": 29,
-  "Distortion Guitar": 30,
-  "Guitar Harmonics": 31,
-  // Bass (32-39)
-  "Acoustic Bass": 32,
-  "Electric Bass (Finger)": 33,
-  "Electric Bass (Pick)": 34,
-  "Fretless Bass": 35,
-  "Slap Bass 1": 36,
-  "Slap Bass 2": 37,
-  "Synth Bass 1": 38,
-  "Synth Bass 2": 39,
-  // Strings (40-47)
-  "Violin": 40,
-  "Viola": 41,
-  "Cello": 42,
-  "Contrabass": 43,
-  "Tremolo Strings": 44,
-  "Pizzicato Strings": 45,
-  "Orchestral Harp": 46,
-  "Timpani": 47,
-  // Ensemble (48-55)
-  "String Ensemble": 48,
-  "String Ensemble 2": 49,
-  "Synth Strings 1": 50,
-  "Synth Strings 2": 51,
-  "Choir Aahs": 52,
-  "Voice Oohs": 53,
-  "Synth Choir": 54,
-  "Orchestra Hit": 55,
-  // Brass (56-63)
-  "Trumpet": 56,
-  "Trombone": 57,
-  "Tuba": 58,
-  "Muted Trumpet": 59,
-  "French Horn": 60,
-  "Brass Section": 61,
-  "Synth Brass 1": 62,
-  "Synth Brass 2": 63,
-  // Reed (64-71)
-  "Soprano Sax": 64,
-  "Alto Sax": 65,
-  "Tenor Sax": 66,
-  "Baritone Sax": 67,
-  "Oboe": 68,
-  "English Horn": 69,
-  "Bassoon": 70,
-  "Clarinet": 71,
-  // Pipe (72-79)
-  "Piccolo": 72,
-  "Flute": 73,
-  "Recorder": 74,
-  "Pan Flute": 75,
-  "Blown Bottle": 76,
-  "Shakuhachi": 77,
-  "Whistle": 78,
-  "Ocarina": 79,
-  // Synth lead (80-87)
-  "Square Lead": 80,
-  "Sawtooth Lead": 81,
-  "Calliope Lead": 82,
-  "Chiff Lead": 83,
-  "Charang Lead": 84,
-  "Voice Lead": 85,
-  "Fifths Lead": 86,
-  "Bass + Lead": 87,
-  // Synth pad (88-95)
-  "New Age Pad": 88,
-  "Warm Pad": 89,
-  "Polysynth Pad": 90,
-  "Choir Pad": 91,
-  "Bowed Pad": 92,
-  "Metallic Pad": 93,
-  "Halo Pad": 94,
-  "Sweep Pad": 95,
-  // Synth effects (96-103)
-  "Rain (FX)": 96,
-  "Soundtrack (FX)": 97,
-  "Crystal (FX)": 98,
-  "Atmosphere (FX)": 99,
-  "Brightness (FX)": 100,
-  "Goblins (FX)": 101,
-  "Echoes (FX)": 102,
-  "Sci-Fi (FX)": 103,
-  // Ethnic (104-111)
-  "Sitar": 104,
-  "Banjo": 105,
-  "Shamisen": 106,
-  "Koto": 107,
-  "Kalimba": 108,
-  "Bagpipe": 109,
-  "Fiddle": 110,
-  "Shanai": 111,
-  // Percussive (112-119)
-  "Tinkle Bell": 112,
-  "Agogo": 113,
-  "Steel Drums": 114,
-  "Woodblock": 115,
-  "Taiko Drum": 116,
-  "Melodic Tom": 117,
-  "Synth Drum": 118,
-  "Reverse Cymbal": 119,
-  // Sound effects (120-127)
-  "Guitar Fret Noise": 120,
-  "Breath Noise": 121,
-  "Seashore": 122,
-  "Bird Tweet": 123,
-  "Telephone Ring": 124,
-  "Helicopter": 125,
-  "Applause": 126,
-  "Gunshot": 127,
-};
+export { GM_INSTRUMENTS };
+export const INSTRUMENTS: Record<string, number> = GM_INSTRUMENTS;
 
 /**
  * Alternate spellings that resolve to a canonical INSTRUMENTS key.
