@@ -5,27 +5,23 @@
  * Its name is `mine`, or begins with `my_`. So whoever gets such a piece without the sound can be told
  * what is missing, and hears something in its place.
  */
-import type { Cue, Instrument } from "../../src/strudel/engine.js";
-import type { Shaping } from "../../src/strudel/instruments.js";
-import { firstLine, folded, prepare, type Prepared } from "../../src/strudel/sounds/prepare.js";
-import { recording, type Take } from "../../src/strudel/sounds/recording.js";
+import type { Cue, Instrument, OwnAddOptions, OwnCarried, OwnFrom, OwnListening, OwnSound, OwnSoundsApi } from "../types.js";
+import type { Shaping } from "../instruments.js";
+import { carried } from "./carry.js";
+import { firstLine, folded, prepare, type Prepared } from "./prepare.js";
+import { recording, type Take } from "./recording.js";
 
-export type From = "file" | "microphone" | "score";
-
-export interface OwnSound {
-  name: string;
-  /** What the file was called, or what somebody wrote. */
-  title: string;
-  from: From;
-  seconds: number;
-  pitch: number | null;
-  /** Shares of the whole at which something begins. */
-  cuts: number[];
-  /** A line of code to begin with. */
-  line: string;
-  /** It was longer than a sound can be here, and ends early. */
-  shortened: boolean;
-}
+export type {
+  OwnAddOptions as AddOptions,
+  OwnFrom as From,
+  OwnListening as Listening,
+  OwnAddOptions,
+  OwnCarried,
+  OwnFrom,
+  OwnListening,
+  OwnSound,
+  OwnSoundsApi,
+};
 
 /** What is kept: the sound as it was prepared, in 16 bits. */
 export interface Kept extends OwnSound { rate: number; channels: Int16Array[]; at: number }
@@ -39,6 +35,7 @@ export interface Keep {
 /** 200 MB is what a phone gives without asking; ours are to leave room for others. */
 export const MOST_BYTES = 80_000_000;
 
+// Kept here until integrated with ../../core/own-name.js (swap to re-export).
 const OWN = /^(mine|my_\w+)$/i;
 export const isOwnName = (sound: string): boolean => OWN.test(sound);
 
@@ -48,13 +45,6 @@ export function nameFor(title: string, taken: (name: string) => boolean): string
   const stem = title.replace(/\.[a-z0-9]{1,5}$/i, "").normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 24).replace(/_+$/, "") || "sound";
   const name = `my_${stem.replace(/^my_/, "")}`;
   for (let i = 1; ; i++) { const it = i === 1 ? name : `${name}_${i}`; if (!taken(it)) return it; }
-}
-
-export interface AddOptions {
-  /** By default after its title: `nameFor`. */
-  name?: string;
-  /** A score: it is so many bars and lasts so long, and what rings after that goes over its beginning. */
-  score?: { bars: number; seconds: number };
 }
 
 export interface OwnSoundsOptions {
@@ -69,26 +59,39 @@ export interface OwnSoundsOptions {
 export class OwnSounds {
   private readonly here = new Map<string, { sound: OwnSound; take: Take; bytes: number }>();
   private readonly known = new Set<string>();
+  private restored: Promise<OwnSound[]> | null = null;
 
   constructor(private readonly options: OwnSoundsOptions) {}
 
   list(): OwnSound[] { return [...this.here.values()].map(({ sound }) => sound); }
   has(name: string): boolean { return this.here.has(name.toLowerCase()); }
 
-  /** All that was kept. What cannot be read is left where it is. */
-  async restore(): Promise<OwnSound[]> {
-    const kept = await (this.options.keep?.all() ?? Promise.resolve([])).catch(() => []);
-    for (const { rate, channels, at: _, ...sound } of kept.sort((a, b) => a.at - b.at)) {
-      if (!this.here.has(sound.name)) this.put(sound, { rate, channels: channels.map((c) => Float32Array.from(c, (v) => v / 32767)) });
-    }
-    return this.list();
+  /** All that was kept. Reads once and never rejects; what cannot be read is left where it is. */
+  restore(): Promise<OwnSound[]> {
+    return (this.restored ??= (async () => {
+      let kept: Kept[];
+      try {
+        kept = await (this.options.keep?.all() ?? []);
+      } catch {
+        return this.list();
+      }
+      for (const { rate, channels, at: _, ...sound } of [...kept].sort((a, b) => a.at - b.at)) {
+        if (this.here.has(sound.name) || !channels?.[0]?.length || !(rate > 0)) continue;
+        try {
+          this.put(sound, { rate, channels: channels.map((c) => Float32Array.from(c, (v) => v / 32767)) });
+        } catch {
+          // Leave unreadable entries where they are rather than breaking restore.
+        }
+      }
+      return this.list();
+    })());
   }
 
   /**
    * Bytes of a sound file, or sound. Rejects with words for the person: when it is no sound, when
    * there is nothing in it. `kept` is false when it will be gone with this page.
    */
-  async add(title: string, audio: ArrayBuffer | AudioBuffer, from: From, { score, name }: AddOptions = {}): Promise<OwnSound & { kept: boolean }> {
+  async add(title: string, audio: ArrayBuffer | AudioBuffer, from: OwnFrom, { score, name }: OwnAddOptions = {}): Promise<OwnSound & { kept: boolean }> {
     let buffer: AudioBuffer;
     try {
       buffer = audio instanceof ArrayBuffer ? await this.options.context().decodeAudioData(audio) : audio;
@@ -207,19 +210,10 @@ function globalOr<T>(get: () => T): T | undefined {
 
 // ------------------------------------------------------------ microphone
 
-export interface Listening {
-  /** Until it stops by itself: 8. */
-  seconds?: number;
-  /** 0 to 1, some twenty times a second, for a needle that moves. */
-  onLevel?(level: number): void;
-  /** Stops it early, and what was heard until then is the sound. */
-  until?: AbortSignal;
-}
-
 export const canListen = (): boolean => typeof MediaRecorder !== "undefined" && !!globalThis.navigator?.mediaDevices?.getUserMedia;
 
 /** A few seconds of the microphone, as a file. Rejects with words for the person. The microphone is let go in every case. */
-export async function listen({ seconds = 8, onLevel, until }: Listening = {}, context?: AudioContext): Promise<ArrayBuffer> {
+export async function listen({ seconds = 8, onLevel, until }: OwnListening = {}, context?: AudioContext): Promise<ArrayBuffer> {
   if (!canListen()) throw new Error("There is no microphone to be had here.");
   let stream: MediaStream;
   try {
@@ -255,4 +249,63 @@ export async function listen({ seconds = 8, onLevel, until }: Listening = {}, co
     tap?.disconnect();
     for (const track of stream.getTracks()) track.stop();
   }
+}
+
+// ------------------------------------------------------------- engine api
+
+export interface OwnSoundsApiOptions extends OwnSoundsOptions {
+  /** True when the current piece defines `name` inline via `samples()`, so a stand-in must not clobber it. */
+  inline?(name: string): boolean;
+  /** Override for tests that run without a browser microphone. */
+  microphone?: { listen: typeof listen; canListen: typeof canListen };
+}
+
+/** The engine's `own` surface, wrapping one `OwnSounds` instance with carry, microphone and change events. */
+export function createOwnSoundsApi(options: OwnSoundsApiOptions): OwnSoundsApi {
+  const sounds = new OwnSounds(options);
+  const listeners = new Set<() => void>();
+  const notify = () => { for (const listener of [...listeners]) listener(); };
+  const mic = options.microphone ?? { listen, canListen };
+  let restored: Promise<OwnSound[]> | null = null;
+
+  return {
+    restore() {
+      return (restored ??= sounds.restore().then((list) => {
+        notify();
+        return list;
+      }));
+    },
+    list: () => sounds.list(),
+    has: (name) => sounds.has(name),
+    async add(title, audio, from, addOptions) {
+      const added = await sounds.add(title, audio, from, addOptions);
+      notify();
+      return added;
+    },
+    async remove(name) {
+      await sounds.remove(name);
+      notify();
+    },
+    standIn(names) {
+      const needed = options.inline ? [...names].filter((name) => !options.inline!(name.toLowerCase())) : names;
+      return sounds.standIn(needed);
+    },
+    carry(name, room, carryOptions): OwnCarried | null {
+      const key = name.toLowerCase();
+      const take = sounds.take(key);
+      if (!take) return null;
+      const { buffer, pitch } = take;
+      const channels = Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c));
+      return carried(key, { rate: buffer.sampleRate, channels, pitch }, room, carryOptions);
+    },
+    listen(listening) {
+      // Only ask for the live AudioContext when the caller wants a level meter.
+      return mic.listen(listening, listening?.onLevel ? (options.context() as AudioContext) : undefined);
+    },
+    canListen: () => mic.canListen(),
+    onChange(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+  };
 }

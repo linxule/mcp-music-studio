@@ -595,7 +595,7 @@ describe("architecture & layer DAG invariants", () => {
     ).toEqual([]);
   });
 
-  it("Invariant 4: production isolation of relocated test/dev modules (strudel-validate-core, studio-schemas, studio-file, sounds/{carry,mine})", () => {
+  it("Invariant 4: production isolation of relocated test/dev modules (strudel-validate-core, studio-schemas, studio-file)", () => {
     const codebase = getCodebase();
     expect(existsSync(path.join(ROOT, "src/strudel/sounds/twelve.ts"))).toBe(true);
 
@@ -603,8 +603,6 @@ describe("architecture & layer DAG invariants", () => {
       "src/shared/strudel-validate-core.ts",
       "src/studio-schemas.ts",
       "src/studio-file.ts",
-      "src/strudel/sounds/carry.ts",
-      "src/strudel/sounds/mine.ts",
     ];
     for (const forbidden of forbiddenSrcPaths) {
       expect(existsSync(path.join(ROOT, forbidden)), `${forbidden} must not exist under src/`).toBe(
@@ -613,13 +611,13 @@ describe("architecture & layer DAG invariants", () => {
     }
 
     const forbiddenInSrcPattern =
-      /(?:^|\/)(?:strudel-validate-core|studio-schemas|studio-file)\.tsx?$|\/sounds\/(?:carry|mine)\.tsx?$/;
+      /(?:^|\/)(?:strudel-validate-core|studio-schemas|studio-file)\.tsx?$/;
     expect(codebase.files.filter((rel) => rel.startsWith("src/") && forbiddenInSrcPattern.test(rel))).toEqual(
       [],
     );
 
     const forbiddenSpecPattern =
-      /(?:^|\/)(?:strudel-validate-core|studio-schemas|studio-file)(?:\.(?:[cm]?[jt]sx?))?$|\/sounds\/(?:carry|mine)(?:\.(?:[cm]?[jt]sx?))?$/;
+      /(?:^|\/)(?:strudel-validate-core|studio-schemas|studio-file)(?:\.(?:[cm]?[jt]sx?))?$/;
     const devRoot = path.join(ROOT, "dev") + path.sep;
     const testsRoot = path.join(ROOT, "tests") + path.sep;
     const violations: string[] = [];

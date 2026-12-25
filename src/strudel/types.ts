@@ -119,6 +119,66 @@ export interface Sounds {
   silent(note: Note): boolean;
 }
 
+// -------------------------------------------------------------- own sounds
+
+export type OwnFrom = "file" | "microphone" | "score";
+
+export interface OwnSound {
+  name: string;
+  /** What the file was called, or what somebody wrote. */
+  title: string;
+  from: OwnFrom;
+  seconds: number;
+  pitch: number | null;
+  /** Shares of the whole at which something begins. */
+  cuts: number[];
+  /** A line of code to begin with. */
+  line: string;
+  /** It was longer than a sound can be here, and ends early. */
+  shortened: boolean;
+}
+
+export interface OwnAddOptions {
+  /** By default after its title: `nameFor`. */
+  name?: string;
+  /** A score: it is so many bars and lasts so long, and what rings after that goes over its beginning. */
+  score?: { bars: number; seconds: number };
+}
+
+export interface OwnCarried {
+  /** To stand before the pattern. */
+  line: string;
+  /** Values a second that there was room for. */
+  rate: number;
+}
+
+export interface OwnListening {
+  /** Until it stops by itself: 8. */
+  seconds?: number;
+  /** 0 to 1, some twenty times a second, for a needle that moves. */
+  onLevel?(level: number): void;
+  /** Stops it early, and what was heard until then is the sound. */
+  until?: AbortSignal;
+}
+
+/** Somebody's own sounds on this device: kept where the browser allows, and stood in for when a piece names one that is not here. */
+export interface OwnSoundsApi {
+  /** All that was kept on this device. Reads once and never rejects. */
+  restore(): Promise<OwnSound[]>;
+  list(): OwnSound[];
+  has(name: string): boolean;
+  add(title: string, audio: ArrayBuffer | AudioBuffer, from: OwnFrom, options?: OwnAddOptions): Promise<OwnSound & { kept: boolean }>;
+  remove(name: string): Promise<void>;
+  standIn(names: Iterable<string>): string | null;
+  /** A line of code carrying this sound inside it, or null when unknown or too long for the room. */
+  carry(name: string, room: number, options?: { tuned?: boolean }): OwnCarried | null;
+  /** A few seconds of the microphone, as audio bytes. The microphone is always let go. */
+  listen(options?: OwnListening): Promise<ArrayBuffer>;
+  canListen(): boolean;
+  /** Called after the held set changes (`add`, `remove`, `restore`). Returns an unsubscribe function. */
+  onChange(listener: () => void): () => void;
+}
+
 // --------------------------------------------------------------- rendering
 
 export interface RenderOptions {
@@ -229,6 +289,7 @@ export interface Engine {
   /** All that is heard, behind `master`: for a recorder, or something that follows the music. */
   readonly output: AudioNode;
   readonly sounds: Sounds;
+  readonly own: OwnSoundsApi;
 
   /** The same sound without playing it, much faster than it would play. What plays goes on, and nothing is saved anywhere. Not limited to 1: with a `master`, that is its work. */
   render(piece: Piece, options: RenderOptions): Promise<AudioBuffer>;

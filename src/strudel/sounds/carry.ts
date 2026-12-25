@@ -5,8 +5,9 @@
  * Eight bits a value, as telephones have it, and only as many values as there is room for: a door, a
  * word or a drum are as good as they were; half a minute is not.
  */
-import { bytesToBase64 } from "../../src/bytes-to-base64.js";
-import type { Raw } from "../../src/strudel/sounds/prepare.js";
+import { bytesToBase64 } from "../../bytes-to-base64.js";
+import type { OwnCarried } from "../types.js";
+import type { Raw } from "./prepare.js";
 
 /** Best first. Below the last one speech is no longer speech. */
 const RATES = [32_000, 22_050, 16_000, 11_025];
@@ -49,19 +50,14 @@ function wav(values: Float32Array, rate: number): Uint8Array {
 
 const NAMES = ["c", "cs", "d", "ds", "e", "f", "fs", "g", "gs", "a", "as", "b"];
 
-export interface Carried {
-  /** To stand before the pattern. */
-  line: string;
-  /** Values a second that there was room for. */
-  rate: number;
-}
+export type { OwnCarried, OwnCarried as Carried };
 
 /**
  * Null when it does not fit into so many characters, even at its worst.
  * `tuned` for a piece that plays it with notes: then a C is a C. Strudel cannot have both, and a sound
  * without a note would be two octaves too low.
  */
-export function carried(name: string, sound: Raw & { pitch: number | null }, room: number, { tuned = false } = {}): Carried | null {
+export function carried(name: string, sound: Raw & { pitch: number | null }, room: number, { tuned = false } = {}): OwnCarried | null {
   const seconds = sound.channels[0]!.length / sound.rate, key = tuned && sound.pitch !== null ? Math.round(sound.pitch) : null;
   // Strudel knows whole notes only: the rest is made up for in the rate that the file says it has.
   const bent = key === null ? 1 : 2 ** ((key - sound.pitch!) / 12);

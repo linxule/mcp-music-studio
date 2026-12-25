@@ -3,8 +3,8 @@ import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import { evalStrudel } from "../src/sealed/strudel-eval";
 import type { Cue, Instrument, Voice } from "../src/strudel/engine";
-import { atRate, carried, muLaw } from "../dev/sounds/carry";
-import { isOwnName, nameFor, OwnSounds, type Keep, type Kept } from "../dev/sounds/mine";
+import { atRate, carried, muLaw } from "../src/strudel/sounds/carry";
+import { createOwnSoundsApi, isOwnName, nameFor, OwnSounds, type Keep, type Kept } from "../src/strudel/sounds/mine";
 import { barsOf, firstLine, folded, loudness, prepare, type Raw } from "../src/strudel/sounds/prepare";
 import { reading } from "../src/strudel/sounds/recording";
 
@@ -220,6 +220,137 @@ describe("a sound that goes with the code", () => {
     const level = (x: Float32Array) => Math.sqrt(x.slice(500, -500).reduce((s, v) => s + v * v, 0) / (x.length - 1000));
     expect(level(atRate({ rate: RATE, channels: [tone(1000)] }, 11_025))).toBeCloseTo(Math.SQRT1_2, 2);
     expect(level(atRate({ rate: RATE, channels: [tone(8000)] }, 11_025))).toBeLessThan(0.001);
+  });
+});
+
+describe("engine.own surface", () => {
+  function harness({
+    keep = null,
+    inline,
+    listenStub,
+    canListenStub = () => true,
+  }: {
+    keep?: Keep | null;
+    inline?: (name: string) => boolean;
+    listenStub?: (options?: { seconds?: number; onLevel?(level: number): void; until?: AbortSignal }, context?: AudioContext) => Promise<ArrayBuffer>;
+    canListenStub?: () => boolean;
+  } = {}) {
+    const registered = new Map<string, Instrument>();
+    let contextCalls = 0;
+    const context = {
+      createBuffer: (c: number, l: number, r: number) => new Buffer(c, l, r),
+      decodeAudioData: async () => { throw new Error("no"); },
+    } as unknown as BaseAudioContext;
+    const api = createOwnSoundsApi({
+      register: (name, it) => { registered.set(name, it); },
+      shaping: {} as never,
+      context: () => { contextCalls++; return context; },
+      keep,
+      ...(inline ? { inline } : {}),
+      microphone: {
+        listen: listenStub ?? (async () => new ArrayBuffer(0)),
+        canListen: canListenStub,
+      },
+    });
+    return { api, registered, context, contextCalls: () => contextCalls };
+  }
+
+  it("restores once (idempotent promise) and never rejects when storage fails or holds corrupt records", async () => {
+    const keep = memory();
+    const first = harness({ keep });
+    await first.api.add("door.wav", wood(), "file");
+
+    let allCalls = 0;
+    const countedKeep: Keep = {
+      all: async () => { allCalls++; return keep.all(); },
+      put: (s) => keep.put(s),
+      delete: (n) => keep.delete(n),
+    };
+    const second = harness({ keep: countedKeep });
+    // Creating the api must stay lazy and never touch the audio context.
+    expect(second.contextCalls()).toBe(0);
+
+    const p1 = second.api.restore();
+    const p2 = second.api.restore();
+    expect(p1).toBe(p2);
+    const list = await p1;
+    expect(allCalls).toBe(1);
+    expect(list.map((s) => s.name)).toEqual(["mine"]);
+    expect(await second.api.restore()).toEqual(list);
+    expect(allCalls).toBe(1);
+
+    // Sync throw, async reject, and corrupt entries all settle cleanly without rejecting.
+    const syncThrow = harness({ keep: { all: () => { throw new Error("security"); }, put: async () => {}, delete: async () => {} } });
+    expect(await syncThrow.api.restore()).toEqual([]);
+
+    const asyncReject = harness({ keep: { all: () => Promise.reject(new Error("blocked")), put: async () => {}, delete: async () => {} } });
+    expect(await asyncReject.api.restore()).toEqual([]);
+
+    const corrupt = harness({
+      keep: {
+        all: async () => [{ name: "mine", title: "bad", from: "file", seconds: 0, pitch: null, cuts: [], line: "", shortened: false, rate: 0, channels: [], at: 1 }],
+        put: async () => {},
+        delete: async () => {},
+      },
+    });
+    expect(await corrupt.api.restore()).toEqual([]);
+  });
+
+  it("carries held sounds (and returns null for unknown names or too little room)", async () => {
+    const { api } = harness();
+    expect(api.carry("mine", 60_000)).toBeNull();
+
+    await api.add("bell.wav", wood(0.4), "file");
+    const plain = api.carry("MINE", 60_000);
+    expect(plain).not.toBeNull();
+    expect(plain!.line).toMatch(/^samples\(\{ mine: 'data:audio\/wav;base64,/);
+    expect(plain!.line.length).toBeLessThanOrEqual(60_000);
+
+    const tuned = api.carry("mine", 60_000, { tuned: true });
+    expect(tuned).not.toBeNull();
+    expect(tuned!.line).toMatch(/^samples\(\{ mine: \{ c4: 'data:audio\/wav;base64,/);
+
+    expect(api.carry("mine", 100)).toBeNull();
+  });
+
+  it("notifies onChange listeners after restore, add, and remove, and respects unsubscribe", async () => {
+    const { api } = harness({ keep: memory() });
+    const events: string[] = [];
+    const unsubscribe = api.onChange(() => events.push(api.list().map((s) => s.name).join(",") || "empty"));
+
+    await api.restore();
+    await api.restore(); // idempotent: does not re-read or re-notify
+    await api.add("door.wav", wood(), "file");
+    await api.remove("mine");
+    unsubscribe();
+    await api.add("bell.wav", wood(), "file");
+
+    expect(events).toEqual(["empty", "mine", "empty"]);
+  });
+
+  it("lets inline samples() win over standIn, and keeps context lazy during listen()", async () => {
+    const inlineNames = new Set(["mine"]);
+    const seenContexts: Array<AudioContext | undefined> = [];
+    const { api, registered, context, contextCalls } = harness({
+      inline: (name) => inlineNames.has(name),
+      listenStub: async (_opts, ctx) => { seenContexts.push(ctx); return new ArrayBuffer(4); },
+      canListenStub: () => true,
+    });
+
+    // Inline `samples({ mine: 'data:...' })` is not clobbered by standIn or warned as missing.
+    expect(api.standIn(["mine"])).toBeNull();
+    expect(registered.has("mine")).toBe(false);
+    // Non-inline own names still get stood in for.
+    expect(api.standIn(["mine", "my_door"])).toMatch(/^"my_door" is a sound from the device/);
+    expect(registered.has("my_door")).toBe(true);
+
+    // listen() without onLevel does NOT touch the audio context; with onLevel it passes it.
+    expect(api.canListen()).toBe(true);
+    await api.listen({ seconds: 1 });
+    expect(contextCalls()).toBe(0);
+    await api.listen({ seconds: 1, onLevel: () => {} });
+    expect(contextCalls()).toBe(1);
+    expect(seenContexts).toEqual([undefined, context as unknown as AudioContext]);
   });
 });
 

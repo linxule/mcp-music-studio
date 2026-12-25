@@ -2,8 +2,8 @@
 import { getADSRValues, getParamADSR, getPitchEnvelope } from "superdough";
 import { audioOf, toneOf } from "../src/hearing/index";
 import { loadEngine } from "../src/strudel/engine";
-import { carried } from "./sounds/carry";
-import { browserKeep, listen, OwnSounds } from "./sounds/mine";
+import { carried } from "../src/strudel/sounds/carry";
+import { browserKeep, listen, OwnSounds } from "../src/strudel/sounds/mine";
 import { recording } from "../src/strudel/sounds/recording";
 
 const heard: string[] = [];
