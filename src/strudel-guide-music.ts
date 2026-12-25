@@ -205,7 +205,7 @@ kick; for conga, bongo, cowbell, woodblock, tambourine, cabasa and guiro take th
 They ring to their own end unless you set .clip(1) or .release(.2).
 
 ## Your own sounds (mine, my_*)
-The listener can load a file, record a few seconds from the microphone, or turn a score of ours into a sound.
+The listener can load an audio file or record a few seconds from the microphone.
 It stays on their device and is kept there. The first is called mine; each one after that takes my_<title>
 ("Kitchen door.wav" becomes my_kitchen_door). Use them in s() like any other sound, with no .bank():
 

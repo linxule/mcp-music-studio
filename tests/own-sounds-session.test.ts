@@ -278,6 +278,34 @@ describe("JamSession Durable Object end-to-end with own sounds", () => {
     const second = (await (await call("state")).json()) as { text: string };
     expect(second.text).toContain("Own sounds on the listener's device now:");
     expect(second.text).toContain("Nothing new since your last read.");
+
+    // A second screen joining with no sounds posts only `joined` (no empty `sounds` event),
+    // so screen 1's held sounds remain intact with no spurious "let go of".
+    now += 1000;
+    await call("events", {
+      method: "POST",
+      body: JSON.stringify({
+        client: "w2",
+        events: [{ n: 1, t: "joined", host: "claude.ai" }],
+      }),
+    });
+    const afterEmptyJoin = (await (await call("state")).json()) as { text: string };
+    expect(afterEmptyJoin.text).toContain('Own sounds on the listener\'s device now: "mine"');
+    expect(afterEmptyJoin.text).not.toContain("let go of");
+
+    // A second screen that DOES hold sounds still replaces the first's list (last-writer-wins).
+    now += 1000;
+    await call("events", {
+      method: "POST",
+      body: JSON.stringify({
+        client: "w3",
+        events: [{ n: 1, t: "sounds", list: [sampleSound({ name: "my_bell", title: "bell.wav" })] }],
+      }),
+    });
+    const afterNonEmptyJoin = (await (await call("state")).json()) as { text: string };
+    expect(afterNonEmptyJoin.text).toContain('Own sounds on the listener\'s device now: "my_bell"');
+    expect(afterNonEmptyJoin.text).toContain('loaded their own sound "my_bell"');
+    expect(afterNonEmptyJoin.text).toContain('let go of their own sound "mine"');
   });
 });
 
