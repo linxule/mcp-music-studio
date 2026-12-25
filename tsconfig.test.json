@@ -6,6 +6,5 @@
       "@typescript/lib-es2017/sharedmemory": ["./tests/ambient-test.d.ts"]
     }
   },
-  "include": ["src", "server.ts", "main.ts", "tests/**/*.ts"],
-  "exclude": ["tests/browser/**"]
+  "include": ["src", "server.ts", "main.ts", "tests/**/*.ts"]
 }
