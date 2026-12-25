@@ -77,7 +77,9 @@
   "scripts": {
     "build": "bun scripts/build.mjs",
     "test": "bunx vitest run",
+    "test:fast": "TEST_BUDGET=fast bunx vitest run",
     "test:watch": "bunx vitest",
+    "typecheck:tests": "bunx tsc --noEmit -p tsconfig.test.json",
     "watch": "cross-env INPUT=mcp-app.html vite build --watch",
     "serve": "bun --watch main.ts",
     "serve:stdio": "bun main.ts --stdio",

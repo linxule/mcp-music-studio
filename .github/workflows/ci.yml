@@ -26,6 +26,7 @@ jobs:
           node-version: "24"
       - run: bun install --frozen-lockfile
       - run: bun run build   # runs `tsc --noEmit` inline (no standalone typecheck script)
+      - run: bunx tsc --noEmit -p tsconfig.test.json
       - run: bunx vitest run
       - name: Typecheck the dev harness (studio, film, perform pages)
         run: bunx tsc --noEmit -p dev/tsconfig.studio.json

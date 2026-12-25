@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +10,7 @@ const NODE_BUILTINS = new Set(
   builtinModules.flatMap((m) => (m.startsWith("node:") ? [m, m.slice(5)] : [m, `node:${m}`])),
 );
 const FORBIDDEN_CORE_DOM_GLOBALS = new Set(["window", "document", "HTMLElement"]);
+const ISOLATION_REQUIRED_VI_METHODS = new Set(["mock", "doMock", "resetModules"]);
 
 interface BunTranspilerLike {
   scanImports(code: string): Array<{ path: string; kind: string }>;
@@ -286,6 +287,83 @@ function collectDomGlobalReferences(astRoot: unknown): string[] {
   return [...hits].sort();
 }
 
+/** Extract string literals from `const ISOLATED_TESTS = [...]` in `vitest.config.ts`. */
+function extractIsolatedTests(vitestConfigCode: string): string[] {
+  const parsed = parseSync("vitest.config.ts", vitestConfigCode);
+  for (const stmt of parsed.program.body as unknown as Array<Record<string, unknown>>) {
+    const decl =
+      stmt.type === "ExportNamedDeclaration" && stmt.declaration
+        ? (stmt.declaration as Record<string, unknown>)
+        : stmt;
+    if (decl.type !== "VariableDeclaration" || !Array.isArray(decl.declarations)) continue;
+    for (const rawDeclarator of decl.declarations as Array<Record<string, unknown>>) {
+      const id = rawDeclarator.id as Record<string, unknown> | undefined;
+      if (id?.type !== "Identifier" || id.name !== "ISOLATED_TESTS") continue;
+      let init = rawDeclarator.init as Record<string, unknown> | undefined;
+      while (init?.type === "TSAsExpression" || init?.type === "TSSatisfiesExpression") {
+        init = init.expression as Record<string, unknown> | undefined;
+      }
+      if (init?.type !== "ArrayExpression" || !Array.isArray(init.elements)) {
+        throw new Error("ISOLATED_TESTS in vitest.config.ts must be a static array literal");
+      }
+      return init.elements.map((el, idx) => {
+        const elem = el as Record<string, unknown> | null;
+        if (elem?.type !== "Literal" || typeof elem.value !== "string") {
+          throw new Error(
+            `ISOLATED_TESTS[${idx}] in vitest.config.ts must be a string literal`,
+          );
+        }
+        return elem.value;
+      });
+    }
+  }
+  throw new Error("Could not locate ISOLATED_TESTS declaration in vitest.config.ts");
+}
+
+/** Walk an ESTree AST for `vi.mock(...)`, `vi.doMock(...)`, or `vi.resetModules(...)` calls. */
+function collectVitestIsolationCalls(astRoot: unknown): string[] {
+  const hits = new Set<string>();
+
+  function visit(node: unknown): void {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item);
+      return;
+    }
+    const rec = node as Record<string, unknown>;
+    if (rec.type === "CallExpression") {
+      let callee = rec.callee as Record<string, unknown> | undefined;
+      if (callee?.type === "ChainExpression") {
+        callee = callee.expression as Record<string, unknown> | undefined;
+      }
+      if (callee?.type === "MemberExpression") {
+        const obj = callee.object as Record<string, unknown> | undefined;
+        const prop = callee.property as Record<string, unknown> | undefined;
+        const computed = callee.computed === true;
+        if (obj?.type === "Identifier" && obj.name === "vi") {
+          const methodName =
+            !computed && prop?.type === "Identifier" && typeof prop.name === "string"
+              ? prop.name
+              : computed && prop?.type === "Literal" && typeof prop.value === "string"
+                ? prop.value
+                : null;
+          if (methodName && ISOLATION_REQUIRED_VI_METHODS.has(methodName)) {
+            hits.add(`vi.${methodName}(`);
+          }
+        }
+      }
+    }
+
+    for (const [key, value] of Object.entries(rec)) {
+      if (key === "start" || key === "end" || key === "loc" || key === "range") continue;
+      visit(value);
+    }
+  }
+
+  visit(astRoot);
+  return [...hits].sort();
+}
+
 /** Find shortest transitive runtime import chain from `roots` to any target matching `isTarget`. */
 function findShortestImportChain(
   roots: readonly string[],
@@ -472,6 +550,53 @@ describe("architecture & layer DAG invariants", () => {
     ).toBeNull();
   });
 
+  it("Invariant 6: Vitest module-isolation integrity (every tests/**/*.test.ts calling vi.mock(, vi.doMock(, or vi.resetModules( is in ISOLATED_TESTS)", () => {
+    const vitestConfigCode = readFileSync(path.join(ROOT, "vitest.config.ts"), "utf8");
+    const isolatedList = extractIsolatedTests(vitestConfigCode);
+    expect(isolatedList.length).toBeGreaterThan(0);
+
+    const isolatedSet = new Set<string>();
+    const configIssues: string[] = [];
+    for (const entry of isolatedList) {
+      if (isolatedSet.has(entry)) {
+        configIssues.push(`duplicate entry in ISOLATED_TESTS: ${entry}`);
+      }
+      isolatedSet.add(entry);
+      if (!existsSync(path.join(ROOT, entry))) {
+        configIssues.push(`ISOLATED_TESTS entry does not exist on disk: ${entry}`);
+      }
+    }
+    expect(
+      configIssues,
+      configIssues.length > 0
+        ? `vitest.config.ts ISOLATED_TESTS issues:\n  ${configIssues.join("\n  ")}`
+        : undefined,
+    ).toEqual([]);
+
+    const testFiles = walkTsFiles(path.join(ROOT, "tests"))
+      .filter((rel) => rel.endsWith(".test.ts"))
+      .sort();
+    expect(testFiles.length).toBeGreaterThan(0);
+
+    const missingIsolation: string[] = [];
+    for (const rel of testFiles) {
+      const code = readFileSync(path.join(ROOT, rel), "utf8");
+      if (!/(?:mock|doMock|resetModules)/.test(code)) continue;
+      const parsed = parseSync(rel, code);
+      const calls = collectVitestIsolationCalls(parsed.program);
+      if (calls.length > 0 && !isolatedSet.has(rel)) {
+        missingIsolation.push(`${rel} calls ${calls.join(", ")} but is missing from ISOLATED_TESTS`);
+      }
+    }
+
+    expect(
+      missingIsolation,
+      missingIsolation.length > 0
+        ? `Unisolated Vitest module-mocking test suites:\n  ${missingIsolation.join("\n  ")}`
+        : undefined,
+    ).toEqual([]);
+  });
+
   it("detectors catch synthetic cycles, type-only imports, DOM globals, and transitive widget leaks", () => {
     const syntheticFiles = ["a.ts", "b.ts", "c.ts", "d.ts", "self.ts"];
     const syntheticEdges = new Map<string, readonly string[]>([
@@ -528,5 +653,24 @@ describe("architecture & layer DAG invariants", () => {
         (rel) => rel === "src/shared/tool-defs.ts",
       ),
     ).toEqual(["src/mcp-app.ts", "src/sheet/helper.ts", "src/shared/tool-defs.ts"]);
+
+    const mockAst = parseSync(
+      "mock-check.test.ts",
+      [
+        `// vi.mock("comment") and "vi.resetModules()" strings are ignored`,
+        `const text = "vi.doMock('x')";`,
+        `vi.mock("./mod.js", () => ({}));`,
+        `vi.doMock("./other.js");`,
+        `vi?.resetModules();`,
+      ].join("\n"),
+    );
+    expect(collectVitestIsolationCalls(mockAst.program)).toEqual([
+      "vi.doMock(",
+      "vi.mock(",
+      "vi.resetModules(",
+    ]);
+    expect(
+      extractIsolatedTests(`const ISOLATED_TESTS = ["tests/a.test.ts", "tests/b.test.ts"] as const;`),
+    ).toEqual(["tests/a.test.ts", "tests/b.test.ts"]);
   });
 });

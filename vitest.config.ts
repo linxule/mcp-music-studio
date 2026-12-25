@@ -38,6 +38,7 @@ if (
       "src/generated/raster-js.ts",
     ],
     [
+      "src/core",
       "src/score",
       "src/page",
       "src/stage/ink",
