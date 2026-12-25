@@ -36,6 +36,7 @@ export const INSTRUMENTS: readonly InstrumentName[] = [
   { name: "piano", program: 0, taken: true }, { name: "guitar", program: 24 }, { name: "harp", program: 46, taken: true, seat: -.35 },
   { name: "marimba", program: 12, taken: true }, { name: "xylophone", program: 13 }, { name: "glockenspiel", program: 9, taken: true }, { name: "timpani", program: 47, taken: true },
 ];
+export const RECORDED_INSTRUMENTS = INSTRUMENTS;
 
 /** Every name that one of them answers to, in small letters, as Strudel looks sounds up. */
 const BY_NAME = new Map(INSTRUMENTS.flatMap((it) => [[`${STUDIO_BANK}_${it.name}`, it] as const, ...(it.taken ? [] : [[it.name, it] as const])]));

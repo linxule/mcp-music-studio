@@ -62,6 +62,7 @@ export interface Instrument {
 }
 
 export const INSTRUMENTS: readonly Instrument[] = Object.values(all).flat();
+export const STAGE_INSTRUMENTS = INSTRUMENTS;
 const named = (kind: string): Instrument => INSTRUMENTS.find((i) => i.kind === kind)!;
 
 const OF = new Map(INSTRUMENTS.flatMap((i) => Object.keys(i.programs).map((p) => [Number(p), i] as const)));

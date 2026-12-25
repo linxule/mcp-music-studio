@@ -13,6 +13,8 @@
 // (via stage-runtime), and the validator's stub.
 // =============================================================================
 
+import { fnv1a32 } from "./safe-json.js";
+
 /** Workers AI text-to-speech model. English; 40 synthetic voices; MP3 out. */
 export const TTS_MODEL = "@cf/deepgram/aura-2-en";
 
@@ -57,19 +59,9 @@ export function normalizeTts(text: unknown, voice?: unknown): TtsRequest | { err
   return { text: clean, voice: v as TtsVoice };
 }
 
-/** FNV-1a, 32 bit, as 8 hex digits. Stable across runtimes, no crypto needed. */
-function fnv1a(input: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < input.length; i++) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return hash.toString(16).padStart(8, "0");
-}
-
 /** The sample name a line registers under: the same words in the same voice share one. */
 export function ttsSampleName({ text, voice }: TtsRequest): string {
-  return `${TTS_SAMPLE_PREFIX}${fnv1a(`${voice}\u0000${text}`)}`;
+  return `${TTS_SAMPLE_PREFIX}${fnv1a32(`${voice}\u0000${text}`)}`;
 }
 
 /** Where the rendered clip lives. */
