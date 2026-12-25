@@ -4,9 +4,8 @@
 // rebuilds a widget replays its tool input, and every fresh widget autoplayed.
 // =============================================================================
 
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
+import { createLifecycleController } from "../src/strudel-app/lifecycle-controller";
 import {
   AUTOPLAY_MEMORY_KEY,
   AUTOPLAY_MEMORY_MAX,
@@ -194,25 +193,90 @@ describe("withViewId", () => {
 
 // The sheet player's side of this is checked in a browser: scripts/verify-sheet.mjs.
 describe("the Strudel widget's wiring", () => {
-  const src = readFileSync(fileURLToPath(new URL("../src/strudel-app.ts", import.meta.url)), "utf8");
+  function mountWidget(store: KeyValueStore, options: { canSendMessage?: boolean } = {}) {
+    const editor = {
+      evaluate: vi.fn(async () => {}),
+      stop: vi.fn(),
+    };
+    const statuses: string[] = [];
+    const lifecycle = createLifecycleController({
+      store: () => store,
+      viewIdWaitMs: 50,
+      loadEditor: async () => editor,
+      getEditor: () => editor,
+      putCode: vi.fn(),
+      setStatus: (text) => statuses.push(text),
+      canMessage: () => options.canSendMessage ?? false,
+    });
+    return { lifecycle, editor, statuses };
+  }
 
-  it("feeds results to the channel and claims every tool input", () => {
-    expect(src).toMatch(/app\.ontoolresult = \(result\) => \{\s*viewIds\.put\(viewIdOf\(result\)\);/);
-    expect(src.slice(src.indexOf("app.ontoolinput = ")).slice(0, 900)).toMatch(
-      /const permit = claimAutoplay\(\s*autoplayMemory,\s*toolCallKey\(app\.getHostContext\(\)\?\.toolInfo\?\.id, args\),\s*viewIds\.take\(\),\s*\);/,
-    );
+  it("feeds results to the channel and claims every tool input", async () => {
+    const store = memoryStore();
+    const first = mountWidget(store);
+    const inputDone = first.lifecycle.onToolInput({ code: 's("bd*4")' }, 1);
+    first.lifecycle.onToolResult({ _meta: { viewUUID: "u-1" } });
+    await inputDone;
+    expect(first.editor.evaluate).toHaveBeenCalledExactlyOnceWith(true);
+
+    // Rebuilt widget sharing the store receives a replay of the same viewUUID: renders stopped.
+    const rebuilt = mountWidget(store);
+    rebuilt.lifecycle.onToolResult({ _meta: { viewUUID: "u-1" } });
+    await rebuilt.lifecycle.onToolInput({ code: 's("bd*4")' }, 1);
+    expect(rebuilt.editor.evaluate).not.toHaveBeenCalled();
+    expect(rebuilt.statuses.at(-1)).toBe("Ready");
+
+    // A fresh viewUUID autoplays even if JSON-RPC tool-call id 1 is reused on a new connection.
+    rebuilt.lifecycle.onToolResult({ _meta: { viewUUID: "u-2" } });
+    await rebuilt.lifecycle.onToolInput({ code: 's("bd*4")' }, 1);
+    expect(rebuilt.editor.evaluate).toHaveBeenCalledExactlyOnceWith(true);
   });
 
-  it("a cancel abandons waiting inputs, and a Play press during the wait wins", () => {
-    expect(src.slice(src.indexOf("app.ontoolcancelled = ")).slice(0, 200)).toContain("viewIds.abandon();");
-    expect(src).toContain("if (playPresses !== pressesAtRender) return;");
+  it("a cancel abandons waiting inputs, and a Play press during the wait wins", async () => {
+    const store = memoryStore();
+    const first = mountWidget(store);
+
+    // First input starts and is cancelled before its result arrives.
+    const cancelledRun = first.lifecycle.onToolInput({ code: 's("bd")' }, 1);
+    first.lifecycle.onToolCancelled({ reason: "cancelled" });
+    await cancelledRun;
+    expect(first.editor.evaluate).not.toHaveBeenCalled();
+
+    // Next call's viewUUID pairs with the next input (not leaked to the abandoned wait).
+    store.data.set(AUTOPLAY_MEMORY_KEY, JSON.stringify({ "view:already-played": 1 }));
+    const replayRun = first.lifecycle.onToolInput({ code: 's("hh")' }, 2);
+    first.lifecycle.onToolResult({ _meta: { viewUUID: "already-played" } });
+    await replayRun;
+    expect(first.editor.evaluate).not.toHaveBeenCalled();
+
+    // Play press during the wait for viewUUID wins: late permit stands down without restarting autoplay.
+    const second = mountWidget(store);
+    const slowInput = second.lifecycle.onToolInput({ code: 's("cp*4")' }, 3);
+    await Promise.resolve();
+    second.lifecycle.notePlayPress();
+    second.lifecycle.onToolResult({ _meta: { viewUUID: "fresh-after-press" } });
+    await slowInput;
+    expect(second.editor.evaluate).not.toHaveBeenCalled();
   });
 
-  it("evaluates only when permitted", () => {
-    expect(src).toMatch(/const mayAutoplay = autoplay !== false && \(permit \? await permit : true\);\s*if \(superseded\(\)\) return;/);
-    // One place begins to play without a press, and the permission stands before it.
-    const render = src.slice(src.indexOf("async function renderPattern("), src.indexOf('playBtn.addEventListener("click"'));
-    expect(render.match(/evaluate\((?!false)/g)).toHaveLength(1);
-    expect(render).toMatch(/if \(mayAutoplay && !early\) \{[^}]*evaluate\(true\);\s*\}/);
+  it("evaluates only when permitted", async () => {
+    const store = memoryStore();
+    const quietHost = mountWidget(store, { canSendMessage: true });
+
+    // Explicit autoplay: false never calls evaluate(true); quiet code previews lanes with evaluate(false).
+    quietHost.lifecycle.onToolResult({ _meta: { viewUUID: "no-auto-quiet" } });
+    await quietHost.lifecycle.onToolInput({ code: 's("bd hh")', autoplay: false }, 10);
+    expect(quietHost.editor.evaluate).toHaveBeenCalledExactlyOnceWith(false);
+
+    // Code with side effects (say/sing/initHydra/fetch) is not even run silently when autoplay is refused.
+    quietHost.editor.evaluate.mockClear();
+    quietHost.lifecycle.onToolResult({ _meta: { viewUUID: "no-auto-voiced" } });
+    await quietHost.lifecycle.onToolInput({ code: 'say("hello")', autoplay: false }, 11);
+    expect(quietHost.editor.evaluate).not.toHaveBeenCalled();
+
+    // Permitted autoplay calls evaluate(true) once.
+    quietHost.lifecycle.onToolResult({ _meta: { viewUUID: "permitted" } });
+    await quietHost.lifecycle.onToolInput({ code: 's("bd hh")' }, 12);
+    expect(quietHost.editor.evaluate).toHaveBeenCalledExactlyOnceWith(true);
   });
 });
