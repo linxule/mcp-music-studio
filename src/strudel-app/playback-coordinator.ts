@@ -206,14 +206,16 @@ export function createPlaybackCoordinator<TEditor = unknown>(
     if (readBlocked) ctrl.blocked = readBlocked();
   };
 
+  // The context is read only once the scheduler has started: reading it can build one.
   const getPlaybackState = (
     started = readStarted?.() ?? false,
-    ctxState = readAudioState?.(),
-  ): PlaybackState => playbackState(started, started ? ctxState : null);
+    ctxState?: string | null | undefined,
+  ): PlaybackState =>
+    playbackState(started, started ? (ctxState === undefined ? readAudioState?.() : ctxState) : null);
 
   const isAudioBlocked = (
     started = readStarted?.() ?? false,
-    ctxState = readAudioState?.(),
+    ctxState?: string | null | undefined,
   ): boolean => getPlaybackState(started, ctxState) === "audio-blocked";
 
   const applyBlocked = (
@@ -221,8 +223,7 @@ export function createPlaybackCoordinator<TEditor = unknown>(
     fallbackStarted?: boolean,
   ) => {
     const started = opts?.started ?? readStarted?.() ?? fallbackStarted ?? false;
-    const ctxState = opts?.audioState !== undefined ? opts.audioState : readAudioState?.();
-    ctrl.blocked = ctrl.playing && isAudioBlocked(started, ctxState);
+    ctrl.blocked = ctrl.playing && isAudioBlocked(started, opts?.audioState);
     setPlayState?.(ctrl.playing, ctrl.blocked);
     if (ctrl.playing) wake?.();
   };
@@ -322,6 +323,8 @@ export function createPlaybackCoordinator<TEditor = unknown>(
     pull();
     if (nextPlaying === ctrl.playing) return null;
     ctrl.playing = nextPlaying;
+    // Published before rest(): it asks whether anything still plays.
+    setPlayState?.(ctrl.playing, ctrl.blocked);
     const nobodyMisses = !nextPlaying && ((options.stopMissing ?? stopMissing)?.() ?? false);
     if (nextPlaying) watchAudio?.();
     rest?.();
@@ -376,9 +379,7 @@ export function createPlaybackCoordinator<TEditor = unknown>(
   ): StatusUpdate | null => {
     pull();
     const started = options.started ?? readStarted?.() ?? false;
-    const ctxState =
-      options.audioState !== undefined ? options.audioState : readAudioState?.();
-    const nextBlocked = ctrl.playing && isAudioBlocked(started, ctxState);
+    const nextBlocked = ctrl.playing && isAudioBlocked(started, options.audioState);
     if (nextBlocked === ctrl.blocked) return null;
     ctrl.blocked = nextBlocked;
     setPlayState?.(ctrl.playing, ctrl.blocked);

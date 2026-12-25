@@ -48,6 +48,8 @@ if (
       "src/strudel/score-plan.ts",
       "src/strudel/score-facts.ts",
       "src/sound/gm.ts",
+      "src/shared/theirs.ts",
+      "src/stage/pace.ts",
       "vendor/abc2svg",
       "scripts/build-reader.mjs",
       "scripts/build-engine.mjs",

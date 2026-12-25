@@ -356,7 +356,6 @@ export function createSheetLifecycleController(
     teardown() {
       intent++;
       disposed = true;
-      viewIds.abandon();
     },
 
     clearToolTitle() {

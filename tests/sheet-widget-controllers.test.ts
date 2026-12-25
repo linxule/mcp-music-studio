@@ -198,6 +198,19 @@ describe("SheetLifecycleController", () => {
     expect(lifecycle.canAutoplay(newer, 2, 2)).toBe(false);
   });
 
+  it("teardown leaves a pending autoplay claim unresolved, so a UUID-less remount of the same call still autoplays", async () => {
+    const store = memoryStore();
+    const args = { abcNotation: "X:1\nK:C\nCDEF|" };
+    const first = createSheetLifecycleController({ storage: () => store });
+    void first.claimInput("call-1", args, 200);
+    first.teardown();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(store.data.size).toBe(0);
+
+    const remount = createSheetLifecycleController({ storage: () => store });
+    expect(await remount.claimInput("call-1", args, 10)).toBe(true);
+  });
+
   it("streams partial inputs, salvages playable K:-complete drafts on cancel, and abandons pending viewUUIDs", async () => {
     const store = memoryStore();
     const lifecycle = createSheetLifecycleController({ storage: () => store });

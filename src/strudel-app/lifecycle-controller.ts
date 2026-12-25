@@ -241,7 +241,6 @@ export function createLifecycleController<TEditor extends LifecycleEditor = Life
     viewIds.abandon();
     ctrl.partialCode = "";
     boot = null;
-    ctrl.earlyPress = null;
     getEditor()?.stop();
     cancelStop?.(!(liveCode?.() ?? ctrl.code));
     const status = `Generation cancelled${params?.reason ? ` (${params.reason})` : ""}.`;
@@ -260,7 +259,6 @@ export function createLifecycleController<TEditor extends LifecycleEditor = Life
 
   const teardown = (): void => {
     overtake();
-    viewIds.abandon();
     ctrl.partialCode = "";
     boot = null;
     ctrl.earlyPress = null;

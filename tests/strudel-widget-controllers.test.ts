@@ -378,6 +378,71 @@ describe("LifecycleController", () => {
     expect(statuses2.at(-1)).toBe("Ready");
   });
 
+  it("keeps an early Play press across a cancelled generation, so the next pattern clears 'starting' and plays", async () => {
+    const load = deferred<LifecycleEditor>();
+    let ready = false;
+    let starting = false;
+    const presses: boolean[] = [];
+    const editor: LifecycleEditor = { evaluate: vi.fn(async () => {}), stop: vi.fn() };
+    const lifecycle = createLifecycleController({
+      loadEditor: async () => {
+        const ed = await load.promise;
+        ready = true;
+        return ed;
+      },
+      getEditor: () => (ready ? editor : null),
+      putCode: vi.fn(),
+      setStatus: vi.fn(),
+      setStarting: (on) => {
+        starting = on;
+      },
+      pressPlay: async (trusted) => {
+        presses.push(trusted);
+      },
+    });
+
+    const cancelled = lifecycle.renderPattern({ code: 's("bd*4")' });
+    starting = lifecycle.pressBeforeReady(true, starting);
+    lifecycle.onToolCancelled({ reason: "user stopped" });
+    expect(starting).toBe(true);
+    expect(lifecycle.earlyPress).toEqual({ trusted: true });
+
+    const next = lifecycle.renderPattern({ code: 's("hh*8")', autoplay: false });
+    load.resolve(editor);
+    await Promise.all([cancelled, next]);
+    expect(starting).toBe(false);
+    expect(presses).toEqual([true]);
+  });
+
+  it("teardown leaves a pending autoplay claim unresolved, so a UUID-less remount of the same call still autoplays", async () => {
+    const store = memoryStore();
+    const args = { code: 's("bd*4")' };
+    const first = createLifecycleController({
+      store: () => store,
+      loadEditor: () => new Promise<LifecycleEditor>(() => {}),
+      getEditor: () => null,
+      putCode: vi.fn(),
+      setStatus: vi.fn(),
+      viewIdWaitMs: 200,
+    });
+    void first.onToolInput(args, "call-1");
+    first.teardown();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(store.data.size).toBe(0);
+
+    const editor: LifecycleEditor = { evaluate: vi.fn(async () => {}), stop: vi.fn() };
+    const remount = createLifecycleController({
+      store: () => store,
+      loadEditor: async () => editor,
+      getEditor: () => editor,
+      putCode: vi.fn(),
+      setStatus: vi.fn(),
+      viewIdWaitMs: 10,
+    });
+    await remount.onToolInput(args, "call-1");
+    expect(editor.evaluate).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
   it("enforces canReplace live-buffer guard for studio edits and reports retryable boot failures", async () => {
     const statuses: Array<{ text: string; type?: StatusType }> = [];
     let bootCalls = 0;
@@ -620,6 +685,49 @@ describe("PlaybackCoordinator exhaustive & race transitions", () => {
         }
       }
     }
+  });
+
+  it("publishes the play state before rest() asks whether anything still plays", () => {
+    let published = true;
+    const seenByRest: boolean[] = [];
+    const coord = createPlaybackCoordinator({
+      playing: () => published,
+      setPlayState: (playing) => {
+        published = playing;
+      },
+      rest: () => {
+        seenByRest.push(published);
+      },
+    });
+    coord.followMusic(false, { started: false });
+    coord.followMusic(true, { started: true, audioState: "running" });
+    expect(seenByRest).toEqual([false, true]);
+  });
+
+  it("never reads the audio context while the scheduler is stopped (reading it can build one)", () => {
+    const audioState = vi.fn(() => "suspended");
+    let started = false;
+    let playing = false;
+    const coord = createPlaybackCoordinator({
+      playing: () => playing,
+      setPlayState: (next) => {
+        playing = next;
+      },
+      started: () => started,
+      audioState,
+    });
+    coord.updatePlayState(true);
+    coord.syncAudioState();
+    coord.followMusic(false);
+    coord.updatePlayState(false);
+    expect(coord.playbackState()).toBe("stopped");
+    expect(coord.isAudioBlocked()).toBe(false);
+    expect(audioState).not.toHaveBeenCalled();
+
+    started = true;
+    coord.updatePlayState(true);
+    expect(audioState).toHaveBeenCalled();
+    expect(coord.blocked).toBe(true);
   });
 
   it("gates blocked audio status, preserves gesture latch across capture unlock, and restores held status", () => {

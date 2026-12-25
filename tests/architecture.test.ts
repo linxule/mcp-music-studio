@@ -657,11 +657,16 @@ describe("architecture & layer DAG invariants", () => {
     const sheetRoots = codebase.files.filter(
       (rel) => rel === "src/mcp-app.ts" || rel.startsWith("src/sheet/"),
     );
+    // vite.config.ts's `apart` resolveId rewrite pulls src/strudel/fetched.ts into the strudel widget.
     const strudelRoots = codebase.files.filter(
-      (rel) => rel === "src/strudel-app.ts" || rel.startsWith("src/strudel-app/"),
+      (rel) =>
+        rel === "src/strudel-app.ts" ||
+        rel.startsWith("src/strudel-app/") ||
+        rel === "src/strudel/fetched.ts",
     );
     expect(sheetRoots).toContain("src/mcp-app.ts");
     expect(strudelRoots).toContain("src/strudel-app.ts");
+    expect(strudelRoots).toContain("src/strudel/fetched.ts");
 
     for (const [label, edges] of [
       ["runtime", codebase.runtimeEdges],
