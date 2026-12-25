@@ -1,13 +1,19 @@
 import fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MAX_SOURCE_CHARS } from "../src/shared/input-bounds";
-import type { SessionSound } from "../src/shared/session";
+import {
+  describeSession,
+  ingestWidgetBatch,
+  newSession,
+  type SessionSound,
+} from "../src/shared/session";
 import {
   applyCarryLine,
   CARRY_HEADROOM,
   CARRY_MAX_ROOM,
   carryRoom,
   createOwnSoundsPanel,
+  createOwnSoundsSessionLog,
   findOwnNames,
   formatCarryReport,
   formatOwnSoundChangeReport,
@@ -127,9 +133,9 @@ describe("carry-in-code helpers and MAX_SOURCE_CHARS ceiling", () => {
   });
 
   it("prepends the carry line and never exceeds MAX_SOURCE_CHARS", () => {
-    expect(applyCarryLine('s("mine*4")', "mine", untunedLine)).toBe(`${untunedLine}\ns("mine*4")`);
+    expect(applyCarryLine('s("mine*4")', "mine", untunedLine)).toBe(`${untunedLine};\ns("mine*4")`);
     expect(applyCarryLine(`${untunedLine}\nnote("c3 e3").s("mine")`, "mine", tunedLine)).toBe(
-      `${tunedLine}\nnote("c3 e3").s("mine")`,
+      `${tunedLine};\nnote("c3 e3").s("mine")`,
     );
     expect(applyCarryLine("", "mine", untunedLine)).toBe(untunedLine);
 
@@ -891,5 +897,136 @@ describe("tactile UI (createOwnSoundsPanel & controls visibility)", () => {
     expect(fake.restoreCalls()).toBe(1);
     expect(fake.standInCalls).toEqual([["mine"]]);
     panel.dispose();
+  });
+
+  it("F5: resolves prepareFor quietly when disposed while restore() is still pending", async () => {
+    installStubDom();
+    const mount = new StubNode("div");
+    const dropTarget = new StubNode("main");
+    const panel = createOwnSoundsPanel({
+      mount: mount as unknown as HTMLElement,
+      dropTarget: dropTarget as unknown as HTMLElement,
+      getCode: () => 's("mine*4")',
+      getSelection: () => null,
+      applyEdit: vi.fn(),
+      reportToModel: vi.fn(),
+      onSessionSounds: vi.fn(),
+      watchPage: false,
+      restoreTimeoutMs: 5000,
+    });
+
+    let resolveRestore!: (list: OwnSound[]) => void;
+    const fake = makeFakeOwnApi({
+      restorePromise: new Promise<OwnSound[]>((resolve) => {
+        resolveRestore = resolve;
+      }),
+    });
+    panel.attach(fake.api);
+
+    // Start prepareFor while restore is pending, then dispose before restore resolves.
+    const pending = panel.prepareFor('s("mine*4")');
+    panel.dispose();
+    resolveRestore([]);
+
+    await expect(pending).resolves.toBeUndefined();
+    expect(fake.standInCalls).toEqual([]);
+    expect(mount.querySelector("#own-notice")!.textContent).toBe("");
+  });
+
+  it("F6: does not log an empty initial list on session join, while logging held joins and later removals", async () => {
+    installStubDom();
+    const sent: SessionSound[][] = [];
+    const sync = createOwnSoundsSessionLog((list) => sent.push(list));
+    const door: SessionSound = {
+      name: "mine",
+      title: "door.wav",
+      seconds: 0.8,
+      pitch: 48,
+      cuts: 4,
+      from: "file",
+      line: 's("mine")',
+    };
+
+    // Empty screen joining a session sends nothing (and repeated empty publishes stay silent).
+    sync.reset([]);
+    sync.publish([]);
+    expect(sent).toEqual([]);
+
+    // Adding then removing a sound publishes both transitions.
+    sync.publish([door]);
+    sync.publish([]);
+    expect(sent).toEqual([[door], []]);
+
+    // Joining a session when this screen already holds sounds logs them at once.
+    sent.length = 0;
+    sync.reset([door]);
+    expect(sent).toEqual([[door]]);
+    sync.publish([]);
+    expect(sent).toEqual([[door], []]);
+
+    // End-to-end two-screen state transition with createOwnSoundsPanel + SessionData:
+    // Screen 1 holds `mine`; Screen 2 joins with no sounds and must not make describeSession
+    // claim the listener let go of `mine`.
+    const data = newSession("abcdefghijklmnop", 0);
+    let seq1 = 0;
+    let seq2 = 0;
+    const mount1 = new StubNode("div");
+    const drop1 = new StubNode("main");
+    const sync1 = createOwnSoundsSessionLog((list) => {
+      ingestWidgetBatch(data, [{ n: ++seq1, t: "sounds", list }], 1000, "screen-1");
+    });
+    const panel1 = createOwnSoundsPanel({
+      mount: mount1 as unknown as HTMLElement,
+      dropTarget: drop1 as unknown as HTMLElement,
+      getCode: () => 's("mine*4")',
+      getSelection: () => null,
+      applyEdit: vi.fn(),
+      reportToModel: vi.fn(),
+      onSessionSounds: (list) => sync1.publish(list),
+      watchPage: false,
+    });
+    const api1 = makeFakeOwnApi({ restorePromise: Promise.resolve([soundFixture()]) });
+    panel1.attach(api1.api);
+    await panel1.prepareFor('s("mine*4")');
+    sync1.reset(panel1.sessionSounds());
+    expect(describeSession(data, 1500)).toContain('Own sounds on the listener\'s device now: "mine"');
+    data.readSeq = data.seq;
+
+    const mount2 = new StubNode("div");
+    const drop2 = new StubNode("main");
+    const screen2Events: SessionSound[][] = [];
+    const sync2 = createOwnSoundsSessionLog((list) => {
+      screen2Events.push(list);
+      ingestWidgetBatch(data, [{ n: ++seq2, t: "sounds", list }], 2000, "screen-2");
+    });
+    const panel2 = createOwnSoundsPanel({
+      mount: mount2 as unknown as HTMLElement,
+      dropTarget: drop2 as unknown as HTMLElement,
+      getCode: () => 's("mine*4")',
+      getSelection: () => null,
+      applyEdit: vi.fn(),
+      reportToModel: vi.fn(),
+      onSessionSounds: (list) => sync2.publish(list),
+      watchPage: false,
+    });
+    // Screen 2 joins before restore and then restores an empty IndexedDB.
+    sync2.reset(panel2.sessionSounds());
+    const api2 = makeFakeOwnApi({ restorePromise: Promise.resolve([]) });
+    panel2.attach(api2.api);
+    await panel2.prepareFor('s("mine*4")');
+
+    expect(screen2Events).toEqual([]);
+    const afterSecondJoin = describeSession(data, 2500);
+    expect(afterSecondJoin).toContain('Own sounds on the listener\'s device now: "mine"');
+    expect(afterSecondJoin).not.toContain("let go of");
+
+    // When Screen 1 actually removes `mine`, the empty list IS logged and reported.
+    await api1.api.remove("mine");
+    const afterRealRemove = describeSession(data, 3000);
+    expect(afterRealRemove).not.toContain("Own sounds on the listener's device now:");
+    expect(afterRealRemove).toContain('let go of their own sound "mine"');
+
+    panel1.dispose();
+    panel2.dispose();
   });
 });

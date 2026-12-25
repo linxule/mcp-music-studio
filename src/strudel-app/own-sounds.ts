@@ -170,7 +170,8 @@ export function carryRoom(code: string, name: string): number {
 /** Replace any previous carry line for `name` and prepend the new `line`. */
 export function applyCarryLine(code: string, name: string, line: string): string {
   const rest = stripCarryLine(code, name);
-  return rest ? `${line}\n${rest}` : line;
+  if (!rest) return line;
+  return `${line.endsWith(";") ? line : `${line};`}\n${rest}`;
 }
 
 /** Empty/whitespace code → starter `line`; non-empty → `s("<name>")` at cursor/selection. */
@@ -271,6 +272,28 @@ const sameSound = (a: OwnSound, b: OwnSound): boolean =>
   a.name === b.name && a.title === b.title && a.from === b.from && a.seconds === b.seconds &&
   a.pitch === b.pitch && a.cuts.length === b.cuts.length && a.line === b.line;
 
+/**
+ * Tracks the own-sounds list last sent to a live session so an empty joining screen
+ * does not overwrite another device's held sounds, while non-empty joins and later
+ * add/remove transitions still log.
+ */
+export function createOwnSoundsSessionLog(send: (list: SessionSound[]) => void) {
+  let last = JSON.stringify([]);
+  const publish = (list: SessionSound[]): void => {
+    const key = JSON.stringify(list);
+    if (key === last) return;
+    last = key;
+    send(list);
+  };
+  return {
+    reset(initial: SessionSound[] = []): void {
+      last = JSON.stringify([]);
+      publish(initial);
+    },
+    publish,
+  };
+}
+
 // ------------------------------------------------------------------ tactile UI
 
 export interface OwnSoundsHost {
@@ -323,6 +346,7 @@ export function createOwnSoundsPanel(host: OwnSoundsHost): OwnSoundsPanel {
   let api: OwnSoundsApi | null = null;
   let unsubscribe: (() => void) | null = null;
   let restorePromise: Promise<void> | null = null;
+  let finishRestore: (() => void) | null = null;
   let restoring = false, warnedNotKept = false, recordingBusy = false, disposed = false;
   let prevSounds = new Map<string, OwnSound>();
   let lastStandInNotice = "", lastReportedChange = "";
@@ -582,6 +606,9 @@ export function createOwnSoundsPanel(host: OwnSoundsHost): OwnSoundsPanel {
 
   return {
     attach(nextApi: OwnSoundsApi): void {
+      if (disposed) return;
+      finishRestore?.();
+      finishRestore = null;
       unsubscribe?.();
       api = nextApi;
       prevSounds = new Map(api.list().map((s) => [s.name, s]));
@@ -589,7 +616,7 @@ export function createOwnSoundsPanel(host: OwnSoundsHost): OwnSoundsPanel {
       repaint();
       restoring = true;
       const settled = api.restore().catch(() => [] as OwnSound[]).then(() => {
-        restoring = false;
+        if (api === nextApi) restoring = false;
         if (api === nextApi && !disposed) {
           prevSounds = new Map(api.list().map((s) => [s.name, s]));
           repaint();
@@ -599,14 +626,23 @@ export function createOwnSoundsPanel(host: OwnSoundsHost): OwnSoundsPanel {
       let timeout: ReturnType<typeof setTimeout> | undefined;
       restorePromise = Promise.race([
         settled,
-        new Promise<void>((resolve) => { timeout = setTimeout(() => { restoring = false; resolve(); }, restoreTimeoutMs); }),
+        new Promise<void>((resolve) => {
+          const done = () => {
+            if (api === nextApi) restoring = false;
+            resolve();
+          };
+          finishRestore = done;
+          timeout = setTimeout(done, restoreTimeoutMs);
+        }),
       ]).finally(() => { if (timeout !== undefined) clearTimeout(timeout); });
     },
 
     async prepareFor(code: string): Promise<void> {
-      if (!api) return;
+      if (!api || disposed) return;
       await restorePromise;
-      const names = findOwnNames(code), sentence = names.length ? api.standIn(names) : null;
+      const current = api;
+      if (!current || disposed) return;
+      const names = findOwnNames(code), sentence = names.length ? current.standIn(names) : null;
       if (sentence) {
         if (sentence !== lastStandInNotice) setNotice((lastStandInNotice = sentence));
       } else if (lastStandInNotice) {
@@ -627,6 +663,8 @@ export function createOwnSoundsPanel(host: OwnSoundsHost): OwnSoundsPanel {
       unsubscribe = null;
       for (const cleanup of cleanups.splice(0)) cleanup();
       api = null;
+      finishRestore?.();
+      finishRestore = null;
     },
   };
 }

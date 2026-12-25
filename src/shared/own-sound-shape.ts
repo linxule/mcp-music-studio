@@ -23,6 +23,17 @@ export const SESSION_SOUND_NAME_CHARS = 40;
 export const SESSION_SOUND_TITLE_CHARS = 80;
 export const SESSION_SOUND_LINE_CHARS = 160;
 const SOUND_SOURCES = new Set(["file", "microphone", "score"]);
+const AUDIO_DATA_URI_RE =
+  /(data:audio\/[a-z0-9.+-]+(?:[ \t]*;[ \t]*(?!base64,)[^;,'"`\s)=]+(?:=(?:[^;,'"`\s)]+|"[^"\r\n;]*"))?)*[ \t]*;[ \t]*base64,)([A-Za-z0-9+/=_-]+)/gi;
+
+/**
+ * Replace inline `data:audio/...;base64,<payload>` runs with an elided length marker so carried
+ * recordings stay out of session logs, chat messages, and model context while keeping the rest of
+ * the code intact. Non-audio data URIs and empty or non-base64 payloads are left untouched.
+ */
+export function withoutSoundData(code: string): string {
+  return code.replace(AUDIO_DATA_URI_RE, (_match, head: string, payload: string) => `${head}…(${payload.length} chars)`);
+}
 
 /** One of the listener's own sounds on their device, bounded for session/studio state. */
 export interface SessionSound {

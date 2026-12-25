@@ -31,13 +31,14 @@ import {
   SESSION_SOUND_LINE_CHARS,
   SESSION_SOUND_NAME_CHARS,
   SESSION_SOUND_TITLE_CHARS,
+  withoutSoundData,
   type SessionSound,
 } from "./own-sound-shape.js";
 import { clampShareNumber } from "./share-url.js";
 import { oneLine as cleaned, quoted, theirs } from "./theirs.js";
 import { isVisualPreset } from "./visual-presets.js";
 
-export { coerceSessionSounds, midiToNoteName, SESSION_MAX_SOUNDS, type SessionSound };
+export { coerceSessionSounds, midiToNoteName, SESSION_MAX_SOUNDS, withoutSoundData, type SessionSound };
 
 export const SESSION_ID_RE = /^[a-z2-7]{16}$/;
 const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
@@ -166,7 +167,11 @@ export type SessionEvent =
   | { seq: number; at: number; t: "pass"; cycle: number | null }
   | { seq: number; at: number; t: "control"; name: string; kind: string; value: number | [number, number]; cycle: number | null; source?: string }
   | { seq: number; at: number; t: "controls"; list: ControlState[] }
-  /** Snapshot of the listener's own sounds held on their device (compacted: older ones dropped). */
+  /**
+   * Snapshot of the listener's own sounds held on their device (compacted: older ones dropped).
+   * Last-writer-wins with no device identity: an empty joining screen stays silent, but a second
+   * screen that holds sounds still replaces the first's list.
+   */
   | { seq: number; at: number; t: "sounds"; list: SessionSound[] }
   | { seq: number; at: number; t: "update"; rev: number; quantize: number }
   /** The player picked the bar an update lands on (sent before it waits for it). */
@@ -518,7 +523,7 @@ export function coerceEvents(raw: unknown, max = SESSION_MAX_EVENTS): NewEvent[]
         break;
       }
       case "report": {
-        const t = text(e.text);
+        const t = text(typeof e.text === "string" ? withoutSoundData(e.text) : e.text);
         if (t) out.push({ t: "report", text: t });
         break;
       }
@@ -528,8 +533,16 @@ export function coerceEvents(raw: unknown, max = SESSION_MAX_EVENTS): NewEvent[]
         break;
       }
       case "edit": {
-        const code = typeof e.code === "string" ? e.code.slice(0, SESSION_MAX_CODE_CHARS) : null;
-        if (code !== null) out.push({ t: "edit", cycle: finite(e.cycle), code, chars: code.length });
+        const rawCode = typeof e.code === "string" ? e.code.slice(0, SESSION_MAX_CODE_CHARS) : null;
+        if (rawCode !== null) {
+          const code = withoutSoundData(rawCode);
+          const reported = finite(e.chars);
+          const chars =
+            reported !== null && reported >= rawCode.length
+              ? Math.min(SESSION_MAX_CODE_CHARS, Math.floor(reported))
+              : rawCode.length;
+          out.push({ t: "edit", cycle: finite(e.cycle), code, chars });
+        }
         break;
       }
       case "applied": {
@@ -540,8 +553,8 @@ export function coerceEvents(raw: unknown, max = SESSION_MAX_EVENTS): NewEvent[]
           rev,
           ok: e.ok === true,
           cycle: finite(e.cycle),
-          error: text(e.error, 600) ?? undefined,
-          report: text(e.report) ?? undefined,
+          error: text(typeof e.error === "string" ? withoutSoundData(e.error) : e.error, 600) ?? undefined,
+          report: text(typeof e.report === "string" ? withoutSoundData(e.report) : e.report) ?? undefined,
         });
         break;
       }
@@ -916,7 +929,7 @@ export function describeSession(data: SessionData, now: number, since = data.rea
           ? applied.cycle === null
             ? describeLoadedStopped(data, applied, now)
             : `Your latest update (rev ${applied.rev}) applied at cycle ${cyc(applied.cycle)}.`
-          : `Your latest update (rev ${applied.rev}) FAILED in the widget: ${quoted(applied.error ?? "unknown error", 300)} — the previous pattern kept playing.`
+          : `Your latest update (rev ${applied.rev}) FAILED in the widget: ${quoted(withoutSoundData(applied.error ?? "unknown error"), 300)} — the previous pattern kept playing.`
         : (() => {
             const sched = [...data.events]
               .reverse()
@@ -1062,26 +1075,31 @@ export function describeSession(data: SessionData, now: number, since = data.rea
       case "joined":
         lines.push(`- a player joined (${[e.host, e.platform].flatMap((x) => (x ? [theirs(x)] : [])).join(" · ") || "unknown host"}).`);
         break;
-      case "report":
+      case "report": {
         // The widget repeats itself across re-renders; one line per distinct report.
-        if (reports.has(e.text)) break;
-        reports.add(e.text);
-        lines.push(`- widget report: ${quoted(e.text, SESSION_MAX_TEXT_CHARS)}`);
+        const safeText = withoutSoundData(e.text);
+        if (reports.has(safeText)) break;
+        reports.add(safeText);
+        lines.push(`- widget report: ${quoted(safeText, SESSION_MAX_TEXT_CHARS)}`);
         break;
+      }
       case "update":
         lines.push(
           `- you queued rev ${e.rev}` + (e.quantize ? ` for the next multiple of ${e.quantize} cycle${e.quantize === 1 ? "" : "s"}.` : " to apply now."),
         );
         break;
-      case "applied":
+      case "applied": {
+        const safeReport = e.report ? withoutSoundData(e.report) : undefined;
+        const safeError = withoutSoundData(e.error ?? "unknown error");
         lines.push(
           e.ok
             ? e.cycle === null
-              ? `- rev ${e.rev} ${ARRIVED_STOPPED}${e.report ? ` (${quoted(e.report, SESSION_MAX_TEXT_CHARS)})` : "."}`
-              : `- rev ${e.rev} applied at cycle ${cyc(e.cycle)}${e.report ? `: ${quoted(e.report, SESSION_MAX_TEXT_CHARS)}` : "."}`
-            : `- rev ${e.rev} failed: ${quoted(e.error ?? "unknown error", 300)} (the previous pattern kept playing).`,
+              ? `- rev ${e.rev} ${ARRIVED_STOPPED}${safeReport ? ` (${quoted(safeReport, SESSION_MAX_TEXT_CHARS)})` : "."}`
+              : `- rev ${e.rev} applied at cycle ${cyc(e.cycle)}${safeReport ? `: ${quoted(safeReport, SESSION_MAX_TEXT_CHARS)}` : "."}`
+            : `- rev ${e.rev} failed: ${quoted(safeError, 300)} (the previous pattern kept playing).`,
         );
         break;
+      }
       case "edit":
         lines.push(
           `- ${atCycle(e.cycle)}: the human edited the code and ran it (${e.chars} chars)` +
@@ -1130,7 +1148,7 @@ export function describeSession(data: SessionData, now: number, since = data.rea
     }
   }
   if (lastEdit && lastEdit.t === "edit" && lastEdit.code) {
-    lines.push("", "The human's code as they last ran it:", "```js", lastEdit.code, "```");
+    lines.push("", "The human's code as they last ran it:", "```js", withoutSoundData(lastEdit.code), "```");
   }
   return lines.join("\n");
 }

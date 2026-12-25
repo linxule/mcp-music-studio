@@ -17,7 +17,7 @@ import {
 import {
   initMissingSounds, noteFetchedSound, noteMissingSound, noteProblem, noteUnfetchedSound, resetMissingSounds, stopMissingSounds, cancelMissingSoundReport,
 } from "./strudel-app/missing-sounds";
-import { createOwnSoundsPanel } from "./strudel-app/own-sounds";
+import { createOwnSoundsPanel, createOwnSoundsSessionLog } from "./strudel-app/own-sounds";
 import {
   initRecording, startRecording, stopRecording, handleDownload, teardownRecording, disconnectRecordingTap,
   canRecordVideo, noteSetlistChange, paintVideoFrameAfterHydraTick, noteSounds,
@@ -61,7 +61,7 @@ import { createBrowserStageEnv, createStage } from "./shared/stage-runtime";
 import { describeSung } from "./shared/sing";
 import { DEFAULT_SHARE_ORIGIN } from "./shared/share-url";
 import { SessionClient, type ApplyOutcome, type SessionStatus } from "./session-client";
-import { SESSION_ID_RE, type QueuedPattern } from "./shared/session";
+import { SESSION_ID_RE, withoutSoundData, type QueuedPattern } from "./shared/session";
 import { COMBINERS, Listener, Reading, type Trace } from "./lanes";
 import { rewrite } from "./lanes/editor";
 import { LanesView } from "./lanes/view";
@@ -118,7 +118,6 @@ let companion: ReturnType<typeof installStrudelCompanion> | undefined;
 let canSendMessage = false;
 let lastLoggedEdit = "";
 let lastControlSurface = "";
-let lastOwnSounds = "";
 let sessionStatus: SessionStatus = "connecting";
 let claudeListening = false;
 let ownBeats = 120;
@@ -788,36 +787,35 @@ function sayOnce(sensor: "tilt" | "mic", state: { state: string; detail?: string
 async function evaluate(play = true, { at, signal, own: another }: Omit<RunOptions, "play"> = {}): Promise<Ran> {
   const code = getLiveCode(), generation = lifecycle.generation;
   const { byPress, who, brings, signal: own, over } = playback.beginEval({ signal, own: another });
-  if (!engine || !text) {
+  let ran: Ran;
+  try {
+    if (!engine || !text) return { mistake: null, arrived: false };
+    companion?.stop();
+    dress(code);
+    resetMissingSounds();
+    await ownSounds.prepareFor(code);
+    if (own.aborted) return { mistake: null, arrived: false };
+    ran = await run({
+      engine, stage, listener,
+      listening: LISTENING,
+      voice(voicedCode) {
+        if (!/\b(?:say|sing)\s*\(/.test(voicedCode)) return null;
+        setStatus("loading the voice…", "normal");
+        return stageSpeechReady(SAY_PRELOAD_TIMEOUT_MS);
+      },
+      arrived(next, trace, from) {
+        playback.noteArrived(next, code, who);
+        resetMissingSounds();
+        noteHumanEdit(code);
+        pruneDrawLayers(code);
+        text!.show(next);
+        showLanes(next, trace, from);
+        logControlSurface();
+      },
+    }, code, { play, at, own: brings, signal: own });
+  } finally {
     over();
-    return { mistake: null, arrived: false };
   }
-  companion?.stop();
-  dress(code);
-  resetMissingSounds();
-  await ownSounds.prepareFor(code);
-  if (own.aborted) {
-    over();
-    return { mistake: null, arrived: false };
-  }
-  const ran = await run({
-    engine, stage, listener,
-    listening: LISTENING,
-    voice(voicedCode) {
-      if (!/\b(?:say|sing)\s*\(/.test(voicedCode)) return null;
-      setStatus("loading the voice…", "normal");
-      return stageSpeechReady(SAY_PRELOAD_TIMEOUT_MS);
-    },
-    arrived(next, trace, from) {
-      playback.noteArrived(next, code, who);
-      resetMissingSounds();
-      noteHumanEdit(code);
-      pruneDrawLayers(code);
-      text!.show(next);
-      showLanes(next, trace, from);
-      logControlSurface();
-    },
-  }, code, { play, at, own: brings, signal: own }).finally(over);
   if (own.aborted && !ran.arrived) return ran;
   if (ran.mistake) reportEvaluation(code, asError(ran.mistake));
   if (!ran.arrived) return ran;
@@ -943,7 +941,7 @@ controls.send.addEventListener("click", () => {
     controls.send,
     null,
     async () => {
-      await sendWidgetMessage(app, "Here's my edited Strudel pattern:\n```\n" + code + "\n```");
+      await sendWidgetMessage(app, "Here's my edited Strudel pattern:\n```\n" + withoutSoundData(code) + "\n```");
       setStatus("sent");
     },
     (err) => setStatus(`Send failed: ${errorMessage(err)}`, "error"),
@@ -1075,12 +1073,13 @@ function logControlSurface(): void {
   widgetState.session?.log({ t: "controls", list }, true);
 }
 
+const ownSoundsSession = createOwnSoundsSessionLog((list) => {
+  widgetState.session?.log({ t: "sounds", list }, true);
+});
+
 function logOwnSounds(list = ownSounds.sessionSounds()): void {
   if (!widgetState.session) return;
-  const key = JSON.stringify(list);
-  if (key === lastOwnSounds) return;
-  lastOwnSounds = key;
-  widgetState.session.log({ t: "sounds", list }, true);
+  ownSoundsSession.publish(list);
 }
 
 function noteHumanEdit(code: string): void {
@@ -1088,8 +1087,9 @@ function noteHumanEdit(code: string): void {
   if (code.trim() === lifecycle.programmaticCode.trim() || code === lastLoggedEdit) return;
   lastLoggedEdit = code;
   const cycle = stageEnv.audibleCycle();
-  widgetState.session.log({ t: "edit", cycle, code, chars: code.length }, true);
-  noteSetlistChange({ by: "you", cycle, code });
+  const safeCode = withoutSoundData(code);
+  widgetState.session.log({ t: "edit", cycle, code: safeCode, chars: code.length }, true);
+  noteSetlistChange({ by: "you", cycle, code: safeCode });
 }
 
 function startSession(id: string, origin: string, startRev = 0): void {
@@ -1125,11 +1125,10 @@ function startSession(id: string, origin: string, startRev = 0): void {
     caps: Object.keys(app.getHostCapabilities() ?? {}),
     widget: VERSION,
   });
-  if (widgetState.lastReportText) widgetState.session!.log({ t: "report", text: widgetState.lastReportText }, true);
+  if (widgetState.lastReportText) widgetState.session!.log({ t: "report", text: withoutSoundData(widgetState.lastReportText) }, true);
   lastControlSurface = "";
   logControlSurface();
-  lastOwnSounds = "";
-  logOwnSounds();
+  ownSoundsSession.reset(ownSounds.sessionSounds());
   const remembered = stage.remembered();
   if (remembered.length) widgetState.session!.rememberedState(remembered);
 }
@@ -1143,7 +1142,7 @@ async function applySessionPattern(pattern: QueuedPattern): Promise<ApplyOutcome
     { onQueued: (boundary) => widgetState.session?.log({ t: "scheduled", rev: pattern.rev, boundary }, true) },
     pattern.code,
   );
-  if (outcome.ok) noteSetlistChange({ by: "claude", rev: pattern.rev, cycle: outcome.cycle, code });
+  if (outcome.ok) noteSetlistChange({ by: "claude", rev: pattern.rev, cycle: outcome.cycle, code: withoutSoundData(code) });
   return outcome;
 }
 
@@ -1300,8 +1299,9 @@ const studioSession = createStudioSession({
         text: `swap-pattern (a tool on the user's page) swapped new code in${outcome.cycle !== null ? ` at cycle ${outcome.cycle.toFixed(1)}` : ""}.`,
       });
       lastLoggedEdit = code;
-      widgetState.session.log({ t: "edit", cycle: outcome.cycle, code, chars: code.length }, true);
-      noteSetlistChange({ by: "tool", cycle: outcome.cycle, code });
+      const safeCode = withoutSoundData(code);
+      widgetState.session.log({ t: "edit", cycle: outcome.cycle, code: safeCode, chars: code.length }, true);
+      noteSetlistChange({ by: "tool", cycle: outcome.cycle, code: safeCode });
     }
     return outcome;
   },
