@@ -155,4 +155,34 @@ describe("reporting module live state", () => {
     await vi.advanceTimersByTimeAsync(500);
     expect(updateModelContext).toHaveBeenCalledOnce();
   });
+
+  it("includes ownSoundsNote in reportEvaluation when non-empty and omits it otherwise", async () => {
+    const reports = await import("../src/strudel-app/reports");
+    const state = await import("../src/strudel-app/state");
+    const updateModelContext = vi.fn(async () => ({}));
+    let ownNote = "";
+    const fakePiece = { pattern: { queryArc: () => [{}] } } as any;
+    reports.initReports({
+      app: { updateModelContext } as any,
+      piece: () => fakePiece,
+      currentPlaybackState: () => "playing",
+      isSchedulerStarted: () => true,
+      followAudio: vi.fn(),
+      renderPlayButton: vi.fn(),
+      updatePlayState: () => state.setIsPlaying(true),
+      setStatus: vi.fn(),
+      showPlayingStatus: vi.fn(),
+      sensorNotes: () => "",
+      singNote: () => "",
+      ownSoundsNote: () => ownNote,
+    });
+    state.setCanUpdateModelContext(true);
+
+    reports.reportEvaluation('s("bd*4")', null);
+    expect(state.lastReportText).toBe("Strudel widget: playing (visuals: none)");
+
+    ownNote = 'own sounds on the listener\'s device: mine (file "door.wav", 0.8 s, pitched C3)';
+    reports.reportEvaluation('s("mine*4")', null);
+    expect(state.lastReportText).toContain(ownNote);
+  });
 });
