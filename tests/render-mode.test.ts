@@ -1,12 +1,14 @@
 import { VERSION } from "../src/version";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { createServer } from "../server";
 import { SESSION_UNAVAILABLE_NOTE, type SessionBackend } from "../src/shared/session-tools";
 import { SHEET_RESOURCE_URI, STRUDEL_RESOURCE_URI } from "../src/shared/tool-defs";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { blockText } from "./helpers/mcp-result";
 
 type ContentBlock = {
   type: string;
+  text?: string;
   resource?: { uri: string; mimeType: string; text: string };
 };
 
@@ -136,7 +138,7 @@ describe("render modes", () => {
     expect(link?.name).toBe("Play in browser");
     expect(link?.mimeType).toBe("text/html");
 
-    const text = (content[0] as { text: string }).text;
+    const text = blockText(content[0]);
     expect(text).toContain("▶ Play in browser: ");
     expect(text).toContain(link!.uri);
     expect(text).toContain("give them the link below");
@@ -153,7 +155,7 @@ describe("render modes", () => {
     const content = res.content as ContentBlock[];
     expect(content.some((c) => c.type === "resource_link")).toBe(false);
     // Whoever sees no player still gets to hear it: the AI offers to store it, and waits for a yes.
-    expect((content[0] as { text: string }).text).toMatch(/offer to store it with create-share-link.*once they say yes/);
+    expect(blockText(content[0])).toMatch(/offer to store it with create-share-link.*once they say yes/);
   });
 });
 
@@ -162,7 +164,7 @@ describe("--render-mode html says nothing of a chat", () => {
     const server = createServer({ defaultRenderMode: "html" }), [c, s] = InMemoryTransport.createLinkedPair(), client = new Client({ name: "t", version: "1" });
     await Promise.all([client.connect(c), server.server.connect(s)]);
     try {
-      const content = (await client.callTool({ name, arguments: args })).content as ContentBlock[], text = (content[0] as { text: string }).text;
+      const content = (await client.callTool({ name, arguments: args })).content as ContentBlock[], text = blockText(content[0]);
       expect(content[1]?.type).toBe("resource");
       expect(text).toMatch(/ready/);
       expect(text).not.toMatch(/sees no player|MCP-app|read_widget_context|create-share-link/);

@@ -3,7 +3,6 @@
 import { describe, expect, it } from "vitest";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import worker, { createMusicServer, ttsCacheKey } from "../worker/src/index";
-import { VoiceBudget } from "../worker/src/voice-budget-do";
 import { TTS_MAX_CHARS, TTS_MODEL, ttsUrl } from "../src/shared/tts";
 import { ASR_MODEL } from "../src/shared/sing";
 

@@ -11,7 +11,7 @@ function even(seconds: number, at = (_: number) => 1) {
   return { duration: seconds, sampleRate: RATE, numberOfChannels: 1, getChannelData: () => data } as unknown as AudioBuffer;
 }
 /** What a browser plays at a moment: how far into the recording, by the rules of an AudioBufferSourceNode. */
-function placeAt({ loop, ends: [from, to], whole, speed }: { loop: boolean; ends: [number, number]; whole: number; speed: number }, { at, offset }: { at: number; offset: number }, moment: number): number {
+function placeAt({ loop, ends: [from, to], speed }: { loop: boolean; ends: [number, number]; whole: number; speed: number }, { at, offset }: { at: number; offset: number }, moment: number): number {
   const place = offset + (moment - at) * speed;
   if (!loop || place <= to) return place;
   return from + ((place - from) % (to - from));

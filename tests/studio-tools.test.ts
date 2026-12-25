@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { transpiler } from "@strudel/transpiler";
 import { createStudioClient, createStudioHumanTransport } from "../dev/studio-client";
@@ -9,7 +8,6 @@ import {
   installStudioBridge,
   STUDIO_SWAP_DEFAULT_QUANTIZE,
   type StudioCommand,
-  type StudioMode,
   type StudioState,
   type StudioSwapHooks,
 } from "../src/studio-session";
@@ -356,7 +354,7 @@ describe("local studio sessions (concurrency, undo, cancellation, replace)", () 
   });
 
   it("handles busy/stop/cancel/failure/disposal and replace metadata", async () => {
-    const { dispatch, apply, stop, play, state } = createLocalStudio("original");
+    const { dispatch, apply, stop, play } = createLocalStudio("original");
     const gate = deferred<void>();
     apply.mockImplementationOnce(() => gate.promise);
     const edit = dispatch({ action: "set", expectedRevision: 0, args: { code: "pending" } });
@@ -619,7 +617,7 @@ describe("portable studio files, agent connection & sound companion", () => {
     await connectStudioTools([{ registerTool: vi.fn() }], async () => { throw new Error("Not supported"); }, status);
     expect(status).toHaveBeenLastCalledWith("Some agent tools could not load. Use Copy for chat or reload.");
 
-    const text = chatHandoff({ passage: { mode: "live", revision: 2, from: 5, to: 7, text: "bd" }, explanation: "private explanation", replacement: "sd" }, "Make this softer.");
+    const text = chatHandoff({ passage: { instanceId: "studio", mode: "live", revision: 2, from: 5, to: 7, text: "bd" }, explanation: "private explanation", replacement: "sd" }, "Make this softer.");
     expect(text).toContain("Make this softer.");
     expect(text).toContain("bd");
     expect(text).toContain("sd");

@@ -10,6 +10,7 @@ import {
   PLAY_LIVE_EXT_APPS_SUFFIX,
 } from "../src/shared/tool-defs";
 import { EDITOR_THEMES, VISUAL_PRESETS } from "../src/shared/visual-presets";
+import { textOf } from "./helpers/mcp-result";
 
 describe("play-live-pattern handler", () => {
   it("returns text result with title", async () => {
@@ -21,15 +22,15 @@ describe("play-live-pattern handler", () => {
     expect(result.isError).toBeUndefined();
     expect(result.content).toHaveLength(1);
     expect(result.content[0]?.type).toBe("text");
-    expect(result.content[0]?.text).toContain('"Test Beat"');
-    expect(result.content[0]?.text).toContain("Strudel pattern ready");
+    expect(textOf(result)).toContain('"Test Beat"');
+    expect(textOf(result)).toContain("Strudel pattern ready");
   });
 
   it("reports what the pattern actually does", async () => {
     const result = await handlePlayLivePattern({ code: 's("bd sd")' });
 
     expect(result.isError).toBeUndefined();
-    expect(result.content[0]?.text).toBe(
+    expect(textOf(result)).toBe(
       "Strudel pattern ready; the code runs. Read from its notes over 16 bars (1 bar = 1 cycle = 2 s; 120 BPM with four beats to it):\n" +
         "- drums: kick beat 1, snare beat 3; same every bar\n" +
         "It all comes back after 1 bar (2 s).\n" +
@@ -42,7 +43,7 @@ describe("play-live-pattern handler", () => {
   });
 
   it("tells the tempo that will be heard: the code's, or the bpm parameter's over it", async () => {
-    const said = async (args: { code: string; bpm?: number }) => /(\d+) BPM/.exec((await handlePlayLivePattern(args)).content[0]!.text as string)?.[1];
+    const said = async (args: { code: string; bpm?: number }) => /(\d+) BPM/.exec(textOf(await handlePlayLivePattern(args)))?.[1];
     expect(await said({ code: 's("bd*4")' })).toBe("120");
     expect(await said({ code: 'setcps(174/60/4)\ns("bd*4")' })).toBe("174");
     expect(await said({ code: 'setcpm(35)\ns("bd*4")' })).toBe("140");
@@ -50,7 +51,7 @@ describe("play-live-pattern handler", () => {
   });
 
   it("says before anything else what nobody will hear", async () => {
-    const lines = ((await handlePlayLivePattern({ code: 'stack(s("bd*4"), note("c2 e2").s("moogbass"))' })).content[0]!.text as string).split("\n");
+    const lines = textOf(await handlePlayLivePattern({ code: 'stack(s("bd*4"), note("c2 e2").s("moogbass"))' })).split("\n");
     expect(lines.slice(0, 2)).toEqual([
       "Strudel pattern ready; the code runs, but not all of it is heard.",
       expect.stringMatching(/^Silent, because the player has no such sound: "moogbass" \(use sawtooth/),
@@ -61,23 +62,23 @@ describe("play-live-pattern handler", () => {
   it("falls back to the neutral receipt when validation is skipped", async () => {
     const result = await handlePlayLivePattern({ code: 's("bd sd")' }, false);
 
-    expect(result.content[0]?.text).toBe(
+    expect(textOf(result)).toBe(
       "Strudel pattern ready. It plays in the chat's editable player (Claude Desktop, claude.ai and other MCP-app hosts), which reports into the " +
         "model context whether it plays, failed or stays silent; read that (claude.ai: read_widget_context) before saying " +
         "it played. If the user sees no player (in a terminal, for example), nothing has played yet, and the piece is too long for a link that carries it: " +
         "offer to store it with create-share-link (30 days, anyone with the link can play it), and do that once they say yes.",
     );
-    expect(result.content[0]?.text).not.toContain('"');
+    expect(textOf(result)).not.toContain('"');
   });
 
   it("marks code that does not evaluate as an error", async () => {
     const result = await handlePlayLivePattern({ code: 's("bd sd"]' });
 
     expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toContain("failed to evaluate");
+    expect(textOf(result)).toContain("failed to evaluate");
     // What the AI does next is to mend it, and not to hand somebody a link that plays nothing.
-    expect(result.content[0]?.text).toContain("mend it and send it again");
-    expect(result.content[0]?.text).not.toMatch(/link below|create-share-link/);
+    expect(textOf(result)).toContain("mend it and send it again");
+    expect(textOf(result)).not.toMatch(/link below|create-share-link/);
   });
 });
 
@@ -89,8 +90,8 @@ describe("get-strudel-guide handler", () => {
       expect(result.isError).toBeUndefined();
       expect(result.content).toHaveLength(1);
       expect(result.content[0]?.type).toBe("text");
-      expect(result.content[0]?.text).toBe(STRUDEL_GUIDES[topic]);
-      expect(result.content[0]?.text.length).toBeGreaterThan(0);
+      expect(textOf(result)).toBe(STRUDEL_GUIDES[topic]);
+      expect(textOf(result).length).toBeGreaterThan(0);
     }
   });
 

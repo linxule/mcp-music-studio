@@ -1,12 +1,7 @@
-import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { signal } from "@strudel/core";
-import { generateStrudelPlayerHtml } from "../src/strudel-browser-fallback";
-import { AUDIO_ANALYSER, AUDIO_DEFAULTS, bandLevels, stepBands } from "../src/shared/audio-bands";
-import { hapNumber } from "../src/shared/hap-number";
-import { drawLayerIds, HYDRA_INIT_RE, VIZ_ALL_RE, VIZ_LAYER_RE, VIZ_METHOD_RE } from "../src/shared/viz-detect";
-import { HYDRA_SYNTH_CDN, toPlayShareArgs } from "../src/shared/visual-presets";
+import { AUDIO_ANALYSER, bandLevels } from "../src/shared/audio-bands";
+import { toPlayShareArgs } from "../src/shared/visual-presets";
 import { STRUDEL_GUIDES } from "../src/strudel-guide";
 import {
   SHARE_NUMBER_BOUNDS,
@@ -19,7 +14,6 @@ import {
   parseScoreSearchParams,
   playSearchParams,
   scoreSearchParams,
-  type ShareNumberKey,
 } from "../src/shared/share-url";
 import { playLiveInputSchema, playSheetInputSchema } from "../src/shared/tool-defs";
 import { appendEvents, newSession } from "../src/shared/session";
@@ -34,8 +28,6 @@ import {
 import { callWorker, fakeDoStorage, fakeJamNs, strudelInit, WORKER_ORIGIN } from "./helpers/worker-harness";
 
 const PLAIN = 's("bd*2 sd")';
-const ROLL = 'note("c3 e3").pianoroll()';
-const HYDRA = "await initHydra()\nosc(8).out(o0)\n\n" + PLAIN;
 const ABC = "X:1\nK:C\nCDEF|";
 const ID = "abcdefghijklmnop";
 

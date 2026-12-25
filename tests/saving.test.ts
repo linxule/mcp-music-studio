@@ -118,7 +118,8 @@ describe("a press on Save as", () => {
   it("is at the tempo one hears, whatever the code has set: sound, MIDI and sheet music", async () => {
     const { reading } = await run('setcps(0.5)\nnote("c3 e3 g3 b3").s("piano")'), asked: number[] = [];
     const render = async (piece: Piece) => { asked.push(piece.tempo(0, 1)[0]!.cps); throw new Error("no sound here"); };
-    const saving = savingWith({ reading: () => reading, cps: () => 0.625, title: () => "", engine: () => ({ render }), save: async (ending, type, bytes) => void files.push({ ending, type, bytes }) });
+    const sounds = { ready: Promise.resolve(), has: () => true, names: () => [], register() {}, load: async () => {}, taken: () => [], silent: () => false };
+    const saving = savingWith({ reading: () => reading, cps: () => 0.625, title: () => "", engine: () => ({ render, sounds }), save: async (ending, type, bytes) => void files.push({ ending, type, bytes }) });
     await expect(saving.sound()).rejects.toThrow("no sound here");
     await saving.midi();
     await saving.sheet();

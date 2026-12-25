@@ -165,7 +165,7 @@ describe("lanes", { timeout: 60_000 }, () => {
       const { pattern, reading } = await run(code);
       const band = new Band();
       // And in the middle of the longest silence, if there is one: at random one seldom hits it.
-      const ends = pattern.queryArc(0, 4).filter((h: any) => h.hasOnset()).map(noteOf).filter(Boolean).sort((a: any, b: any) => a.from - b.from);
+      const ends = pattern.queryArc(0, 4).filter((h: any) => h.hasOnset()).map(noteOf).filter((n): n is NonNullable<ReturnType<typeof noteOf>> => n !== null).sort((a, b) => a.from - b.from);
       let [until, gap, quiet] = [0, 0.1, -1];
       for (const n of [...ends, { from: 4, to: 4 }]) {
         if (n.from - until > gap) [gap, quiet] = [n.from - until, (n.from + until) / 2];

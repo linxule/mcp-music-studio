@@ -23,7 +23,7 @@ function studio(sounds: Sound[], { late = new Set<number>(), begins = 0, level =
   const events: PlayerEvent[] = [];
   const samples = {
     anew() {}, need: () => () => true, leave() {},
-    ahead(piece: Sound[]) { for (const { pitch } of piece) this.load(0, pitch).catch(() => {}); },
+    ahead(this: { load(p: number, pitch: number): Promise<void> }, piece: Sound[]) { for (const { pitch } of piece) this.load(0, pitch).catch(() => {}); },
     get: (_: number, pitch: number) => (arrived.has(pitch) ? { buffer: { pitch }, detune: 0, offset: 0, gain: 1 } : null),
     load: (_: number, pitch: number) => {
       if (!late.has(pitch)) { arrived.add(pitch); return Promise.resolve(); }

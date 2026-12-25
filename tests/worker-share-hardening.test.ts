@@ -179,7 +179,7 @@ describe("share numbers are clamped on every path", () => {
       { DOCS_CACHE: kv.binding },
     );
     const { url } = (await res.json()) as { url: string };
-    expect(JSON.parse(kv.puts.find((p) => p.key.startsWith("share:"))!.value).args.bpm).toBe(300);
+    expect(JSON.parse(String(kv.puts.find((p) => p.key.startsWith("share:"))!.value)).args.bpm).toBe(300);
 
     const page = await call(new URL(url).pathname, undefined, { DOCS_CACHE: kv.binding });
     // 300 bpm → setcps(1.25), not setcps(4166666).
@@ -216,7 +216,7 @@ describe("share numbers are clamped on every path", () => {
       { DOCS_CACHE: kv.binding },
     );
     const stored = JSON.parse(
-      kv.puts.find((p) => p.key.startsWith("share:"))!.value,
+      String(kv.puts.find((p) => p.key.startsWith("share:"))!.value),
     ).args;
     expect(stored).toMatchObject({ tempo: 240, swing: 75, drumIntro: 0, transpose: 12 });
   });

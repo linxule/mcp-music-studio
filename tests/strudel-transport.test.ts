@@ -258,7 +258,7 @@ describe("the transport", () => {
     const stop = fc.record({ steps: fc.integer({ min: 1, max: 12 }), before: fc.oneof(fc.constantFrom(0, 0.05, 1e-9, 0.05 - 1e-9), fc.double({ min: -0.05, max: 0.1, noNaN: true })) });
     fc.assert(fc.property(fc.array(voice, { minLength: 1, maxLength: 3 }), fc.constantFrom(0.5, 1, 0.3, 7 / 12), fc.array(stop, { minLength: 1, maxLength: 10 }), (voices, cps, stops) => {
       const pattern = stack(...voices.map(({ parts, over, long }, i) => note(mini(Array(parts).fill(`c${i}`).join(" "))).slow(over).clip(long)));
-      const [{ parts, over }] = voices as [{ parts: number; over: number }];
+      const { parts, over } = voices[0]!;
       // What lasts longer than its place is looked for as far back as 16 cycles, and what is in its place wherever it began.
       const most = voices.some(({ long }) => long > 1) ? 15 : 60, unit = over / parts > most ? 1 : over / parts;
       let step = 0;

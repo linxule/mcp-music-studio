@@ -3,6 +3,7 @@ import { Note } from "tonal";
 import { readFileSync } from "node:fs";
 import { Scale } from "tonal";
 import { describe, expect, it } from "vitest";
+import { textOf } from "./helpers/mcp-result";
 import {
   analyzeHarmony,
   analyzeHarmonyResult,
@@ -527,13 +528,13 @@ describe("analyze-harmony handler", () => {
     });
     expect(result.isError).toBeUndefined();
     expect(result.content[0]?.type).toBe("text");
-    expect(result.content[0]?.text).toContain("C ");
+    expect(textOf(result)).toContain("C ");
   });
 
   it("returns an MCP tool error with help for missing arguments", async () => {
     const result = await handleAnalyzeHarmony({ task: "detect-chord" });
     expect(result.isError).toBe(true);
-    expect(result.content[0]?.text).toContain("at least 2 notes");
+    expect(textOf(result)).toContain("at least 2 notes");
   });
 });
 
@@ -837,7 +838,7 @@ describe("harmony execution status", () => {
     expect(analyzeHarmonyResult(args)).toMatchObject({ ok: true });
     const result = await handleAnalyzeHarmony(args);
     expect(result.isError).toBeUndefined();
-    expect(result.content[0]?.text).toContain("No standard chord matches");
+    expect(textOf(result)).toContain("No standard chord matches");
   });
 
   it("keeps usable partial analyses and identifies ignored inputs", () => {

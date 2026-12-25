@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Client, InMemoryTransport, type CallToolResult } from "@modelcontextprotocol/client";
-import worker, { WIDGET_BUILD, createMusicServer } from "../worker/src/index";
+import { WIDGET_BUILD, createMusicServer } from "../worker/src/index";
 import { createServer } from "../server";
 import { VERSION } from "../src/version";
 import { STRUDEL_FILE } from "../src/generated/strudel-file";
@@ -27,9 +27,10 @@ import {
   fakeKv,
   strudelInit,
 } from "./helpers/worker-harness";
+import { resourceText } from "./helpers/mcp-result";
 
 const shares = (kv: ReturnType<typeof fakeKv>) =>
-  kv.puts.filter((p) => p.key.startsWith("share:"));
+  kv.puts.filter((p): p is typeof p & { value: string } => p.key.startsWith("share:") && typeof p.value === "string");
 
 function playQuery(code: string, extra: Record<string, string> = {}): string {
   return new URLSearchParams({ c: encodeShareParam(code), ...extra }).toString();
@@ -191,9 +192,9 @@ describe("GET /play", () => {
     const [a, b] = InMemoryTransport.createLinkedPair();
     await Promise.all([client.connect(a), server.connect(b)]);
     const { contents: [player] } = await client.readResource({ uri: STRUDEL_RESOURCE_URI });
-    if (built) expect(player.text).toContain(`${lab}/engine/`);
-    expect(player.text).not.toContain(`${WEBSITE_URL}/engine/`);
-    expect((player._meta as { ui: { csp: { resourceDomains: string[] } } }).ui.csp.resourceDomains).toContain(lab);
+    if (built) expect(resourceText(player)).toContain(`${lab}/engine/`);
+    expect(resourceText(player)).not.toContain(`${WEBSITE_URL}/engine/`);
+    expect((player!._meta as { ui: { csp: { resourceDomains: string[] } } }).ui.csp.resourceDomains).toContain(lab);
     await client.close();
   });
 

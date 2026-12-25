@@ -79,7 +79,7 @@ function stage({ has = () => true, ms = 0, live = true }: { has?: (file: string)
   const cue = (pitch: number | null, controls: Record<string, unknown> = {}, more: Partial<Cue> = {}): Cue => ({ atSeconds: 1, seconds: 0.5, pitch, variant: 0, cps: 0.5, controls, ...more });
   const play = async (name: string, ...note: Parameters<typeof cue>) => (await all.get(name)!.load!(cue(...note), others), all.get(name)!.play(cue(...note), context, others));
   /** When the way out of a voice is shut, if it is. */
-  const shut = (voice: { out: { gain: unknown } } | null) => ends.filter(({ of }) => of === voice!.out.gain).map(({ at }) => +at.toFixed(3));
+  const shut = (voice: { out: AudioNode } | null) => ends.filter(({ of }) => of === (voice!.out as unknown as { gain: unknown }).gain).map(({ at }) => +at.toFixed(3));
   return { all, play, cue, context, calls, chairs, started, asked, twins, others, shut };
 }
 

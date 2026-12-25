@@ -26,10 +26,12 @@ function player() {
     const names = Object.keys(scope).filter((name) => /^[\w$]+$/.test(name) && new RegExp(`\\b${name.replaceAll("$", "\\$")}\\b`).test(body));
     return new Function(...names, `return (async()=>{${body}\n})()`)(...names.map((name) => scope[name]));
   };
+  // `await until('x')` in a piece, for a run that takes its time.
+  const until = (name: string) => new Promise<void>((resolve) => { waits[name] = resolve; });
   let voice: Promise<void> | null = null, token = 0;
   const host: RunHost = {
     engine: {
-      evaluate: createRunner({ core, transpiler, execute, names: () => ({ ...core, ...mini }) as Record<string, unknown> }) as RunHost["engine"]["evaluate"],
+      evaluate: createRunner({ core, transpiler, execute, names: () => ({ ...core, ...mini, until }) as Record<string, unknown> }) as RunHost["engine"]["evaluate"],
       get playing() { return transport.turns.at(-1)?.piece ?? transport.piece; },
       clock: transport,
       play: (piece: Piece, { at, onArrive, signal }: PlayOptions = {}) => new Promise((resolve) => {
@@ -42,8 +44,7 @@ function player() {
       commit: (_, options) => void log.push(options?.deferState ? "commit, its state on the bar" : "commit"),
       rollback: () => void log.push("rollback"),
       activateState: (_, at) => void log.push(`state at ${at}`),
-      // `await until('x')` in a piece, for a run that takes its time.
-      globals: { until: (name: string) => new Promise<void>((resolve) => { waits[name] = resolve; }) },
+      globals: {} as RunHost["stage"]["globals"],
     },
     listener: new Listener(),
     listening: {},

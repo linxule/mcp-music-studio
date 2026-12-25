@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { handleGetMusicGuide } from "../server";
 import { ABC_GUIDE_TOPICS, ABC_GUIDES } from "../src/abc-guide";
+import { textOf } from "./helpers/mcp-result";
 
 describe("get-music-guide handler", () => {
   it("returns content for every ABC topic", async () => {
@@ -10,8 +11,8 @@ describe("get-music-guide handler", () => {
       expect(result.isError).toBeUndefined();
       expect(result.content).toHaveLength(1);
       expect(result.content[0]?.type).toBe("text");
-      expect(result.content[0]?.text).toBe(ABC_GUIDES[topic]);
-      expect(result.content[0]?.text.length).toBeGreaterThan(0);
+      expect(textOf(result)).toBe(ABC_GUIDES[topic]);
+      expect(textOf(result).length).toBeGreaterThan(0);
     }
   });
 

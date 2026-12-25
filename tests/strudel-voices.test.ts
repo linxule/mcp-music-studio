@@ -9,12 +9,12 @@ const CPS = 0.5;
 class Gain {
   to: unknown[] = [];
   steps: [at: number, value: number][];
+  value = 1;
+  setValueAtTime = (value: number, at: number): this => (this.steps.push([at, value]), this);
+  linearRampToValueAtTime = (value: number, at: number): this => (this.steps.push([at, value]), this);
+  cancelScheduledValues = (from: number): this => ((this.steps = this.steps.filter(([at], i) => !i || at < from)), this);
+  gain = this;
   constructor(_: unknown, { gain = 1 } = {}) { this.steps = [[0, gain]]; made.push(this); }
-  gain = Object.assign(this, {
-    value: 1,
-    setValueAtTime: (value: number, at: number) => (this.steps.push([at, value]), this), linearRampToValueAtTime: (value: number, at: number) => (this.steps.push([at, value]), this),
-    cancelScheduledValues: (from: number) => ((this.steps = this.steps.filter(([at], i) => !i || at < from)), this),
-  });
   connect<T>(to: T): T { this.to.push(to); return to; }
   /** All of it as ramps, for what is set at once is so before it is needed. */
   at(seconds: number): number {
@@ -84,7 +84,7 @@ function moved(first: { dry?: number; [effect: string]: unknown }, ...codes: { h
     places.push(next);
     voices.change({ held: [note(500, held)], begun: () => note(500, begun ?? held) }, at, CPS, i % 2 === 0, () => next);
   });
-  return { out, places, rings: (at: Place) => voices.ringIn(at) };
+  return { out, places, rings: (at: Place, before = context.currentTime) => voices.ringIn(at, before) };
 }
 
 it("a note that both have is heard where the new one has it, from the bar on, and never in two places at once", () => {
