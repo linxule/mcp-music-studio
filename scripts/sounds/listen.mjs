@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { evalStrudelSandboxed } from "../../src/shared/strudel-eval.ts";
+import { evalStrudel, setupStrudel } from "../../src/shared/strudel-eval.ts";
 import { noteOf } from "../../src/strudel/piece.ts";
 import { TWELVE } from "../../src/strudel/sounds/twelve.ts";
 import { soundsInFull, soundsOf } from "../../src/strudel/sounds/used.ts";
@@ -17,8 +17,11 @@ const pieces = TWELVE.map(({ id, cycles, rings, code }) => {
   return join(work, `${id}.js`);
 });
 execFileSync("bun", [fileURLToPath(new URL("play.mjs", import.meta.url)), work, work, ...pieces], { stdio: "inherit" });
+await setupStrudel();
 for (const { id, title, cycles, code } of TWELVE) {
-  const { pattern } = await evalStrudelSandboxed(code), made = soundsInFull(soundsOf(pattern.queryArc(0, cycles).map((hap) => noteOf(hap, null, false))));
+  const { pattern, error } = await evalStrudel(code);
+  if (error || !pattern) throw error ?? new Error(`${id}: evaluated to no pattern`);
+  const made = soundsInFull(soundsOf(pattern.queryArc(0, cycles).map((hap) => noteOf(hap, null, false)).filter(Boolean)));
   // The last half second fades, whatever is still sounding. 1.12 gives back the decibel
   // of room that play.mjs leaves; lame takes half of one, so the peaks stay under -1.
   execFileSync("ffmpeg", ["-v", "error", "-i", join(work, `${id}.wav`), "-af", "areverse,afade=t=in:d=0.5,areverse", "-c:a", "pcm_s24le", join(work, `${id}-soft.wav`)]);

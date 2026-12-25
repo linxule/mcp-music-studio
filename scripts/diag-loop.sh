@@ -2,10 +2,10 @@
 # Repeat one browser check to measure a flake, optionally under CPU load (a
 # loaded CI runner is where most of ours showed up). Needs the dev harness up
 # (bunx vite --config dev/vite.config.ts --port 5177) and, for checks that use
-# the Worker, wrangler dev as in ci-browser.sh.
+# the Worker, bunx cf dev -- --local as in ci-browser.sh.
 #
 #   scripts/diag-loop.sh <check> <browser> <runs> <parallel> <tag> [cpu-burners]
-#   scripts/diag-loop.sh score-click chromium 30 3 base 10
+#   scripts/diag-loop.sh score-stage chromium 30 3 base 10
 #
 # Logs go to $DIAG_OUT/runs/<tag>/ (default $TMPDIR); prints the failure count
 # and the failing steps.

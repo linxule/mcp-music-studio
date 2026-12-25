@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the real-browser acceptance checks against a local Worker (wrangler dev
+# Run the real-browser acceptance checks against a local Worker (bunx cf dev --
 # --local: Durable Objects, KV and rate limits run in workerd, no Cloudflare
 # account needed) and the ext-apps dev harness. Same script locally and in CI.
 #
@@ -10,10 +10,14 @@
 #   BROWSER=webkit scripts/ci-browser.sh  # Safari's engine
 #   PART=sound scripts/ci-browser.sh      # a quarter of them: sound, sheet, stage or rest. GitHub runs them side by side
 #
-# Not here: verify-stage (say() needs Workers AI, which --local cannot reach).
+# Not here (5 local/live checks):
+#   - verify-elsewhere (external unpkg.com CDN and local recordings)
+#   - verify-ink       (hardware Metal/GPU renderer comparison)
+#   - verify-sing      (Workers AI Aura-2 and Whisper)
+#   - verify-sounds    (fetched shelf audio files)
+#   - verify-stage     (Workers AI /tts for say())
 # WebKit skips verify-sensors (Playwright's WebKit has no fake motion sensors or
-# microphone), verify-share-webmcp (WebMCP is a Chromium flag) and verify-widget
-# (not yet tried there).
+# microphone) and verify-share-webmcp (WebMCP is a Chromium flag).
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
@@ -49,9 +53,9 @@ fi
 pids=()
 cleanup() {
   for p in "${pids[@]}"; do kill "$p" 2>/dev/null; done
-  # wrangler leaves workerd behind when only its parent is killed.
-  pkill -f "wrangler dev --local --port $WORKER_PORT" 2>/dev/null
-  pkill -f "workerd.*$WORKER_PORT" 2>/dev/null
+  # bunx cf dev spawns cf-wrangler.js and workerd, which survive if only the outer parent is killed.
+  pkill -f "(cf|wrangler)(\.js)? dev (-- )?--local --port $WORKER_PORT([[:space:]]|$)" 2>/dev/null
+  pkill -f "workerd.*:$WORKER_PORT([[:space:]]|$)" 2>/dev/null
   true
 }
 trap cleanup EXIT
