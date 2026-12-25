@@ -1,38 +1,10 @@
 import { z } from "zod";
-import { isOwnName } from "./core/own-name";
-import type { SessionSound } from "./shared/session";
-import { oneLine } from "./shared/theirs";
+import { coerceSessionSounds, type SessionSound } from "./shared/own-sound-shape";
 import { checkPassage, passageSchema, proposedArgs, samePassage, type Passage, type SharedReview } from "./studio-review";
 import type { StudioMode, StudioSnapshot } from "./studio-types";
 
-export type { SessionSound } from "./shared/session";
+export type { SessionSound } from "./shared/own-sound-shape";
 export type { StudioMode, StudioSnapshot } from "./studio-types";
-
-const STUDIO_SOUND_SOURCES = new Set(["file", "microphone", "score"]);
-const finiteNum = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
-
-function coerceStudioSounds(raw: unknown): SessionSound[] {
-  if (!Array.isArray(raw)) return [];
-  const byName = new Map<string, SessionSound>();
-  for (const entry of raw.slice(0, 64)) {
-    if (!entry || typeof entry !== "object") continue;
-    const item = entry as Record<string, unknown>;
-    const name = oneLine(item.name, 40).toLowerCase();
-    if (!name || !isOwnName(name)) continue;
-    const sec = finiteNum(item.seconds), pitch = finiteNum(item.pitch), cuts = finiteNum(item.cuts);
-    byName.delete(name);
-    byName.set(name, {
-      name,
-      title: oneLine(item.title, 80),
-      seconds: sec === null ? 0 : Math.round(Math.min(60, Math.max(0, sec)) * 100) / 100,
-      pitch: pitch === null ? null : Math.round(Math.min(127, Math.max(0, pitch)) * 10) / 10,
-      cuts: cuts === null ? 1 : Math.min(64, Math.max(0, Math.floor(cuts))),
-      from: typeof item.from === "string" && STUDIO_SOUND_SOURCES.has(item.from) ? (item.from as SessionSound["from"]) : "file",
-      line: oneLine(item.line, 160),
-    });
-  }
-  return [...byName.values()].slice(0, 16);
-}
 
 /**
  * A mode's source arguments and settings. Injected (src/studio-live-schemas.ts,
@@ -210,7 +182,7 @@ export function createStudioSession(
       ...(mode === "live" ? {
         pendingSwap: pendingSwap ? { ...pendingSwap } : null,
         lastSwap: lastSwap ? { ...lastSwap } : null,
-        ownSounds: coerceStudioSounds(adapter.ownSounds?.() ?? snapshot.ownSounds),
+        ownSounds: coerceSessionSounds(adapter.ownSounds?.() ?? snapshot.ownSounds),
       } : {}),
     };
   }

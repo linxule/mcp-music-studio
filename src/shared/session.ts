@@ -24,38 +24,20 @@
 // =============================================================================
 
 /** 16 chars of base32: 80 random bits. The id is a bearer capability. */
-import { isOwnName } from "../core/own-name.js";
+import {
+  coerceSessionSounds,
+  midiToNoteName,
+  SESSION_MAX_SOUNDS,
+  SESSION_SOUND_LINE_CHARS,
+  SESSION_SOUND_NAME_CHARS,
+  SESSION_SOUND_TITLE_CHARS,
+  type SessionSound,
+} from "./own-sound-shape.js";
 import { clampShareNumber } from "./share-url.js";
 import { oneLine as cleaned, quoted, theirs } from "./theirs.js";
 import { isVisualPreset } from "./visual-presets.js";
 
-const PITCH_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"] as const;
-
-/** A MIDI pitch number as a note name (48 → "C3", 60 → "C4", 69 → "A4"). */
-export function midiToNoteName(midi: number): string {
-  const n = Math.round(midi);
-  return `${PITCH_NAMES[((n % 12) + 12) % 12]!}${Math.floor(n / 12) - 1}`;
-}
-
-/** Max own sounds carried in a session or studio snapshot. */
-export const SESSION_MAX_SOUNDS = 16;
-const SESSION_MAX_SOUND_SECONDS = 60;
-const SESSION_MAX_SOUND_CUTS = 64;
-const SESSION_SOUND_NAME_CHARS = 40;
-const SESSION_SOUND_TITLE_CHARS = 80;
-const SESSION_SOUND_LINE_CHARS = 160;
-const SOUND_SOURCES = new Set(["file", "microphone", "score"]);
-
-/** One of the listener's own sounds on their device, bounded for session/studio state. */
-export interface SessionSound {
-  name: string;
-  title: string;
-  seconds: number;
-  pitch: number | null;
-  cuts: number;
-  from: "file" | "microphone" | "score";
-  line: string;
-}
+export { coerceSessionSounds, midiToNoteName, SESSION_MAX_SOUNDS, type SessionSound };
 
 export const SESSION_ID_RE = /^[a-z2-7]{16}$/;
 const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
@@ -619,36 +601,6 @@ export function coerceEvents(raw: unknown, max = SESSION_MAX_EVENTS): NewEvent[]
     }
   }
   return out;
-}
-
-/**
- * Coerce and bound an untrusted list of own sounds from a widget or adapter.
- * Invalid names are dropped; numbers are clamped; third-party text is single-lined and bounded.
- */
-export function coerceSessionSounds(raw: unknown): SessionSound[] {
-  if (!Array.isArray(raw)) return [];
-  const byName = new Map<string, SessionSound>();
-  for (const entry of raw.slice(0, SESSION_MAX_SOUNDS * 4)) {
-    if (!entry || typeof entry !== "object") continue;
-    const item = entry as Incoming;
-    const name = oneLine(item.name, SESSION_SOUND_NAME_CHARS)?.toLowerCase() ?? "";
-    if (!name || !isOwnName(name)) continue;
-    const rawSeconds = finite(item.seconds);
-    const rawPitch = finite(item.pitch);
-    const rawCuts = finite(item.cuts);
-    const sound: SessionSound = {
-      name,
-      title: oneLine(item.title, SESSION_SOUND_TITLE_CHARS) ?? "",
-      seconds: rawSeconds === null ? 0 : Math.round(Math.min(SESSION_MAX_SOUND_SECONDS, Math.max(0, rawSeconds)) * 100) / 100,
-      pitch: rawPitch === null ? null : Math.round(Math.min(127, Math.max(0, rawPitch)) * 10) / 10,
-      cuts: rawCuts === null ? 1 : Math.min(SESSION_MAX_SOUND_CUTS, Math.max(0, Math.floor(rawCuts))),
-      from: typeof item.from === "string" && SOUND_SOURCES.has(item.from) ? (item.from as SessionSound["from"]) : "file",
-      line: oneLine(item.line, SESSION_SOUND_LINE_CHARS) ?? "",
-    };
-    byName.delete(name);
-    byName.set(name, sound);
-  }
-  return [...byName.values()].slice(0, SESSION_MAX_SOUNDS);
 }
 
 /** Append events, enforcing the caps. Returns the events as stored. */

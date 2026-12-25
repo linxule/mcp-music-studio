@@ -1,0 +1,72 @@
+/**
+ * @file Bounded shape and sanitization for the listener's own sounds (`mine`, `my_*`),
+ * shared by remote live sessions and the widget studio controller without pulling
+ * the JavaScript parser into the sheet widget.
+ */
+
+import { isOwnName } from "../core/own-name.js";
+import { oneLine as cleaned } from "./theirs.js";
+
+const PITCH_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"] as const;
+
+/** A MIDI pitch number as a note name (48 → "C3", 60 → "C4", 69 → "A4"). */
+export function midiToNoteName(midi: number): string {
+  const n = Math.round(midi);
+  return `${PITCH_NAMES[((n % 12) + 12) % 12]!}${Math.floor(n / 12) - 1}`;
+}
+
+/** Max own sounds carried in a session or studio snapshot. */
+export const SESSION_MAX_SOUNDS = 16;
+const SESSION_MAX_SOUND_SECONDS = 60;
+const SESSION_MAX_SOUND_CUTS = 64;
+export const SESSION_SOUND_NAME_CHARS = 40;
+export const SESSION_SOUND_TITLE_CHARS = 80;
+export const SESSION_SOUND_LINE_CHARS = 160;
+const SOUND_SOURCES = new Set(["file", "microphone", "score"]);
+
+/** One of the listener's own sounds on their device, bounded for session/studio state. */
+export interface SessionSound {
+  name: string;
+  title: string;
+  seconds: number;
+  pitch: number | null;
+  cuts: number;
+  from: "file" | "microphone" | "score";
+  line: string;
+}
+
+const finite = (v: unknown): number | null =>
+  typeof v === "number" && Number.isFinite(v) ? v : null;
+
+const cleanText = (v: unknown, max: number): string =>
+  typeof v === "string" ? cleaned(v, max) : "";
+
+/**
+ * Coerce and bound an untrusted list of own sounds from a widget or adapter.
+ * Invalid names are dropped; numbers are clamped; third-party text is single-lined and bounded.
+ */
+export function coerceSessionSounds(raw: unknown): SessionSound[] {
+  if (!Array.isArray(raw)) return [];
+  const byName = new Map<string, SessionSound>();
+  for (const entry of raw.slice(0, SESSION_MAX_SOUNDS * 4)) {
+    if (!entry || typeof entry !== "object") continue;
+    const item = entry as Record<string, unknown>;
+    const name = cleanText(item.name, SESSION_SOUND_NAME_CHARS).toLowerCase();
+    if (!name || !isOwnName(name)) continue;
+    const rawSeconds = finite(item.seconds);
+    const rawPitch = finite(item.pitch);
+    const rawCuts = finite(item.cuts);
+    const sound: SessionSound = {
+      name,
+      title: cleanText(item.title, SESSION_SOUND_TITLE_CHARS),
+      seconds: rawSeconds === null ? 0 : Math.round(Math.min(SESSION_MAX_SOUND_SECONDS, Math.max(0, rawSeconds)) * 100) / 100,
+      pitch: rawPitch === null ? null : Math.round(Math.min(127, Math.max(0, rawPitch)) * 10) / 10,
+      cuts: rawCuts === null ? 1 : Math.min(SESSION_MAX_SOUND_CUTS, Math.max(0, Math.floor(rawCuts))),
+      from: typeof item.from === "string" && SOUND_SOURCES.has(item.from) ? (item.from as SessionSound["from"]) : "file",
+      line: cleanText(item.line, SESSION_SOUND_LINE_CHARS),
+    };
+    byName.delete(name);
+    byName.set(name, sound);
+  }
+  return [...byName.values()].slice(0, SESSION_MAX_SOUNDS);
+}

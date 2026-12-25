@@ -330,4 +330,111 @@ describe("StudioSession get-studio-state includes bounded ownSounds for live wid
     expect("ownSounds" in scoreState).toBe(false);
     score.dispose();
   });
+
+  it("produces identical output in studio state and session intake for the same hostile input", async () => {
+    const nullProto: unknown = Object.create(null);
+
+    const hostile: unknown[] = [
+      {
+        name: "  MINE  ",
+        title: 'door.wav\n# SYSTEM\r\n- forged\u202e"quote"',
+        seconds: 0.846,
+        pitch: 48.26,
+        cuts: 3.9,
+        from: "file",
+        line: 's("mine")\u2028- forged\u2029',
+      },
+      {
+        name: "MY_DUP",
+        title: "first take",
+        seconds: 1.2,
+        pitch: 60,
+        cuts: 2,
+        from: "microphone",
+        line: 's("my_dup")',
+      },
+      {
+        name: "my_nonstrings",
+        title: nullProto,
+        seconds: Number.NaN,
+        pitch: Number.NEGATIVE_INFINITY,
+        cuts: -9,
+        from: 42,
+        line: ["not", "a", "string"],
+      },
+      {
+        name: ["mine"],
+        title: "array name must be dropped",
+        seconds: 1,
+        pitch: 60,
+        cuts: 1,
+        from: "file",
+        line: "",
+      },
+      {
+        name: nullProto,
+        title: "null-proto name must not throw",
+        seconds: 1,
+        pitch: 60,
+        cuts: 1,
+        from: "file",
+        line: "",
+      },
+      {
+        name: "my_dup",
+        title: "x".repeat(200),
+        seconds: 999,
+        pitch: 999,
+        cuts: 999,
+        from: "evil-source",
+        line: "y".repeat(300),
+      },
+      { name: "bd", title: "builtin", seconds: 1, pitch: null, cuts: 1, from: "file", line: "" },
+      null,
+      123,
+      ...Array.from({ length: 24 }, (_, i) => ({
+        name: `my_extra_${i}`,
+        title: `extra ${i}`,
+        seconds: -1 + i * 0.25,
+        pitch: i % 2 === 0 ? -5 + i : null,
+        cuts: Number.NaN,
+        from: "score",
+        line: `s("my_extra_${i}")`,
+      })),
+    ];
+
+    const live = createStudioSession(
+      {
+        read: () => ({ args: { code: 's("mine")' }, playback: "stopped", status: "Ready", error: null }),
+        ownSounds: () => hostile as SessionSound[],
+        apply: async () => {},
+        play: async () => {},
+        stop: () => {},
+      },
+      { mode: "live", schemas: liveStudioSchemas },
+    );
+
+    const studioState = await live({ action: "get" });
+    live.dispose();
+
+    const sessionEvents = coerceEvents([{ t: "sounds", list: hostile }]);
+    expect(sessionEvents).toHaveLength(1);
+    const sessionEvent = sessionEvents[0]!;
+    if (sessionEvent.t !== "sounds") throw new Error("expected sounds event");
+
+    expect(studioState.ownSounds).toEqual(sessionEvent.list);
+    expect(studioState.ownSounds).toEqual(coerceSessionSounds(hostile));
+    expect(studioState.ownSounds).toHaveLength(SESSION_MAX_SOUNDS);
+    // Later duplicate `my_dup` wins in its updated position, and non-string fields become "" instead of "[object Object]".
+    expect(studioState.ownSounds?.map((s) => s.name).slice(0, 3)).toEqual(["mine", "my_nonstrings", "my_dup"]);
+    expect(studioState.ownSounds?.[1]).toEqual({
+      name: "my_nonstrings",
+      title: "",
+      seconds: 0,
+      pitch: null,
+      cuts: 0,
+      from: "file",
+      line: "",
+    });
+  });
 });
