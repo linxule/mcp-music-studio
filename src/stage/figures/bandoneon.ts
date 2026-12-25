@@ -13,7 +13,7 @@
  * to the audience; in every other the right hand has them. If there is something for both, whoever plays looks at the audience,
  * and the bellows stand open behind, where the hands pull, so that both ends are seen.
  */
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { laid, seat, seen, type Hold } from "../hold";
 import { aimed, put, turned } from "../ink/space";
 import { box, norm, part, rotation, type Face, type Part, type PartOptions, type Vec3 } from "../solids";

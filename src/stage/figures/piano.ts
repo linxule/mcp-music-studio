@@ -18,7 +18,7 @@ import {
   GRAND_RANGE, STAGE_RANGE, bez, extrude, f2, flatDecal, insetPoly, isBlack, keyRange, keyboardFigure, keysFocus,
   lift2, nextSurfId, noteName, pBox, pCyl, pLathe, pRod, svgPath, named, type Figure, type P2, type Pt2 as Pt,
 } from "./common";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { atTheKeys } from "../hold";
 import { labelOf } from "../labels";
 

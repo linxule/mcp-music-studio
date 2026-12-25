@@ -2,8 +2,8 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { findInstrument, isSoundFontName, isStyleName } from "../../src/music-logic";
 import { readScore } from "../../src/score/read";
-import { convertAbcToStrudel } from "../../src/shared/abc-to-strudel";
-import { staticCheckStrudel } from "../../src/shared/strudel-static-check";
+import { convertAbcToStrudel } from "../../src/mcp/abc-to-strudel";
+import { staticCheckStrudel } from "../../src/sealed/strudel-static-check";
 
 describe("names that come from outside", () => {
   it("never reach what every object inherits", () => {

@@ -9,7 +9,7 @@ import { injectTempoHeader } from "./src/music-logic.js";
 import { readInThread } from "./src/read-in-thread.js";
 import { answering } from "./src/shared/strays.js";
 import { playSheetMusicResult } from "./src/server-logic.js";
-import { PLAYERS, smallPage, wholePage } from "./src/shared/standalone.js";
+import { PLAYERS, smallPage, wholePage } from "./src/mcp/standalone.js";
 import { type StrudelGuideTopic } from "./src/strudel-guide.js";
 import { ABC_GUIDE_TOPICS, ABC_GUIDES } from "./src/abc-guide.js";
 import { openPageInBrowser } from "./src/open-in-browser.js";
@@ -41,15 +41,15 @@ import {
   uiToolMeta,
   attachPlayLink,
   withViewId,
-} from "./src/shared/tool-defs.js";
+} from "./src/mcp/tool-defs.js";
 import { buildShareQueryUrl } from "./src/shared/share-url.js";
 import { toPlayShareArgs } from "./src/shared/visual-presets.js";
 import { bpmToCps } from "./src/shared/tempo.js";
-import { validateStrudelCode } from "./src/shared/strudel-validate.js";
+import { validateStrudelCode } from "./src/sealed/strudel-validate.js";
 import { opensWith } from "./src/shared/session.js";
-import { attachSession, checkedBy, httpSessionBackend, registerSessionTools, type SessionBackend } from "./src/shared/session-tools.js";
+import { attachSession, checkedBy, httpSessionBackend, registerSessionTools, type SessionBackend } from "./src/mcp/session-tools.js";
 import { DEFAULT_SHARE_ORIGIN } from "./src/shared/share-url.js";
-import { uploadShare } from "./src/shared/share-tool.js";
+import { uploadShare } from "./src/mcp/share-tool.js";
 
 const DIST_DIR = import.meta.filename.endsWith(".ts")
   ? path.join(import.meta.dirname, "dist")

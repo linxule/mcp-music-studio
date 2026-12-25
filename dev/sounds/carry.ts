@@ -5,8 +5,8 @@
  * Eight bits a value, as telephones have it, and only as many values as there is room for: a door, a
  * word or a drum are as good as they were; half a minute is not.
  */
-import { bytesToBase64 } from "../../bytes-to-base64.js";
-import type { Raw } from "./prepare.js";
+import { bytesToBase64 } from "../../src/bytes-to-base64.js";
+import type { Raw } from "../../src/strudel/sounds/prepare.js";
 
 /** Best first. Below the last one speech is no longer speech. */
 const RATES = [32_000, 22_050, 16_000, 11_025];

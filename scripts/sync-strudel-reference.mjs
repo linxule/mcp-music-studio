@@ -16,7 +16,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { UNHEARD } from "../src/ears/faults.ts";
-import { validateStrudelInProcess } from "../src/shared/strudel-validate-core.ts";
+import { validateStrudelInProcess } from "../tests/helpers/strudel-validate-core.ts";
 
 const [source, version] = process.argv.slice(2);
 if (!source || !/^\d+\.\d+\.\d+$/.test(version ?? "")) throw new Error("usage: sync-strudel-reference.mjs <index.mjs> <x.y.z>");

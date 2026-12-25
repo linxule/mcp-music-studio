@@ -23,7 +23,7 @@ import { box, lathe, part, prism, type Face, type Part, type Vec3 } from "../sol
 import { atAxis, cell, flatDecal, loftRings, rev, spin, type Figure, type P2 } from "./common";
 import { seen, type Hold } from "../hold";
 import { moved, put, turned } from "../ink/space";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 
 const LONG = 60, HEAD = 24, BELLY = 28.2, STAND = 6, SKIN = 0.45, EDGE = 19.5, TACKS = 62;
 const TOP = STAND + LONG, MID = STAND + LONG / 2, C: P2 = [BELLY + 0.5, BELLY + 0.5], W = 2 * C[0];

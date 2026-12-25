@@ -8,16 +8,16 @@
 // Strudel: a bar is one cycle, and a note's share of it is its `@` weight.
 // =============================================================================
 
-import { oneLine, quoted, several, theirs } from "./theirs.js";
-import { GM_PROGRAM_SOUNDS } from "./gm-sounds.js";
-import { MAX_SOURCE_CHARS } from "./input-bounds.js";
+import { oneLine, quoted, several, theirs } from "../shared/theirs.js";
+import { GM_PROGRAM_SOUNDS } from "../shared/gm-sounds.js";
+import { MAX_SOURCE_CHARS } from "../shared/input-bounds.js";
 import { DRUMS } from "../sound/gm.js";
 import { notATune } from "../score/check.js";
 import { ZERO, add, equal, ratio, sub, toNumber, type Ratio } from "../score/ratio.js";
 import type { Score, ScoreBar, ScoreNote, ScoreVoice } from "../score/read.js";
 import { signIn } from "../score/unroll.js";
 import { asRecorded, INSTRUMENTS } from "../strudel/instrument-names.js";
-import { asciiChordSymbol, irealChordSymbol, isChordSymbol, slashBass } from "./harmony.js";
+import { asciiChordSymbol, irealChordSymbol, isChordSymbol, slashBass } from "../shared/harmony.js";
 
 // -----------------------------------------------------------------------------
 // Public API types

@@ -5,10 +5,10 @@
  * Its name is `mine`, or begins with `my_`. So whoever gets such a piece without the sound can be told
  * what is missing, and hears something in its place.
  */
-import type { Cue, Instrument } from "../engine.js";
-import type { Shaping } from "../instruments.js";
-import { firstLine, folded, prepare, type Prepared } from "./prepare.js";
-import { recording, type Take } from "./recording.js";
+import type { Cue, Instrument } from "../../src/strudel/engine.js";
+import type { Shaping } from "../../src/strudel/instruments.js";
+import { firstLine, folded, prepare, type Prepared } from "../../src/strudel/sounds/prepare.js";
+import { recording, type Take } from "../../src/strudel/sounds/recording.js";
 
 export type From = "file" | "microphone" | "score";
 

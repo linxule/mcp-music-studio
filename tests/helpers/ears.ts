@@ -7,7 +7,7 @@ import { Reading } from "../../src/lanes";
 import type { Why } from "../../src/sealed/crossing";
 import { beatsSaid } from "../../src/strudel/count";
 import { drawnBy } from "../../src/strudel/run";
-import { createTrace, runTraced } from "../../src/shared/strudel-eval";
+import { createTrace, runTraced } from "../../src/sealed/strudel-eval";
 
 export async function listenTo(code: string, { cps, ms = 1e6, now, stops = () => null }: { cps?: number; ms?: number; now?: () => number; /** Why these bars are not answered, as when the reader had to be stopped. */ stops?: (from: number, to: number) => Why | null } = {}): Promise<{ heard: Heard; text: string; faults: string[] }> {
   const trace = createTrace();

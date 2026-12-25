@@ -7,7 +7,7 @@
  * up it is in the neck. Not settled: how they stand, for which there is no custom. The sharps are on a step behind, as in Peterson's bottle organ.
  */
 import { part, type Part } from "../solids";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { atTheKeys } from "../hold";
 import { fold, isBlack, keyRange, lerpTable, pBox, rev, ring3d, type Figure, type P2 } from "./common";
 

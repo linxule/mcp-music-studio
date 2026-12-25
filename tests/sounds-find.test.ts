@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import strudelSounds from "../src/shared/data/strudel-sounds.json";
-import { searchStrudel } from "../src/shared/strudel-search";
+import { searchStrudel } from "../src/mcp/strudel-search";
 import { INSTRUMENTS } from "../src/strudel/instrument-names";
 import { aboutSound, findSounds } from "../src/strudel/sounds/find";
 import { kindOf, PLAIN } from "../src/strudel/sounds/kinds";

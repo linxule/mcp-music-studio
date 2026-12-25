@@ -15,7 +15,7 @@
  */
 import { chartOf } from "../fingerings";
 import { atTheLips } from "../hold";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { norm, type Vec3 } from "../solids";
 import { RAD, fold, loftRings, ring3d, type Figure } from "./common";
 import { Bench, Tube, plus, type Piece } from "./keywork";

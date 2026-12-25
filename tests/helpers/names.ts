@@ -1,7 +1,7 @@
 /** Every function and method that a pattern can call in our player, without those that the reference tells of. */
 import * as core from "@strudel/core";
 import reference from "../../src/shared/data/strudel-reference.json";
-import { evalStrudel, worldOf } from "../../src/shared/strudel-eval";
+import { evalStrudel, worldOf } from "../../src/sealed/strudel-eval";
 
 /** What src/strudel/run.ts adds for each run. */
 const OF_THE_PLAYER = ["all", "setcps", "setCps", "setCpm"];

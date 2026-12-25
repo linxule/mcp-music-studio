@@ -1,7 +1,7 @@
 /** @file Stage figures: the brass. Made lying along +x, the mouthpiece's rim at the origin, what is up when it is played toward +z, the player's right hand toward +y. */
 import { add, box, cross, decal, dot, lathe, norm, part, prism, rotate, scale, sidesOf, sub, thinned, translate, unionBox, type Face, type Part, type PartOptions, type Vec3 } from "../solids";
 import { across, atAxis, axisVec, cell, loftRings, rev, ring3d, type Figure, type P2 } from "./common";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { downFromTheLips, onTheLap, straightAhead } from "../hold";
 
 // -----------------------------------------------------------------------------

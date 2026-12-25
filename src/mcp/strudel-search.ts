@@ -4,14 +4,14 @@
  *
  * Pure, and only for the servers: the reference must not end up in a widget.
  */
-import others from "./data/strudel-names.json" with { type: "json" };
-import reference from "./data/strudel-reference.json" with { type: "json" };
+import others from "../shared/data/strudel-names.json" with { type: "json" };
+import reference from "../shared/data/strudel-reference.json" with { type: "json" };
 import { STRUDEL_GUIDES } from "../strudel-guide.js";
-import { IREAL_VOICING_SUFFIXES } from "./harmony.js";
+import { IREAL_VOICING_SUFFIXES } from "../shared/harmony.js";
 import { missing, octavesOf } from "../ears/sounds.js";
 import { findSounds } from "../strudel/sounds/find.js";
-import { ASKED, HOW_TO } from "./strudel-asked.js";
-import { listed, quoted, theirs } from "./theirs.js";
+import { ASKED, HOW_TO } from "../shared/strudel-asked.js";
+import { listed, quoted, theirs } from "../shared/theirs.js";
 
 interface Entry {
   name: string;

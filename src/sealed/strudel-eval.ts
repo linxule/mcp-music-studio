@@ -52,13 +52,13 @@ import "../strudel/abc-strings.js";
 import { createRunner, type Ran } from "../strudel/run.js";
 import { askedOf, factsOf, type ScoreOptions } from "../strudel/score-facts.js";
 import { planOf } from "../strudel/score-plan.js";
-import type { Warning } from "../sealed/crossing.js";
-import { isSound } from "./strudel-sounds.js";
-import { stageEvent } from "./stage-runtime.js";
-import { createRememberStore } from "./remember-store.js";
-import { normalizeTts, ttsSampleName } from "./tts.js";
-import { buildPhrase, layoutWords, noteSource } from "./sing.js";
-import { SPAN_CEILING } from "./span-ceiling.js";
+import type { Warning } from "./crossing.js";
+import { isSound } from "../strudel/strudel-sounds.js";
+import { stageEvent } from "../shared/stage-runtime.js";
+import { createRememberStore } from "../shared/remember-store.js";
+import { normalizeTts, ttsSampleName } from "../shared/tts.js";
+import { buildPhrase, layoutWords, noteSource } from "../shared/sing.js";
+import { SPAN_CEILING } from "../shared/span-ceiling.js";
 
 type Any = Record<string, any>;
 const C = core as unknown as Any;
@@ -146,7 +146,7 @@ let active: StrudelTrace | undefined;
 function installSpanGuard(): void {
   const proto = C.TimeSpan?.prototype;
   const original = proto && Object.getOwnPropertyDescriptor(proto, "spanCycles")?.get;
-  if (!original) throw new Error("@strudel/core: TimeSpan.prototype.spanCycles is no longer a getter, and the guard in src/shared/strudel-eval.ts needs another place");
+  if (!original) throw new Error("@strudel/core: TimeSpan.prototype.spanCycles is no longer a getter, and the guard in src/sealed/strudel-eval.ts needs another place");
   Object.defineProperty(proto, "spanCycles", {
     configurable: true,
     get(this: Any) {

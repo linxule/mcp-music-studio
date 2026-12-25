@@ -53,7 +53,7 @@ import {
   type SessionData,
   type SessionEvent,
 } from "../../src/shared/session.js";
-import type { SessionUpdateOutcome } from "../../src/shared/session-tools.js";
+import type { SessionUpdateOutcome } from "../../src/mcp/session-tools.js";
 import { injectTempo } from "../../src/shared/tempo.js";
 import { stillShows } from "../../src/shared/visual-presets.js";
 import { VERSION } from "../../src/version.js";

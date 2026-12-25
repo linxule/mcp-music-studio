@@ -1,10 +1,10 @@
 import { met } from "./helpers/met";
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
-import { evalStrudel } from "../src/shared/strudel-eval";
+import { evalStrudel } from "../src/sealed/strudel-eval";
 import type { Cue, Instrument, Voice } from "../src/strudel/engine";
-import { atRate, carried, muLaw } from "../src/strudel/sounds/carry";
-import { isOwnName, nameFor, OwnSounds, type Keep, type Kept } from "../src/strudel/sounds/mine";
+import { atRate, carried, muLaw } from "../dev/sounds/carry";
+import { isOwnName, nameFor, OwnSounds, type Keep, type Kept } from "../dev/sounds/mine";
 import { barsOf, firstLine, folded, loudness, prepare, type Raw } from "../src/strudel/sounds/prepare";
 import { reading } from "../src/strudel/sounds/recording";
 

@@ -6,8 +6,8 @@ import { describe, expect, it } from "vitest";
 import names from "../src/shared/data/strudel-names.json" with { type: "json" };
 import { ranFrom, stretchFrom } from "../src/sealed/crossing";
 import { tell } from "../src/sealed/validate";
-import { validateStrudelInProcess } from "../src/shared/strudel-validate-core";
-import { buildPlayLiveResult } from "../src/shared/tool-defs";
+import { validateStrudelInProcess } from "./helpers/strudel-validate-core";
+import { buildPlayLiveResult } from "../src/mcp/tool-defs";
 
 const MARK = "Zylka";
 /** Headings, ends of quotes, brackets, line ends of all kinds, what is not seen. */

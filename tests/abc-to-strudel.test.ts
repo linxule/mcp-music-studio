@@ -7,7 +7,7 @@ import {
   GM_PROGRAM_SOUNDS,
   normalizeChordSymbol,
   soundForProgram,
-} from "../src/shared/abc-to-strudel";
+} from "../src/mcp/abc-to-strudel";
 import { IREAL_VOICING_SUFFIXES } from "../src/shared/harmony";
 import { ABC_GUIDES } from "../src/abc-guide";
 import { handleConvertAbcToStrudel } from "../server";

@@ -11,7 +11,7 @@
  * Not as it was: a comb has the notes of its airs, and this one every semitone; the case is lower than most, or one would not
  * see the comb from the front; and as with keys its front is turned to us.
  */
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { atTheKeys } from "../hold";
 import type { Player } from "../stage-model";
 import { part, prism, rotate, type Part, type Vec3 } from "../solids";

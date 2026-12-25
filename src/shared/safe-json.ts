@@ -18,14 +18,6 @@ export function safeJsonForScript(value: unknown): string {
     .replace(/\u2029/g, "\\u2029");
 }
 
-export function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
 /** FNV-1a 32-bit digest as 8 lowercase hex digits. */
 export function fnv1a32(input: string): string {
   let hash = 0x811c9dc5;

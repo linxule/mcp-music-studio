@@ -63,7 +63,7 @@ const MARKERS: Array<{ marker: string; source: string; what: string; widgets: Ar
   { marker: "Bad character in grace note sequence", source: "src/generated/abc2svg.js", what: "the reader of notation, unpacked", widgets: ["dist/strudel-app.html"] },
   { marker: "duck target orbit", source: "node_modules/superdough/superdoughoutput.mjs", what: "Strudel", widgets: ["dist/strudel-app.html", "dist/mcp-app.html"] },
   { marker: "ecmaVersion", source: "node_modules/acorn/dist/acorn.mjs", what: "acorn", widgets: ["dist/mcp-app.html"] },
-  { marker: "analyze-harmony", source: "src/shared/tool-defs.ts", what: "the server's tool definitions", widgets: ["dist/strudel-app.html", "dist/mcp-app.html"] },
+  { marker: "analyze-harmony", source: "src/mcp/tool-defs.ts", what: "the server's tool definitions", widgets: ["dist/strudel-app.html", "dist/mcp-app.html"] },
 ];
 
 describe.skipIf(!built)("widget bundles (after bun run build)", () => {

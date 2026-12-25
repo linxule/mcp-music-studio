@@ -57,6 +57,42 @@ function literalSpecifier(slice: string): string | null {
   return null;
 }
 
+/** Walk an ESTree/TS-ESTree AST for `TSImportType` (`import("./foo.js").Bar`) module specifiers. */
+function collectTsImportTypes(astRoot: unknown): string[] {
+  const specs = new Set<string>();
+
+  function visit(node: unknown): void {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item);
+      return;
+    }
+    const rec = node as Record<string, unknown>;
+    if (rec.type === "TSImportType") {
+      // OXC uses `source: Literal`; TS-ESTree uses `argument`/`parameter` (`Literal` or `TSLiteralType`).
+      const arg = (rec.source ?? rec.argument ?? rec.parameter) as
+        | Record<string, unknown>
+        | undefined;
+      const lit =
+        arg?.type === "Literal"
+          ? arg
+          : arg?.type === "TSLiteralType"
+            ? (arg.literal as Record<string, unknown> | undefined)
+            : undefined;
+      if (lit?.type === "Literal" && typeof lit.value === "string") {
+        specs.add(lit.value);
+      }
+    }
+    for (const [key, value] of Object.entries(rec)) {
+      if (key === "start" || key === "end" || key === "loc" || key === "range") continue;
+      visit(value);
+    }
+  }
+
+  visit(astRoot);
+  return [...specs];
+}
+
 /**
  * Scan runtime import specifiers (ignoring `import type` and type-only re-exports).
  * Uses `Bun.Transpiler` when executed on Bun, and Vite's native OXC `parseSync`
@@ -83,6 +119,33 @@ function scanRuntimeSpecifiers(relFile: string, code: string): string[] {
   for (const dyn of parsed.module.dynamicImports) {
     const lit = literalSpecifier(code.slice(dyn.moduleRequest.start, dyn.moduleRequest.end));
     if (lit !== null) specs.add(lit);
+  }
+  return [...specs];
+}
+
+/**
+ * Scan ALL import/export specifiers (runtime, `import type`, inline `type`, `export type`,
+ * dynamic `import("...")`, and TypeScript `import("...")` type expressions).
+ */
+function scanAllSpecifiers(relFile: string, code: string): string[] {
+  const parsed = parseSync(relFile, code);
+  const specs = new Set<string>();
+  for (const imp of parsed.module.staticImports) {
+    specs.add(imp.moduleRequest.value);
+  }
+  for (const exp of parsed.module.staticExports) {
+    for (const entry of exp.entries) {
+      if (entry.moduleRequest) {
+        specs.add(entry.moduleRequest.value);
+      }
+    }
+  }
+  for (const dyn of parsed.module.dynamicImports) {
+    const lit = literalSpecifier(code.slice(dyn.moduleRequest.start, dyn.moduleRequest.end));
+    if (lit !== null) specs.add(lit);
+  }
+  for (const tsImp of collectTsImportTypes(parsed.program)) {
+    specs.add(tsImp);
   }
   return [...specs];
 }
@@ -117,6 +180,8 @@ interface ScannedCodebase {
   readonly sources: ReadonlyMap<string, string>;
   readonly runtimeSpecifiers: ReadonlyMap<string, readonly string[]>;
   readonly runtimeEdges: ReadonlyMap<string, readonly string[]>;
+  readonly allSpecifiers: ReadonlyMap<string, readonly string[]>;
+  readonly allEdges: ReadonlyMap<string, readonly string[]>;
 }
 
 function scanCodebase(): ScannedCodebase {
@@ -130,21 +195,41 @@ function scanCodebase(): ScannedCodebase {
   const sources = new Map<string, string>();
   const runtimeSpecifiers = new Map<string, readonly string[]>();
   const runtimeEdges = new Map<string, readonly string[]>();
+  const allSpecifiers = new Map<string, readonly string[]>();
+  const allEdges = new Map<string, readonly string[]>();
 
   for (const rel of files) {
     const code = readFileSync(path.join(ROOT, rel), "utf8");
     sources.set(rel, code);
-    const specs = scanRuntimeSpecifiers(rel, code);
-    runtimeSpecifiers.set(rel, specs);
-    const resolved: string[] = [];
-    for (const spec of specs) {
+
+    const rSpecs = scanRuntimeSpecifiers(rel, code);
+    runtimeSpecifiers.set(rel, rSpecs);
+    const rResolved: string[] = [];
+    for (const spec of rSpecs) {
       const target = resolveRelativeTs(rel, spec, knownFiles);
-      if (target && !resolved.includes(target)) resolved.push(target);
+      if (target && !rResolved.includes(target)) rResolved.push(target);
     }
-    runtimeEdges.set(rel, resolved);
+    runtimeEdges.set(rel, rResolved);
+
+    const aSpecs = scanAllSpecifiers(rel, code);
+    allSpecifiers.set(rel, aSpecs);
+    const aResolved: string[] = [];
+    for (const spec of aSpecs) {
+      const target = resolveRelativeTs(rel, spec, knownFiles);
+      if (target && !aResolved.includes(target)) aResolved.push(target);
+    }
+    allEdges.set(rel, aResolved);
   }
 
-  return { files, knownFiles, sources, runtimeSpecifiers, runtimeEdges };
+  return {
+    files,
+    knownFiles,
+    sources,
+    runtimeSpecifiers,
+    runtimeEdges,
+    allSpecifiers,
+    allEdges,
+  };
 }
 
 /** Reconstruct a concrete directed cycle `a -> b -> ... -> a` inside a non-trivial SCC. */
@@ -189,7 +274,7 @@ function findCyclePathInScc(
 }
 
 /** Tarjan's strongly connected components algorithm, returning formatted cycle paths. */
-function findRuntimeCycles(
+function findCycles(
   files: readonly string[],
   edges: ReadonlyMap<string, readonly string[]>,
 ): string[] {
@@ -364,7 +449,7 @@ function collectVitestIsolationCalls(astRoot: unknown): string[] {
   return [...hits].sort();
 }
 
-/** Find shortest transitive runtime import chain from `roots` to any target matching `isTarget`. */
+/** Find shortest transitive import chain from `roots` to any target matching `isTarget`. */
 function findShortestImportChain(
   roots: readonly string[],
   edges: ReadonlyMap<string, readonly string[]>,
@@ -406,13 +491,21 @@ function getCodebase(): ScannedCodebase {
 }
 
 describe("architecture & layer DAG invariants", () => {
-  it("Invariant 1: zero file-level runtime circular dependencies (SCCs) across src/, worker/src/, server.ts, and main.ts", () => {
+  it("Invariant 1: zero file-level runtime OR type-only circular dependencies (SCCs) across src/, worker/src/, server.ts, and main.ts", () => {
     const codebase = getCodebase();
-    const cycles = findRuntimeCycles(codebase.files, codebase.runtimeEdges);
+    const runtimeCycles = findCycles(codebase.files, codebase.runtimeEdges);
     expect(
-      cycles,
-      cycles.length > 0
-        ? `Runtime circular dependencies detected:\n  ${cycles.join("\n  ")}`
+      runtimeCycles,
+      runtimeCycles.length > 0
+        ? `Runtime circular dependencies detected:\n  ${runtimeCycles.join("\n  ")}`
+        : undefined,
+    ).toEqual([]);
+
+    const allImportCycles = findCycles(codebase.files, codebase.allEdges);
+    expect(
+      allImportCycles,
+      allImportCycles.length > 0
+        ? `All-imports (runtime + import type / export type) circular dependencies detected:\n  ${allImportCycles.join("\n  ")}`
         : undefined,
     ).toEqual([]);
   });
@@ -428,21 +521,12 @@ describe("architecture & layer DAG invariants", () => {
     for (const rel of coreFiles) {
       const code = codebase.sources.get(rel)!;
       const parsed = parseSync(rel, code);
-
-      // Collect ALL module specifiers (runtime AND `import type` / `export type` AND dynamic `import()`).
-      const allSpecifiers: string[] = [];
-      for (const imp of parsed.module.staticImports) {
-        allSpecifiers.push(imp.moduleRequest.value);
-      }
-      for (const exp of parsed.module.staticExports) {
-        for (const entry of exp.entries) {
-          if (entry.moduleRequest) allSpecifiers.push(entry.moduleRequest.value);
-        }
-      }
+      const allSpecifiers = [...(codebase.allSpecifiers.get(rel) ?? [])];
       for (const dyn of parsed.module.dynamicImports) {
         const rawSlice = code.slice(dyn.moduleRequest.start, dyn.moduleRequest.end);
-        const lit = literalSpecifier(rawSlice);
-        allSpecifiers.push(lit ?? `<dynamic:${rawSlice.trim()}>`);
+        if (literalSpecifier(rawSlice) === null) {
+          allSpecifiers.push(`<dynamic:${rawSlice.trim()}>`);
+        }
       }
 
       for (const spec of allSpecifiers) {
@@ -473,42 +557,85 @@ describe("architecture & layer DAG invariants", () => {
     ).toEqual([]);
   });
 
-  it("Invariant 3: upward-edge ratchet on src/shared/ (runtimeUpwardEdges <= 28)", () => {
+  it("Invariant 3: zero upward runtime or type-only edges from src/shared/** outside src/shared/ and src/core/", () => {
     const codebase = getCodebase();
+    const sharedFiles = codebase.files.filter((rel) => rel.startsWith("src/shared/"));
+    expect(sharedFiles.length).toBeGreaterThan(0);
+
+    const sharedRoot = path.join(ROOT, "src/shared") + path.sep;
+    const coreRoot = path.join(ROOT, "src/core") + path.sep;
     const upwardEdges: string[] = [];
-    for (const rel of codebase.files) {
-      if (!/^src\/shared\/[^/]+\.tsx?$/.test(rel)) continue;
-      for (const target of codebase.runtimeEdges.get(rel) ?? []) {
+
+    for (const rel of sharedFiles) {
+      for (const target of codebase.allEdges.get(rel) ?? []) {
         if (!target.startsWith("src/shared/") && !target.startsWith("src/core/")) {
           upwardEdges.push(`${rel} -> ${target}`);
         }
       }
+      for (const spec of codebase.allSpecifiers.get(rel) ?? []) {
+        if (!spec.startsWith(".")) continue;
+        const clean = spec.split(/[?#]/, 1)[0]!;
+        const resolvedAbs = path.resolve(ROOT, path.dirname(rel), clean);
+        if (!resolvedAbs.startsWith(sharedRoot) && !resolvedAbs.startsWith(coreRoot)) {
+          const resolvedRel =
+            resolveRelativeTs(rel, spec, codebase.knownFiles) ??
+            toPosix(path.relative(ROOT, resolvedAbs));
+          const edge = `${rel} -> ${resolvedRel}`;
+          if (!upwardEdges.includes(edge)) upwardEdges.push(edge);
+        }
+      }
     }
 
+    expect(upwardEdges.length).toBe(0);
     expect(
-      upwardEdges.length,
-      `src/shared/ runtime upward edges grew past ratchet (28) to ${upwardEdges.length}:\n  ${upwardEdges.join("\n  ")}`,
-    ).toBeLessThanOrEqual(28);
+      upwardEdges,
+      upwardEdges.length > 0
+        ? `src/shared/** upward imports detected:\n  ${upwardEdges.join("\n  ")}`
+        : undefined,
+    ).toEqual([]);
   });
 
-  it("Invariant 4: production isolation of test/dev helpers (strudel-validate-core and studio-schemas)", () => {
+  it("Invariant 4: production isolation of relocated test/dev modules (strudel-validate-core, studio-schemas, studio-file, sounds/{carry,mine})", () => {
     const codebase = getCodebase();
+    expect(existsSync(path.join(ROOT, "src/strudel/sounds/twelve.ts"))).toBe(true);
+
+    const forbiddenSrcPaths = [
+      "src/shared/strudel-validate-core.ts",
+      "src/studio-schemas.ts",
+      "src/studio-file.ts",
+      "src/strudel/sounds/carry.ts",
+      "src/strudel/sounds/mine.ts",
+    ];
+    for (const forbidden of forbiddenSrcPaths) {
+      expect(existsSync(path.join(ROOT, forbidden)), `${forbidden} must not exist under src/`).toBe(
+        false,
+      );
+    }
+
+    const forbiddenInSrcPattern =
+      /(?:^|\/)(?:strudel-validate-core|studio-schemas|studio-file)\.tsx?$|\/sounds\/(?:carry|mine)\.tsx?$/;
+    expect(codebase.files.filter((rel) => rel.startsWith("src/") && forbiddenInSrcPattern.test(rel))).toEqual(
+      [],
+    );
+
     const forbiddenSpecPattern =
-      /(?:^|\/)(?:strudel-validate-core|studio-schemas)(?:\.(?:[cm]?[jt]sx?))?$/;
+      /(?:^|\/)(?:strudel-validate-core|studio-schemas|studio-file)(?:\.(?:[cm]?[jt]sx?))?$|\/sounds\/(?:carry|mine)(?:\.(?:[cm]?[jt]sx?))?$/;
+    const devRoot = path.join(ROOT, "dev") + path.sep;
+    const testsRoot = path.join(ROOT, "tests") + path.sep;
     const violations: string[] = [];
 
     for (const rel of codebase.files) {
-      if (rel === "src/shared/strudel-validate-core.ts") continue;
-
-      for (const spec of codebase.runtimeSpecifiers.get(rel) ?? []) {
+      for (const spec of codebase.allSpecifiers.get(rel) ?? []) {
         const clean = spec.split(/[?#]/, 1)[0]!;
-        const resolved = resolveRelativeTs(rel, spec, codebase.knownFiles);
-        if (
-          forbiddenSpecPattern.test(clean) ||
-          resolved === "src/shared/strudel-validate-core.ts" ||
-          resolved === "src/studio-schemas.ts"
-        ) {
+        if (forbiddenSpecPattern.test(clean)) {
           violations.push(`${rel} -> ${spec}`);
+          continue;
+        }
+        if (clean.startsWith(".")) {
+          const resolvedAbs = path.resolve(ROOT, path.dirname(rel), clean);
+          if (resolvedAbs.startsWith(devRoot) || resolvedAbs.startsWith(testsRoot)) {
+            violations.push(`${rel} -> ${spec}`);
+          }
         }
       }
     }
@@ -516,15 +643,16 @@ describe("architecture & layer DAG invariants", () => {
     expect(
       violations,
       violations.length > 0
-        ? `Test/dev helper imported in production module:\n  ${violations.join("\n  ")}`
+        ? `Non-production test/dev module imported in production module:\n  ${violations.join("\n  ")}`
         : undefined,
     ).toEqual([]);
   });
 
-  it("Invariant 5: widget bundle boundary (neither sheet nor strudel widget transitively imports src/shared/tool-defs.ts)", () => {
+  it("Invariant 5: widget bundle boundary (neither sheet nor strudel widget transitively imports src/mcp/tool-defs.ts)", () => {
     const codebase = getCodebase();
+    expect(codebase.knownFiles.has("src/mcp/tool-defs.ts")).toBe(true);
     const isToolDefs = (rel: string) =>
-      rel === "src/shared/tool-defs.ts" || rel.endsWith("/tool-defs.ts");
+      rel === "src/mcp/tool-defs.ts" || rel.endsWith("/tool-defs.ts");
 
     const sheetRoots = codebase.files.filter(
       (rel) => rel === "src/mcp-app.ts" || rel.startsWith("src/sheet/"),
@@ -535,19 +663,26 @@ describe("architecture & layer DAG invariants", () => {
     expect(sheetRoots).toContain("src/mcp-app.ts");
     expect(strudelRoots).toContain("src/strudel-app.ts");
 
-    const sheetLeak = findShortestImportChain(sheetRoots, codebase.runtimeEdges, isToolDefs);
-    expect(
-      sheetLeak,
-      sheetLeak ? `Sheet widget transitively imports tool-defs:\n  ${sheetLeak.join(" -> ")}` : undefined,
-    ).toBeNull();
+    for (const [label, edges] of [
+      ["runtime", codebase.runtimeEdges],
+      ["all-imports", codebase.allEdges],
+    ] as const) {
+      const sheetLeak = findShortestImportChain(sheetRoots, edges, isToolDefs);
+      expect(
+        sheetLeak,
+        sheetLeak
+          ? `Sheet widget transitively imports tool-defs (${label}):\n  ${sheetLeak.join(" -> ")}`
+          : undefined,
+      ).toBeNull();
 
-    const strudelLeak = findShortestImportChain(strudelRoots, codebase.runtimeEdges, isToolDefs);
-    expect(
-      strudelLeak,
-      strudelLeak
-        ? `Strudel widget transitively imports tool-defs:\n  ${strudelLeak.join(" -> ")}`
-        : undefined,
-    ).toBeNull();
+      const strudelLeak = findShortestImportChain(strudelRoots, edges, isToolDefs);
+      expect(
+        strudelLeak,
+        strudelLeak
+          ? `Strudel widget transitively imports tool-defs (${label}):\n  ${strudelLeak.join(" -> ")}`
+          : undefined,
+      ).toBeNull();
+    }
   });
 
   it("Invariant 6: Vitest module-isolation integrity (every tests/**/*.test.ts calling vi.mock(, vi.doMock(, or vi.resetModules( is in ISOLATED_TESTS)", () => {
@@ -606,25 +741,39 @@ describe("architecture & layer DAG invariants", () => {
       ["d.ts", []],
       ["self.ts", ["self.ts"]],
     ]);
-    expect(findRuntimeCycles(syntheticFiles, syntheticEdges)).toEqual([
+    expect(findCycles(syntheticFiles, syntheticEdges)).toEqual([
       "a.ts -> b.ts -> c.ts -> a.ts",
       "self.ts -> self.ts",
     ]);
 
-    expect(
-      scanRuntimeSpecifiers(
-        "synthetic.ts",
-        [
-          `import type { Foo } from "./type-only.js";`,
-          `import { type Bar } from "./inline-type-only.js";`,
-          `import { type Baz, live } from "./mixed.js";`,
-          `import "./side-effect.js";`,
-          `export type { Foo as Foo2 } from "./reexport-type.js";`,
-          `export * from "./reexport-all.js";`,
-          `const lazy = import("./dynamic.js");`,
-        ].join("\n"),
-      ).sort(),
-    ).toEqual(["./dynamic.js", "./mixed.js", "./reexport-all.js", "./side-effect.js"]);
+    const sampleImports = [
+      `import type { Foo } from "./type-only.js";`,
+      `import { type Bar } from "./inline-type-only.js";`,
+      `import { type Baz, live } from "./mixed.js";`,
+      `import "./side-effect.js";`,
+      `export type { Foo as Foo2 } from "./reexport-type.js";`,
+      `export * from "./reexport-all.js";`,
+      `const lazy = import("./dynamic.js");`,
+      `type LazyMod = typeof import("./ts-import-type.js");`,
+    ].join("\n");
+
+    expect(scanRuntimeSpecifiers("synthetic.ts", sampleImports).sort()).toEqual([
+      "./dynamic.js",
+      "./mixed.js",
+      "./reexport-all.js",
+      "./side-effect.js",
+    ]);
+
+    expect(scanAllSpecifiers("synthetic.ts", sampleImports).sort()).toEqual([
+      "./dynamic.js",
+      "./inline-type-only.js",
+      "./mixed.js",
+      "./reexport-all.js",
+      "./reexport-type.js",
+      "./side-effect.js",
+      "./ts-import-type.js",
+      "./type-only.js",
+    ]);
 
     const domAst = parseSync(
       "dom-check.ts",
@@ -648,11 +797,11 @@ describe("architecture & layer DAG invariants", () => {
         ["src/mcp-app.ts"],
         new Map([
           ["src/mcp-app.ts", ["src/sheet/helper.ts"]],
-          ["src/sheet/helper.ts", ["src/shared/tool-defs.ts"]],
+          ["src/sheet/helper.ts", ["src/mcp/tool-defs.ts"]],
         ]),
-        (rel) => rel === "src/shared/tool-defs.ts",
+        (rel) => rel === "src/mcp/tool-defs.ts",
       ),
-    ).toEqual(["src/mcp-app.ts", "src/sheet/helper.ts", "src/shared/tool-defs.ts"]);
+    ).toEqual(["src/mcp-app.ts", "src/sheet/helper.ts", "src/mcp/tool-defs.ts"]);
 
     const mockAst = parseSync(
       "mock-check.test.ts",

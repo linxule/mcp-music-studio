@@ -13,7 +13,7 @@ import { madeWithin } from "../solids";
 import { BASSOON } from "../fingerings";
 import { spin, type Figure } from "./common";
 import { Bench, Tube, plus, wires } from "./keywork";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { atTheLips, toward } from "../hold";
 
 /** Tube by tube, and further from the wood what crosses something else, or nearer. The long joint: the left little finger's C♯, the thumb's low C and D; over the cup of C, B♭ and B; under the rod for C♯, E♭. */

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Ran, Stretch } from "../src/sealed/crossing";
 import { Stopped } from "../src/sealed/crossing";
-import { playInProcess } from "../src/shared/strudel-validate-core";
+import { playInProcess } from "./helpers/strudel-validate-core";
 import { Seal } from "../src/sealed/seal";
 import { STRUDEL_GALLERY } from "../src/strudel-gallery";
 import { STRUDEL_GUIDES } from "../src/strudel-guide";

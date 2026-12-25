@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { staticCheckStrudel } from "../src/shared/strudel-static-check";
+import { staticCheckStrudel } from "../src/sealed/strudel-static-check";
 
 const piece = (name: string) => readFileSync(`tests/fixtures/pieces/${name}.js`, "utf8");
 

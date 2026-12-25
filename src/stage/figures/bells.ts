@@ -17,7 +17,7 @@
  */
 import { decal, part, rod, type Box3, type Decal, type Part, type Vec3 } from "../solids";
 import { extrude, flatDecal, fold, isBlack, named, noteName, pBox, pCyl, pLathe, pRod, rev, smooth2, type Figure, type P2 } from "./common";
-import type { Instrument, Struck } from "../instruments";
+import type { Instrument, Struck } from "../types";
 import { atTheKeys } from "../hold";
 
 /**

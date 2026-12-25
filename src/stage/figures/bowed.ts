@@ -81,7 +81,7 @@ import {
   type Bowing, type Figure, type P2, decalAt, insetPoly, loftRings, mirrorX, mirrored, nextSurfId, pBox, pLathe, pRod, smooth2, spin, svgPath,
 } from "./common";
 import { type NeckSpec, frontAt, neckFigure, neckFocus, neckParts, stopZ, stringX } from "./necks";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { atTheKnees, atTheShoulder, besideOne } from "../hold";
 
 export type BowedKind = "violin" | "viola" | "cello" | "bass";

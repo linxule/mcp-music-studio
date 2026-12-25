@@ -8,7 +8,7 @@
  * Only one that has grown much louder comes down again: a piece that somebody writes line by line begins as one soft tone,
  * and with the level of that the whole band would be crushed in the limiter.
  */
-import type { Piece } from "./engine.js";
+import type { Piece } from "./types.js";
 import type { Levels } from "./level.js";
 
 /** A piece that nobody knows begins at a guess. What is found while it plays is reached in this time, the same number of decibels every moment. */

@@ -14,23 +14,23 @@ import { z } from "zod";
 // The play schemas and the source bound live in small modules the widgets can
 // import without pulling this file (its top-level zod calls defeat tree-shaking,
 // so importing tool-defs dragged every guide and the gallery into both widgets).
-import { MAX_SOURCE_CHARS } from "./input-bounds.js";
-import { playLiveInputSchema } from "./play-live-schema.js";
+import { MAX_SOURCE_CHARS } from "../shared/input-bounds.js";
+import { playLiveInputSchema } from "../shared/play-live-schema.js";
 import { playSheetInputSchema } from "./play-sheet-schema.js";
 export { MAX_SOURCE_CHARS, playLiveInputSchema, playSheetInputSchema };
 import { ResourceTemplate, type CallToolResult } from "@modelcontextprotocol/server";
-import { analyzeHarmonyResult, HARMONY_TASKS, irealChordSymbol } from "./harmony.js";
+import { analyzeHarmonyResult, HARMONY_TASKS, irealChordSymbol } from "../shared/harmony.js";
 import {
   convertAbcToStrudel,
   DEFAULT_STRUDEL_SOUND,
   type AbcToStrudelArgs,
 } from "./abc-to-strudel.js";
 import type { Score } from "../score/read.js";
-import { answering } from "./strays.js";
+import { answering } from "../shared/strays.js";
 import { ABC_GUIDE_TOPICS, ABC_GUIDES } from "../abc-guide.js";
 import { STRUDEL_GUIDE_TOPICS, STRUDEL_GUIDES } from "../strudel-guide.js";
 import { GALLERY_IDS, STRUDEL_GALLERY } from "../strudel-gallery.js";
-import { held, oneLine, quoted, several, theirs, thrown } from "./theirs.js";
+import { held, oneLine, quoted, several, theirs, thrown } from "../shared/theirs.js";
 import { STRUDEL_STYLES, STYLE_IDS } from "../strudel-styles.js";
 import { searchStrudel } from "./strudel-search.js";
 import {
@@ -39,11 +39,11 @@ import {
   createShareInputSchema,
   createShareResult,
 } from "./share-tool.js";
-import type { SharePayload } from "./share-url.js";
+import type { SharePayload } from "../shared/share-url.js";
 // Type-only: each transport's handler has its own reader of patterns, and this module
 // is shared by both. The local one starts a child process (strudel-validate-host.ts),
 // which workerd does not have.
-import type { StrudelValidation } from "./strudel-validation-types.js";
+import type { StrudelValidation } from "../shared/strudel-validation-types.js";
 import { VERSION } from "../version.js";
 
 // -----------------------------------------------------------------------------
@@ -69,9 +69,9 @@ export const LEGACY_STRUDEL_RESOURCE_URI = "ui://strudel/strudel-app.html";
  * where the player should be (field test, 2026-10-04). Templates resolve any
  * `x.y.z` to the current HTML; the new URI still busts the widget cache.
  */
-export const SHEET_RESOURCE_TEMPLATE = "ui://sheet-music/{version}/mcp-app.html";
-export const STRUDEL_RESOURCE_TEMPLATE = "ui://strudel/{version}/strudel-app.html";
-export const isReleaseVersion = (v: unknown): v is string =>
+const SHEET_RESOURCE_TEMPLATE = "ui://sheet-music/{version}/mcp-app.html";
+const STRUDEL_RESOURCE_TEMPLATE = "ui://strudel/{version}/strudel-app.html";
+const isReleaseVersion = (v: unknown): v is string =>
   typeof v === "string" && /^\d{1,4}\.\d{1,5}\.\d{1,6}$/.test(v);
 
 // -----------------------------------------------------------------------------
@@ -84,7 +84,7 @@ export const isReleaseVersion = (v: unknown): v is string =>
  * ServerCapabilities type, so the param is widened here to keep the call site
  * clean in both server.ts and the worker.
  */
-export function advertiseUiExtension(rawServer: {
+function advertiseUiExtension(rawServer: {
   registerCapabilities(capabilities: unknown): void;
 }): void {
   rawServer.registerCapabilities({
@@ -189,14 +189,14 @@ export function playToolAnnotations(renderMode: "auto" | "html" | "browser") {
   } as const;
 }
 
-export const GUIDE_TOOL_ANNOTATIONS = {
+const GUIDE_TOOL_ANNOTATIONS = {
   readOnlyHint: true,
   destructiveHint: false,
   idempotentHint: true,
   openWorldHint: false,
 } as const;
 
-export const SEARCH_TOOL_ANNOTATIONS = {
+const SEARCH_TOOL_ANNOTATIONS = {
   readOnlyHint: true,
   destructiveHint: false,
   idempotentHint: true,
@@ -556,13 +556,13 @@ export function buildPlayLiveResult(
 // get-music-guide / get-strudel-guide descriptions
 // -----------------------------------------------------------------------------
 
-export const GET_MUSIC_GUIDE_DESCRIPTION =
+const GET_MUSIC_GUIDE_DESCRIPTION =
   "Reference for ABC sheet music. Topics: genres (complete templates: jazz, blues, folk, rock, bossa, " +
   "a 3/4 minuet, a lullaby), styles (what each accompaniment preset does), instruments (GM list + combos), " +
   "drums (patterns + percussion notes), abc-syntax (notation reference), arrangements (multi-voice patterns), " +
   "midi-directives (%%MIDI reference).";
 
-export const GET_MUSIC_GUIDE_TOPIC_DESCRIPTION =
+const GET_MUSIC_GUIDE_TOPIC_DESCRIPTION =
   "Reference topic. Start with 'genres' for complete examples, 'styles' to understand presets, or 'instruments' for the full instrument list.";
 
 export const GET_STRUDEL_GUIDE_DESCRIPTION =
@@ -576,13 +576,13 @@ export const GET_STRUDEL_GUIDE_DESCRIPTION =
   "remember() for controls you draw, live sessions), " +
   "debugging (what the player reports back), gallery (complete pieces, mostly to watch or play with).";
 
-export const GET_STRUDEL_GUIDE_TOPIC_DESCRIPTION =
+const GET_STRUDEL_GUIDE_TOPIC_DESCRIPTION =
   "Start with 'genres', then its `piece` nearest to what was asked; 'craft' before anything longer than a loop. " +
   "'visuals' for draw methods and presets, 'hydra' for shader backgrounds. For a music video or film: 'craft', 'stage', 'film', then gallery piece " +
   "'first-light'. For taps, controls, a drawn grid or a jam: 'interactive' alone (take only the sections you need), " +
   "then gallery piece 'weather-machine' or 'trade-a-beat'.";
 
-export const getStrudelGuideInputSchema = z.object({
+const getStrudelGuideInputSchema = z.object({
   topic: z.enum(STRUDEL_GUIDE_TOPICS).describe(GET_STRUDEL_GUIDE_TOPIC_DESCRIPTION),
   piece: z
     .enum([...STYLE_IDS, ...GALLERY_IDS] as [string, ...string[]])
@@ -611,7 +611,7 @@ export function buildStrudelGuideResult({
 // search-music-docs
 // -----------------------------------------------------------------------------
 
-export const SEARCH_DOCS_DESCRIPTION =
+const SEARCH_DOCS_DESCRIPTION =
   "Search Strudel's whole function reference, in the version this player has, and our how-tos. Ask by name " +
   "(duckorbit) or by what should happen (the kick pushes the bass down): what it takes, code that runs, and " +
   "whether it does anything here. For ABC notation use get-music-guide, which says exactly what this player plays.";
@@ -626,20 +626,20 @@ export const searchDocsInputSchema = z.object({
     .describe("What you want to know, in English. Good: 'arpeggiate a chord', 'swingBy arguments'. Bad: 'effects', 'help'."),
 });
 
-export const searchMusicDocs = (query: string): CallToolResult => ({ content: [{ type: "text", text: searchStrudel(query) }] });
+const searchMusicDocs = (query: string): CallToolResult => ({ content: [{ type: "text", text: searchStrudel(query) }] });
 
 // -----------------------------------------------------------------------------
 // analyze-harmony — music theory helper (no UI, pure computation)
 // -----------------------------------------------------------------------------
 
-export const ANALYZE_HARMONY_ANNOTATIONS = {
+const ANALYZE_HARMONY_ANNOTATIONS = {
   readOnlyHint: true,
   destructiveHint: false,
   idempotentHint: true,
   openWorldHint: false,
 } as const;
 
-export const ANALYZE_HARMONY_DESCRIPTION =
+const ANALYZE_HARMONY_DESCRIPTION =
   "Music theory helper: name a chord from notes, guess the key, get a progression, " +
   "or list what fits a key. Returns both the ABC chord-symbol spelling (for play-sheet-music) " +
   "and the Strudel form (for play-live-pattern). " +
@@ -696,14 +696,14 @@ export function buildAnalyzeHarmonyResult(
 // convert-abc-to-strudel — bridge scored composition into live performance
 // -----------------------------------------------------------------------------
 
-export const CONVERT_ABC_ANNOTATIONS = {
+const CONVERT_ABC_ANNOTATIONS = {
   readOnlyHint: true,
   destructiveHint: false,
   idempotentHint: true,
   openWorldHint: false,
 } as const;
 
-export const CONVERT_ABC_DESCRIPTION =
+const CONVERT_ABC_DESCRIPTION =
   "Turn an ABC tune into Strudel so a scored piece can be remixed live: every voice on a line of its own, with the " +
   "instrument it has in the score, and the chord symbols as a layer below. Returns code that runs, for play-live-pattern: " +
   "one [...] per bar inside note(\"<...>\"), setcps() from Q:, @ weights for lengths, ~ for rests. Lists what was lost " +
@@ -863,7 +863,7 @@ export const MUSIC_PROMPTS: PromptDef[] = [
  * keeps the param bivariant so it accepts both transports' separately-bundled
  * McpServer types.
  */
-export function registerMusicPrompts(server: {
+function registerMusicPrompts(server: {
   registerPrompt(name: string, config: unknown, cb: unknown): unknown;
 }): void {
   for (const p of MUSIC_PROMPTS) {
@@ -879,7 +879,7 @@ export function registerMusicPrompts(server: {
 // Shared transport registration — prompts, tools, guides, and UI resources
 // -----------------------------------------------------------------------------
 
-export const EXT_APPS_MIME = "text/html;profile=mcp-app" as const;
+const EXT_APPS_MIME = "text/html;profile=mcp-app" as const;
 
 export interface SharedCapabilityServer {
   server: { registerCapabilities(capabilities: unknown): void };

@@ -24,7 +24,7 @@ import {
   type SharePayload,
 } from "../../src/shared/share-url.js";
 import { injectTempo } from "../../src/shared/tempo.js";
-import { SHEET_CSP, STRUDEL_CSP, WEBSITE_URL } from "../../src/shared/tool-defs.js";
+import { SHEET_CSP, STRUDEL_CSP, WEBSITE_URL } from "../../src/mcp/tool-defs.js";
 import { PAPER_CSP, withOrigin, type Env } from "./env.js";
 
 export { sheetMusicHtml, strudelHtml };

@@ -4,7 +4,7 @@
  */
 import type { App } from "@modelcontextprotocol/ext-apps";
 import { base64ToBytes } from "./bytes-to-base64.js";
-import { PIECE_ID } from "./shared/standalone.js";
+import { PIECE_ID } from "./mcp/standalone.js";
 
 const written = document.getElementById(PIECE_ID);
 /** The piece the page was made for, as a tool call's arguments; null inside a host. */

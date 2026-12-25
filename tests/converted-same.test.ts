@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import { ABC_GUIDES } from "../src/abc-guide";
 import { perform } from "../src/score/perform";
 import { readScore } from "../src/score/read";
-import { convertAbcToStrudel } from "../src/shared/abc-to-strudel";
-import { evalStrudel } from "../src/shared/strudel-eval";
+import { convertAbcToStrudel } from "../src/mcp/abc-to-strudel";
+import { evalStrudel } from "../src/sealed/strudel-eval";
 import { met } from "./helpers/met";
 
 const convert = (abc: string) => convertAbcToStrudel({ abcNotation: abc }, readScore(abc));

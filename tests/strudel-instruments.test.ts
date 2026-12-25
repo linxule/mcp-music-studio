@@ -2,7 +2,7 @@
 import fc from "fast-check";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import strudel from "../src/shared/data/strudel-sounds.json" with { type: "json" };
-import { validateStrudelInProcess } from "../src/shared/strudel-validate-core.js";
+import { validateStrudelInProcess } from "./helpers/strudel-validate-core.js";
 import { rangeOf, recorded } from "../src/sound/recorded.js";
 import { RECORDED_ONLY, Samples } from "../src/sound/samples.js";
 import type { Cue, Others } from "../src/strudel/engine.js";

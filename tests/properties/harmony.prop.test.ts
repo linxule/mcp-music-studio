@@ -16,7 +16,7 @@ import {
   IREAL_VOICING_SUFFIXES,
   irealChordSymbol,
 } from "../../src/shared/harmony";
-import { buildAnalyzeHarmonyResult } from "../../src/shared/tool-defs";
+import { buildAnalyzeHarmonyResult } from "../../src/mcp/tool-defs";
 
 const STRUDEL_SCALE_NAMES = new Set<string>(strudelScaleFixture.names);
 

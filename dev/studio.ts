@@ -1,10 +1,10 @@
 import "./studio.css";
-import { connectStudioTools, draftSignature, parseStudioFile, savedDraft } from "../src/studio-file";
+import { connectStudioTools, draftSignature, parseStudioFile, savedDraft } from "./studio-file";
 import { installReview } from "./studio-review";
 import { createStudioClient, createStudioHumanTransport, type WidgetSnapshot } from "./studio-client";
 import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { z } from "zod";
-import { playLiveInputSchema, playSheetInputSchema } from "../src/shared/tool-defs";
+import { playLiveInputSchema, playSheetInputSchema } from "../src/mcp/tool-defs";
 import type { StudioCommand } from "../src/studio-session";
 import { findModelContext, registerWebMcpTool, type WebMcpContext } from "../src/webmcp-relay";
 

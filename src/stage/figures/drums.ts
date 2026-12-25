@@ -55,7 +55,7 @@
  */
 import { box, decal, part, prism, rod, rotate, rotation, translate, type Axis, type Face, type Part, type Vec3 } from "../solids";
 import { RAD, atAxis, loftRings, loftY, mirrored, pBox, rev, revCyl, revKnob, ring3d, turnedFoot, type Figure, type P2 } from "./common";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { atTheKeys, behindTheKit } from "../hold";
 import { stick } from "../sticks";
 import type { Player } from "../stage-model";

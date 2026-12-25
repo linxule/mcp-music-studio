@@ -7,7 +7,7 @@ import { drawScore, readScore, type Score } from "../src/score/read";
 import { DRUMS } from "../src/sound/gm";
 import { barLength, WHOLE, writeBar, type Slot } from "../src/strudel/bar";
 import { countOf, loopOf, quartersOf, type Count } from "../src/strudel/count";
-import { convertAbcToStrudel } from "../src/shared/abc-to-strudel";
+import { convertAbcToStrudel } from "../src/mcp/abc-to-strudel";
 import { keySaid, nameOf, Speller } from "../src/strudel/key";
 import { STRUDEL_GALLERY } from "../src/strudel-gallery";
 import { toAbc } from "../src/strudel/to-abc";

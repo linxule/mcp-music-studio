@@ -2,7 +2,7 @@
 import { cutOut, renderBit } from "../sound/offline.js";
 import { breathing } from "./breath.js";
 import { notesOf, tempoReader } from "./ahead.js";
-import type { Note, Piece, RenderOptions, Tempo } from "./engine.js";
+import type { Note, Piece, RenderOptions, Tempo } from "./types.js";
 import { elsewhere } from "./piece.js";
 import type { Setting, Sound } from "./sound.js";
 

@@ -22,8 +22,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { quoted } from "./theirs.js";
-import { NOT_IN_TIME, type StrudelValidation, type ValidateOptions, type ValidateRequest } from "./strudel-validation-types.js";
+import { quoted } from "../shared/theirs.js";
+import { NOT_IN_TIME, type StrudelValidation, type ValidateOptions, type ValidateRequest } from "../shared/strudel-validation-types.js";
 
 /** The reader in there stops by itself, after twice the time it is given at the latest, and as long again for the notes. After this it is stuck. */
 const patience = (timeoutMs: number) => 2 * timeoutMs + 6000;

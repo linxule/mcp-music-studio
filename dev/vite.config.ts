@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
-import { SHEET_CSP, STRUDEL_CSP, WEBSITE_URL } from "../src/shared/tool-defs";
+import { SHEET_CSP, STRUDEL_CSP, WEBSITE_URL } from "../src/mcp/tool-defs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.resolve(here, "../dist");

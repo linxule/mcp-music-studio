@@ -5,8 +5,8 @@
 import { describe, expect, it } from "vitest";
 import { GALLERY_IDS, STRUDEL_GALLERY, galleryIndex } from "../src/strudel-gallery";
 import { STRUDEL_STYLES } from "../src/strudel-styles";
-import { validateStrudelInProcess, type StrudelValidation } from "../src/shared/strudel-validate-core";
-import { evalStrudel, queryHaps, setupStrudel } from "../src/shared/strudel-eval";
+import { validateStrudelInProcess, type StrudelValidation } from "./helpers/strudel-validate-core";
+import { evalStrudel, queryHaps, setupStrudel } from "../src/sealed/strudel-eval";
 
 const validated = new Map<string, Promise<StrudelValidation>>();
 function validateCached(id: string, code: string): Promise<StrudelValidation> {
@@ -106,7 +106,7 @@ describe("gallery pieces", () => {
 
 describe("get-strudel-guide serves the gallery", () => {
   it("lists the pieces in topic 'gallery' and hands back one piece's full code with `piece`", async () => {
-    const { buildStrudelGuideResult } = await import("../src/shared/tool-defs");
+    const { buildStrudelGuideResult } = await import("../src/mcp/tool-defs");
     const index = buildStrudelGuideResult({ topic: "gallery" }).content[0] as { text: string };
     expect(index.text).toContain('piece: "first-light"');
     const duet = buildStrudelGuideResult({ topic: "gallery", piece: "duet" }).content[0] as { text: string };

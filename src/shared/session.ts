@@ -65,7 +65,7 @@ export const SESSION_MAX_EVENTS = 400;
 /** Code edits whose full text is kept (older ones keep only their size). */
 export const SESSION_MAX_EDIT_BODIES = 3;
 export const SESSION_MAX_CODE_CHARS = 64 * 1024;
-export const SESSION_MAX_TEXT_CHARS = 2000;
+const SESSION_MAX_TEXT_CHARS = 2000;
 /**
  * The whole session is one Durable Object value, and a value is capped at
  * 2 MB (Codex review: a worst-case log serialized to 5.2 MB). Keep the JSON
@@ -106,9 +106,9 @@ export const REMEMBER_MAX_NAMES = 16;
 /** One remembered value's JSON, in characters. */
 export const REMEMBER_MAX_JSON_CHARS = 4096;
 /** Nesting allowed in a remembered value (objects and arrays). */
-export const REMEMBER_MAX_DEPTH = 8;
+const REMEMBER_MAX_DEPTH = 8;
 /** A describe() text or a change label. */
-export const REMEMBER_MAX_TEXT_CHARS = 300;
+const REMEMBER_MAX_TEXT_CHARS = 300;
 /** describeSession shows whole JSON while the remembered block stays under this. */
 export const REMEMBER_BLOCK_MAX_CHARS = 6000;
 
@@ -349,7 +349,7 @@ export function cleanRememberedJson(raw: unknown): string | null {
 const REMEMBER_STATE_SCAN = 1024;
 
 /** The latest `rememberState` in a widget batch, with its seq/client; null when the batch carries none. */
-export function latestRememberState(
+function latestRememberState(
   raw: unknown,
   max = REMEMBER_STATE_SCAN,
 ): { list: RememberedEntry[]; seq: number | null; client: string | null } | null {
@@ -622,7 +622,7 @@ export function recordHeartbeat(data: SessionData, hb: Omit<Heartbeat, "at">, no
   data.lastActivity = now;
 }
 
-export function clampQuantize(q: unknown): number {
+function clampQuantize(q: unknown): number {
   const n = finite(q);
   if (n === null) return 1;
   return Math.min(SESSION_MAX_QUANTIZE, Math.max(0, Math.round(n)));
@@ -679,7 +679,7 @@ const atCycle = (c: number | null | undefined): string => (c == null ? "while th
 /** A swap answered with no cycle: the player is stopped, so it plays from Play. */
 export const LOADED_STOPPED = "is loaded in the player, which is stopped — it starts when Play is pressed";
 /** The same answer as history: true when it arrived, not necessarily now. */
-export const ARRIVED_STOPPED = "arrived while the player was stopped, so no bar applied — it was loaded to start on Play";
+const ARRIVED_STOPPED = "arrived while the player was stopped, so no bar applied — it was loaded to start on Play";
 
 function describeTaps(taps: Array<Extract<SessionEvent, { t: "tap" }>>): string {
   const n = taps.length;
@@ -703,7 +703,7 @@ function describeTaps(taps: Array<Extract<SessionEvent, { t: "tap" }>>): string 
  * the widget by URI can run an older one than the server documents (claude.ai
  * served a pre-0.9 widget: "tilt is not defined", 2026-10-02).
  */
-export const WIDGET_FUNCTION_SINCE: Readonly<Record<string, string>> = {
+const WIDGET_FUNCTION_SINCE: Readonly<Record<string, string>> = {
   say: "0.7.0", onFrame: "0.7.0", onEvent: "0.7.0", onTap: "0.7.0", cycle: "0.7.0",
   fader: "0.8.0", pad: "0.8.0", xy: "0.8.0",
   tilt: "0.9.0", mic: "0.9.0",
@@ -712,7 +712,7 @@ export const WIDGET_FUNCTION_SINCE: Readonly<Record<string, string>> = {
 };
 
 /** -1 / 0 / 1 for dotted numeric versions; unknown parts compare as 0. */
-export function compareVersions(a: string, b: string): number {
+function compareVersions(a: string, b: string): number {
   const pa = a.split(/[.-]/).map((x) => parseInt(x, 10) || 0);
   const pb = b.split(/[.-]/).map((x) => parseInt(x, 10) || 0);
   for (let i = 0; i < 3; i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) < (pb[i] ?? 0) ? -1 : 1;

@@ -1,16 +1,16 @@
 import { z } from "zod";
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import { MAX_SOURCE_CHARS } from "./input-bounds.js";
+import { MAX_SOURCE_CHARS } from "../shared/input-bounds.js";
 import { STYLE_NAMES } from "../music-logic.js";
-import { sorted, withLine } from "./strays.js";
-import { toPlayShareArgs, VISUAL_PRESETS } from "./visual-presets.js";
+import { sorted, withLine } from "../shared/strays.js";
+import { toPlayShareArgs, VISUAL_PRESETS } from "../shared/visual-presets.js";
 import {
   DEFAULT_SHARE_ORIGIN,
   SHARE_NUMBER_BOUNDS,
   type ShareNumberKey,
   SHARE_PARAM_MAX_BYTES,
   type SharePayload,
-} from "./share-url.js";
+} from "../shared/share-url.js";
 
 export const CREATE_SHARE_DESCRIPTION =
   "Create a hosted music share link only when the user asks to share or store a piece online, or says yes to your offer. " +

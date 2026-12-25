@@ -12,7 +12,7 @@
  */
 import { decal, lathe, part, rod, type Part, type Vec3 } from "../solids";
 import { cell, extrude, fold, loftRings, pBox, ring3d, type Figure, type P2 } from "./common";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { atTheKeys } from "../hold";
 
 const NAMES = "一二三四五六七八九十斗為巾", LONG = 182, WIDE = 28;

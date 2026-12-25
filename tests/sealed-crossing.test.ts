@@ -2,7 +2,7 @@ import fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import { dataFrom, LONGEST, ranFrom, Stopped, stretchFrom } from "../src/sealed/crossing";
 import { tell } from "../src/sealed/validate";
-import { buildPlayLiveResult } from "../src/shared/tool-defs";
+import { buildPlayLiveResult } from "../src/mcp/tool-defs";
 import { slower } from "./soon.js";
 
 /** Anything at all, under the names that are looked for. */

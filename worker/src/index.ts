@@ -19,7 +19,7 @@ import {
   parseScoreSearchParams,
   shareKvKey,
 } from "../../src/shared/share-url.js";
-import { WORKER_SERVER_ICONS } from "../../src/shared/tool-defs.js";
+import { WORKER_SERVER_ICONS } from "../../src/mcp/tool-defs.js";
 import { SOURCE_URL } from "../../src/source-info.js";
 import { VERSION } from "../../src/version.js";
 import {

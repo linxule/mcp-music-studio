@@ -3,7 +3,7 @@
  * its scheduler. The player and the server both use this, and differ in how they run JavaScript
  * and in the names they have for it.
  */
-import type { Evaluated, EvaluateOptions, Part, Pattern, Piece, Problem, Wrap } from "./engine.js";
+import type { Evaluated, EvaluateOptions, Part, Pattern, Piece, Problem, Wrap } from "./types.js";
 import { DEFAULT_CPS, isMuted, pieceOf, through } from "./piece.js";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- Strudel ships no types */

@@ -13,7 +13,7 @@ import {
   MUSIC_PROMPTS,
   SHEET_RESOURCE_URI,
   STRUDEL_RESOURCE_URI,
-} from "../src/shared/tool-defs";
+} from "../src/mcp/tool-defs";
 import { VERSION } from "../src/version";
 import { resourceText } from "./helpers/mcp-result";
 

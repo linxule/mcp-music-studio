@@ -1,6 +1,6 @@
 /** @file What play-sheet-music's schema promises, against what the player does. */
 import { describe, expect, it } from "vitest";
-import { playSheetInputSchema } from "../src/shared/tool-defs";
+import { playSheetInputSchema } from "../src/mcp/tool-defs";
 import { SWING_MAX, SWING_STRAIGHT } from "../src/music-logic";
 
 const shape = playSheetInputSchema.shape;

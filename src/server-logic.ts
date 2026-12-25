@@ -9,7 +9,7 @@ import { perform } from "./score/perform.js";
 import type { Score } from "./score/read.js";
 import { lostJumps } from "./score/unroll.js";
 import { oneLine, quoted } from "./shared/theirs.js";
-import { PLAY_SHEET_NEUTRAL_TEXT } from "./shared/tool-defs.js";
+import { PLAY_SHEET_NEUTRAL_TEXT } from "./mcp/tool-defs.js";
 
 const SYNTAX_TIP = '\n\nTip: Use get-music-guide("abc-syntax") for notation reference.';
 /** A score that is wrong everywhere is described well enough by its first faults. */

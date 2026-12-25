@@ -8,7 +8,7 @@
 import { Apart } from "../page/apart.js";
 import { render } from "../sound/render.js";
 import type { Loads, Samples } from "../sound/samples.js";
-import type { Cue, Instrument, Note, Pattern, Piece } from "./engine.js";
+import type { Cue, Instrument, Note, Pattern, Piece } from "./types.js";
 import type { Shaping } from "./instruments.js";
 import { recordedName } from "./instrument-names.js";
 import { askedOf, factsOf, type Plan, type ScoreFacts, type ScoreOptions, type ScoreWishes } from "./score-facts.js";

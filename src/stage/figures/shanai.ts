@@ -13,7 +13,7 @@
  */
 import type { FingeringChart } from "../fingerings";
 import { atTheLips } from "../hold";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { across, fold, rev, ring3d, type Figure } from "./common";
 import { Bench, Tube, plus } from "./keywork";
 

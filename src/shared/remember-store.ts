@@ -43,7 +43,7 @@
 
 import { fnv1a32 } from "./safe-json.js";
 
-export type JsonType = "null" | "boolean" | "number" | "string" | "array" | "object";
+type JsonType = "null" | "boolean" | "number" | "string" | "array" | "object";
 
 /** At most this many remember() names per evaluation. */
 export const MAX_REMEMBER_PER_EVALUATION = 8;
@@ -52,11 +52,11 @@ export const MAX_REMEMBER_NAMES = 16;
 /** A value's JSON, at most this many characters. */
 export const MAX_REMEMBER_JSON = 4096;
 /** Nesting depth (an object in an array in an object… counts 3). */
-export const MAX_REMEMBER_DEPTH = 8;
+const MAX_REMEMBER_DEPTH = 8;
 /** Merge ids remembered per name (a merge with a known id is not re-applied). */
-export const MAX_MERGE_IDS = 32;
+const MAX_MERGE_IDS = 32;
 /** describe() results and labels are cut to this many characters. */
-export const MAX_REMEMBER_TEXT = 300;
+const MAX_REMEMBER_TEXT = 300;
 
 export type RememberBy = "listener" | "ai";
 export type RememberLabel = string | ((value: any) => unknown);

@@ -19,7 +19,7 @@
  */
 import { moved, put, turned } from "../ink/space";
 import { seen } from "../hold";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import type { Player } from "../stage-model";
 import { part, prism } from "../solids";
 import { RAD, flatDecal, fold, noteName, pBox, pCyl, pRod, small, tongue, type Figure, type P2 } from "./common";

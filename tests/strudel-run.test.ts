@@ -7,7 +7,7 @@ import * as mini from "@strudel/mini";
 import { transpiler } from "@strudel/transpiler";
 import { createRunner, drawnBy, type RunnerOptions } from "../src/strudel/run";
 import type { Piece } from "../src/strudel/engine";
-import { evalStrudel } from "../src/shared/strudel-eval";
+import { evalStrudel } from "../src/sealed/strudel-eval";
 
 const execute = (body: string, scope: Record<string, unknown>) => {
   const names = Object.keys(scope).filter((name) => new RegExp(`\\b${name.replaceAll("$", "\\$")}\\b`).test(body));

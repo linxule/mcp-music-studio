@@ -1,7 +1,7 @@
 /** @file Runs code on the server with the lanes' listener around it, so that each note can say which part of the code it came through. */
 import { COMBINERS } from "../lanes/code.js";
 import { Listener, type Trace } from "../lanes/parts.js";
-import { evalStrudel, type EvalResult } from "../shared/strudel-eval.js";
+import { evalStrudel, type EvalResult } from "../sealed/strudel-eval.js";
 import { keepChords } from "../strudel/chord-names.js";
 import type { EvaluateOptions } from "../strudel/engine.js";
 

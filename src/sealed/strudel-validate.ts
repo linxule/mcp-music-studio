@@ -8,9 +8,9 @@ export type {
   StrudelValidation,
   StrudelValidationError,
   ValidateOptions,
-} from "./strudel-validation-types.js";
+} from "../shared/strudel-validation-types.js";
 
-import type { StrudelValidation, ValidateOptions } from "./strudel-validation-types.js";
+import type { StrudelValidation, ValidateOptions } from "../shared/strudel-validation-types.js";
 
 /**
  * Evaluate `code` out of process and report what it does.

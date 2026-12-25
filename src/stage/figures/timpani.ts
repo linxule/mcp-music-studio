@@ -19,7 +19,7 @@
  *
  * Left out: the gauges and the stool. The pedals stand still, also where a kettle has two notes.
  */
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { seen } from "../hold";
 import { moved, put, turned } from "../ink/space";
 import { add, cylinder, lathe, norm, part, rod, rotate, rotation, scale, sub, translate, unionBox, type Face, type Part, type Vec3 } from "../solids";

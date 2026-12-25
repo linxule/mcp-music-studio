@@ -7,7 +7,7 @@ import { transpiler } from "@strudel/transpiler";
 import "../src/strudel/abc-strings"; // our player knows sheet music in a pattern, and so must the check
 import { STRUDEL_GALLERY } from "../src/strudel-gallery";
 import { STRUDEL_GUIDES } from "../src/strudel-guide";
-import { staticCheckStrudel } from "../src/shared/strudel-static-check";
+import { staticCheckStrudel } from "../src/sealed/strudel-static-check";
 import { extractBlocks } from "./guide-blocks";
 
 /** What Strudel itself says of a text, on our own pieces: it builds what it reads. */

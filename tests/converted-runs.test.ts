@@ -2,8 +2,8 @@
 import { ChordType } from "tonal";
 import { describe, expect, it } from "vitest";
 import { analyzeHarmony } from "../src/shared/harmony";
-import { convertAbcToStrudel } from "../src/shared/abc-to-strudel";
-import { validateStrudelInProcess } from "../src/shared/strudel-validate-core";
+import { convertAbcToStrudel } from "../src/mcp/abc-to-strudel";
+import { validateStrudelInProcess } from "./helpers/strudel-validate-core";
 import { readScore } from "../src/score/read";
 
 const ROOTS = ["C", "F#", "Bb", "E"], BASSES = ["", "/E", "/F#", "/Bb", "/G"];

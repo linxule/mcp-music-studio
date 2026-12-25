@@ -23,7 +23,7 @@
 import { decal, part, prism, rod, rotate, thinned, box, type Face, type Part, type Vec3 } from "../solids";
 import { bez, extrude, flatDecal, isBlack, keyboardFigure, keyRange, mirrorX, noteName, pBox, pCyl, pRod, named, type Figure, type P2 } from "./common";
 import { tube } from "./brass";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { atTheKeys } from "../hold";
 import { malletOf } from "../sticks";
 

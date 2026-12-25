@@ -2,7 +2,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { placeOfMistake } from "../src/pattern/mistake";
-import { evalStrudel } from "../src/shared/strudel-eval";
+import { evalStrudel } from "../src/sealed/strudel-eval";
 
 const LONG = 60_000;
 const meant = async (code: string) => {

@@ -8,12 +8,12 @@
 // built here, so the two cannot drift (tests/transport-parity.test.ts).
 // =============================================================================
 
-import { answering } from "./strays.js";
-import { quoted, theirs, thrown } from "./theirs.js";
+import { answering } from "../shared/strays.js";
+import { quoted, theirs, thrown } from "../shared/theirs.js";
 import { z } from "zod";
 import type { CallToolResult, ServerContext } from "@modelcontextprotocol/server";
-import { LOADED_STOPPED, SESSION_ID_RE, SESSION_MAX_QUANTIZE, staleWidgetHint, type QueuedPattern, type SessionEvent, type SessionOpens } from "./session.js";
-import type { StrudelValidation, ValidateOptions } from "./strudel-validation-types.js";
+import { LOADED_STOPPED, SESSION_ID_RE, SESSION_MAX_QUANTIZE, staleWidgetHint, type QueuedPattern, type SessionEvent, type SessionOpens } from "../shared/session.js";
+import type { StrudelValidation, ValidateOptions } from "../shared/strudel-validation-types.js";
 import { MAX_SOURCE_CHARS, NO_INLINE_PLAYER_TAIL, validationWarnings } from "./tool-defs.js";
 
 export interface SessionUpdateOutcome {
@@ -54,14 +54,14 @@ export type CodeCheck =
   | { ok: false; message: string; /** The message is ours, and not what the code threw. */ ours?: boolean; line?: number; column?: number }
   | { ok: true; /** At the player's tempo, for code that sets none. */ read?: (cps: number | null) => Promise<string> };
 
-export const GET_SESSION_DESCRIPTION =
+const GET_SESSION_DESCRIPTION =
   "Only for a live session (play-live-pattern session: true). Reads whether the player is up and what it played, " +
   "its errors and silences, and what the human did since your last read: taps, changes to remember() state, " +
   "code they ran, a Pass to you, or End. Read it before assuming a piece played. With wait: 'pass' it listens " +
   "until the human presses Pass, so a whole back-and-forth set fits in one turn: update-session, " +
   "get-session(wait: 'pass'), answer, listen again.";
 
-export const UPDATE_SESSION_DESCRIPTION =
+const UPDATE_SESSION_DESCRIPTION =
   "Only for a live session. Swaps new code into the session's player while the music keeps playing. " +
   "Send the WHOLE pattern, as for play-live-pattern. It lands on the next bar (quantize 1, the default), " +
   "the next multiple of n bars, or at once (0): set quantize to your phrase length (8-bar phrase → 8). " +
@@ -73,7 +73,7 @@ const sessionField = z
   .regex(SESSION_ID_RE)
   .describe("The session id from play-live-pattern's result (16 lowercase letters/digits).");
 
-export const getSessionInputSchema = z.object({
+const getSessionInputSchema = z.object({
   session: sessionField,
   wait: z
     .enum(["pass", "activity"])
@@ -84,7 +84,7 @@ export const getSessionInputSchema = z.object({
     ),
 });
 
-export const updateSessionInputSchema = z.object({
+const updateSessionInputSchema = z.object({
   session: sessionField,
   code: z
     .string()
@@ -99,14 +99,14 @@ export const updateSessionInputSchema = z.object({
     .describe("Land on the next multiple of this many cycles (bars). 1 = next bar (default), 4/8 = phrase, 0 = now."),
 });
 
-export const GET_SESSION_ANNOTATIONS = {
+const GET_SESSION_ANNOTATIONS = {
   readOnlyHint: true,
   destructiveHint: false,
   idempotentHint: false, // reading advances the "since your last read" mark
   openWorldHint: false,
 } as const;
 
-export const UPDATE_SESSION_ANNOTATIONS = {
+const UPDATE_SESSION_ANNOTATIONS = {
   readOnlyHint: false,
   destructiveHint: false,
   idempotentHint: false,

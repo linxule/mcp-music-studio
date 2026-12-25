@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { findInstrument, resolveInvocationSettings } from "../src/music-logic";
 import { playSheetMusicResult } from "../src/server-logic";
 import { readScore } from "../src/score/read";
-import { searchStrudel } from "../src/shared/strudel-search";
+import { searchStrudel } from "../src/mcp/strudel-search";
 
 it("an instrument is found by the word that people have for it", () => {
   for (const [asked, is] of [["saxophone", "Alto Sax"], ["tenor saxophone", "Tenor Sax"], ["harp", "Orchestral Harp"], ["harps", "Orchestral Harp"], ["violins", "Violin"], ["cellos", "Cello"], ["flutes", "Flute"], ["strings", "String Ensemble"], ["horn", "French Horn"], ["harpsi", "Harpsichord"], ["sax", "Soprano Sax"], ["glass harp", undefined], ["brass", "Brass Section"], ["bass", "Acoustic Bass"], ["tubular bells", "Tubular Bells"], ["steel drums", "Steel Drums"]] as const) expect(findInstrument(asked), asked).toBe(is);

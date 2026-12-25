@@ -104,15 +104,11 @@ export function stopMissingSounds(): boolean {
   return false;
 }
 
-/** Console methods as they were before installConsoleWatch(), for teardown. */
-const originalConsole: Partial<Record<"log" | "error", (...args: any[]) => void>> = {};
-
 export function installConsoleWatch(): void {
   if (consoleWatchInstalled) return;
   consoleWatchInstalled = true;
   for (const level of ["log", "error"] as const) {
     const original = console[level].bind(console);
-    originalConsole[level] = console[level];
     console[level] = (...args: unknown[]) => {
       try {
         const match = MISSING_SOUND_RE.exec(args.map(String).join(" "));
@@ -120,17 +116,6 @@ export function installConsoleWatch(): void {
       } catch { /* never let the watch break logging */ }
       original(...args);
     };
-  }
-}
-
-/** Hand the console back untouched when the host discards this widget. */
-export function removeConsoleWatch(): void {
-  if (!consoleWatchInstalled) return;
-  consoleWatchInstalled = false;
-  for (const level of ["log", "error"] as const) {
-    const original = originalConsole[level];
-    if (original) console[level] = original;
-    delete originalConsole[level];
   }
 }
 

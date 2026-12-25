@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { STRUDEL_STYLES } from "../src/strudel-styles";
-import { validateStrudelCode } from "../src/shared/strudel-validate";
-import { validateStrudelInProcess } from "../src/shared/strudel-validate-core";
+import { validateStrudelCode } from "../src/sealed/strudel-validate";
+import { validateStrudelInProcess } from "./helpers/strudel-validate-core";
 import { slower } from "./soon";
 
 /**

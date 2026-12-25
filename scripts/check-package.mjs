@@ -11,7 +11,7 @@ const [pack] = JSON.parse(execFileSync("npm", ["pack", "--ignore-scripts", "--js
 const files = new Set(pack.files.map(({ path }) => path));
 for (const path of ["LICENSE", "LICENSES/MIT.txt", "SOURCE.md", "THIRD_PARTY_NOTICES.md",
   "dist/THIRD_PARTY_LICENSES.txt", "src/mcp-app.ts", "src/strudel-app.ts", "src/source-info.ts",
-  "src/shared/strudel-validate-child.ts", "vendor/abc2svg/COPYING.LESSER", "vendor/abc2svg/OFL.txt", "vendor/abc2svg/core/parse.js", "scripts/build-engine.mjs", "scripts/build-sealed.mjs", "dist/strudel-validate-child.js", "dist/sealed.txt", "dist/quickjs.wasm", "scripts/build-home.ts", "home.html", "listen.html", "server.ts", "main.ts", "mcp-app.html", "strudel-app.html",
+  "src/sealed/strudel-validate-child.ts", "vendor/abc2svg/COPYING.LESSER", "vendor/abc2svg/OFL.txt", "vendor/abc2svg/core/parse.js", "scripts/build-engine.mjs", "scripts/build-sealed.mjs", "dist/strudel-validate-child.js", "dist/sealed.txt", "dist/quickjs.wasm", "scripts/build-home.ts", "home.html", "listen.html", "server.ts", "main.ts", "mcp-app.html", "strudel-app.html",
   "privacy.html", "scripts/sync-version.mjs", "scripts/build.mjs", "scripts/build-reader.mjs", "scripts/build-hearing.mjs", "scripts/build-strudel.mjs", "scripts/lib/strudel.mjs", "scripts/collect-licenses.mjs", "tsconfig.json",
   "tsconfig.server.json", "vite.config.ts", "bun.lock", "worker/src/index.ts",
   "worker/bun.lock", "worker/cloudflare.config.ts", "worker/wrangler.config.ts", "server.json", "kimi.plugin.json"])

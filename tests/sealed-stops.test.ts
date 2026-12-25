@@ -3,9 +3,9 @@ import variant from "@jitl/quickjs-wasmfile-release-sync";
 import { readFileSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { sealedReader } from "../src/sealed/reader";
-import { shutdownStrudelValidation, validateStrudelCode } from "../src/shared/strudel-validate";
+import { shutdownStrudelValidation, validateStrudelCode } from "../src/sealed/strudel-validate";
 import { ENDLESS, NOT_IN_TIME, type StrudelValidation } from "../src/shared/strudel-validation-types";
-import { buildPlayLiveResult } from "../src/shared/tool-defs";
+import { buildPlayLiveResult } from "../src/mcp/tool-defs";
 import { STRUDEL_GALLERY } from "../src/strudel-gallery";
 import { met } from "./helpers/met";
 

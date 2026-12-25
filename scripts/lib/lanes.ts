@@ -1,6 +1,6 @@
 /** The first page of lanes of a piece, read without a browser: the same reading as the player's. */
 import { COMBINERS, Listener, Reading, type Page } from "../../src/lanes/index.js";
-import { evalStrudel } from "../../src/shared/strudel-eval.js";
+import { evalStrudel } from "../../src/sealed/strudel-eval.js";
 
 export async function lanesOf(code: string): Promise<{ page: Page; cps: number }> {
   const listener = new Listener(), trace = listener.begin();

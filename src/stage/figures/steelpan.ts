@@ -22,7 +22,7 @@
  */
 import { add, cross, decal, dot, lathe, norm, part, rod, rotation, scale, sidesOf, sub, type Face, type Part, type Vec3 } from "../solids";
 import { RAD, keyboardFigure, nextSurfId, noteName, rev, type Figure, type P2 } from "./common";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { atTheKeys } from "../hold";
 
 const R = 28, DEEP = 19, RIM = 92, SKIRT = RIM - 15.3;

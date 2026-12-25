@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { checkPassage, passageSchema, proposedArgs, samePassage, type Passage, type SharedReview } from "./studio-review";
+import type { StudioMode, StudioSnapshot } from "./studio-types";
 
-/** Each mounted widget owns one live document, revision, and undo history. */
-export type StudioMode = "live" | "score";
+export type { StudioMode, StudioSnapshot } from "./studio-types";
 
 /**
  * A mode's source arguments and settings. Injected (src/studio-live-schemas.ts,
@@ -29,16 +29,6 @@ const commandSchema = z.object({
   explanation: z.string().min(1).max(6000).optional(),
   replacement: z.string().max(65536).optional(),
 }).strict();
-export interface StudioSnapshot {
-  args: Record<string, unknown>;
-  playback: string;
-  status: string;
-  error: string | null;
-  settings?: Record<string, unknown>;
-  selection?: { from: number; to: number; text: string };
-  /** Play was pressed in the widget (Strudel: the Play button or the editor's evaluate keys, and that evaluation succeeded; score: ▶ or ⌘/Ctrl+Enter, and playback started). */
-  playPressed?: boolean;
-}
 
 /** What a quantized swap did: the cycle the new code took over at, or why it didn't. */
 export interface StudioSwapOutcome {

@@ -11,4 +11,4 @@ export {
   queryHaps,
   setupStrudel,
   type EvalResult,
-} from "../src/shared/strudel-eval";
+} from "../src/sealed/strudel-eval";

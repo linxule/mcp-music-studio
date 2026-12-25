@@ -1,6 +1,6 @@
 // The sheet (ABC) widget's studio schemas, injected into createStudioSession.
 import { z } from "zod";
-import { playSheetInputSchema } from "./shared/play-sheet-schema";
+import { playSheetInputSchema } from "./mcp/play-sheet-schema";
 import type { StudioSchemas } from "./studio-session";
 
 export const studioScoreSettingsSchema = z.object({

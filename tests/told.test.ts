@@ -5,7 +5,7 @@ import { readScore } from "../src/score/read";
 import { playSheetMusicResult } from "../src/server-logic";
 import { loudnessOf } from "../src/ears/sounds";
 import { ABC_GUIDES } from "../src/abc-guide";
-import { validateStrudelInProcess } from "../src/shared/strudel-validate-core";
+import { validateStrudelInProcess } from "./helpers/strudel-validate-core";
 import { STRUDEL_GUIDES } from "../src/strudel-guide";
 
 const head = (metre = "4/4", tempo = "Q:1/4=90\n") => `X:1\nT:T\nM:${metre}\nL:1/8\n${tempo}K:C\n`;

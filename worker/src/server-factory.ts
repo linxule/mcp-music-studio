@@ -19,10 +19,10 @@ import {
   httpSessionBackend,
   registerSessionTools,
   type SessionBackend,
-} from "../../src/shared/session-tools.js";
+} from "../../src/mcp/session-tools.js";
 import { DEFAULT_SHARE_ORIGIN, buildShareQueryUrl } from "../../src/shared/share-url.js";
 import { answering } from "../../src/shared/strays.js";
-import { staticCheckStrudel } from "../../src/shared/strudel-static-check.js";
+import { staticCheckStrudel } from "../../src/sealed/strudel-static-check.js";
 import type { StrudelValidation } from "../../src/shared/strudel-validation-types.js";
 import {
   PLAY_LIVE_BASE_DESCRIPTION,
@@ -44,7 +44,7 @@ import {
   registerSharedCapabilities,
   uiToolMeta,
   withViewId,
-} from "../../src/shared/tool-defs.js";
+} from "../../src/mcp/tool-defs.js";
 import { toPlayShareArgs } from "../../src/shared/visual-presets.js";
 import { VERSION } from "../../src/version.js";
 import {

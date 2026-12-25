@@ -3,7 +3,7 @@ import { App } from "@modelcontextprotocol/ext-apps";
 import { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { InMemoryTransport } from "@modelcontextprotocol/client";
 import { registerStudioAppTools } from "../../src/studio-app-tools";
-import { studioSchemasFor } from "../../src/studio-schemas";
+import { studioSchemasFor } from "./studio-schemas";
 import {
   createStudioSession,
   type StudioCommand,

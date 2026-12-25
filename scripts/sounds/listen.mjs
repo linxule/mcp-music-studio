@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { evalStrudel, setupStrudel } from "../../src/shared/strudel-eval.ts";
+import { evalStrudel, setupStrudel } from "../../src/sealed/strudel-eval.ts";
 import { noteOf } from "../../src/strudel/piece.ts";
 import { TWELVE } from "../../src/strudel/sounds/twelve.ts";
 import { soundsInFull, soundsOf } from "../../src/strudel/sounds/used.ts";

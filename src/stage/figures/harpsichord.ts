@@ -3,7 +3,7 @@
  * Of each note the key lights (`k60`), and what it moves (`s60`): a jack and its string, a hammer and its bar, a hammer and its string.
  */
 import { atTheKeys, type Hold } from "../hold";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { box, decal, part, plate, prism, rod, rotate, rotation, translate, unionBox, type Face, type Part, type PartOptions, type Vec3 } from "../solids";
 import { bez, closedSpline, extrude, f2, flatDecal, fold, insetPoly, isBlack, keyRange, lerpTable, loftZ, named, noteName, onFront, pLathe, rect2, smooth2, svgPath, type Figure, type P2, type Pt2 } from "./common";
 

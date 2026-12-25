@@ -10,7 +10,7 @@
  * (coutant.org); the desk K&M 11505, 48.5 by 24, its lip 4.2, 18.5 to 26.5 from the stand; two pages A4; a foot of 27.5.
  * The voices are those of the New Harvard Dictionary of Music (Yale University Library). How high a mouth is, is my guess.
  */
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { atTheKeys, type Hold } from "../hold";
 import { cross, decal, norm, part, rod, sub, type Face, type Part, type PartOptions, type Vec3 } from "../solids";
 import { inChords, type Player } from "../stage-model";

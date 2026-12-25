@@ -5,7 +5,7 @@
 // every one that played, and still catch the two that never parsed.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { validateStrudelInProcess } from "../src/shared/strudel-validate-core";
+import { validateStrudelInProcess } from "./helpers/strudel-validate-core";
 
 const piece = (name: string) => readFileSync(`tests/fixtures/pieces/${name}.js`, "utf8");
 

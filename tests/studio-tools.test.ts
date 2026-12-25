@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { transpiler } from "@strudel/transpiler";
 import { createStudioClient, createStudioHumanTransport } from "../dev/studio-client";
-import { parseStudioFile, savedDraft, draftSignature, connectStudioTools } from "../src/studio-file";
+import { parseStudioFile, savedDraft, draftSignature, connectStudioTools } from "../dev/studio-file";
 import { chatHandoff } from "../src/studio-handoff";
 import { createSoundPreview, errorSuggestion, soundExample } from "../src/studio-strudel-companion";
 import {

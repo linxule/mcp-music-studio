@@ -4,7 +4,7 @@
  * Ensemble Keyboard", has a socket for one, and the VP-03, made after the VP-330 of 1979, came with the neck. The keyboard is
  * ours, longer than the VP-550's 49 keys; which side the neck is on, and that it is 45 cm long, is my guess.
  */
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { part, type Vec3 } from "../solids";
 import { bez, revCyl, spin, type Figure } from "./common";
 import { pianos, standKeys } from "./piano";

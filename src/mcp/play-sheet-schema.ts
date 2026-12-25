@@ -4,7 +4,7 @@
 
 import { z } from "zod";
 import { STYLE_NAMES } from "../music-logic.js";
-import { MAX_SOURCE_CHARS } from "./input-bounds.js";
+import { MAX_SOURCE_CHARS } from "../shared/input-bounds.js";
 
 export const playSheetInputSchema = z.object({
   abcNotation: z

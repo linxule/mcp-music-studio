@@ -10,7 +10,7 @@ import { CLARINET } from "../fingerings";
 import { decal } from "../solids";
 import type { Figure } from "./common";
 import { Bench, Tube } from "./keywork";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { atTheLips } from "../hold";
 
 /**

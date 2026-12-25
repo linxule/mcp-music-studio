@@ -16,7 +16,7 @@
  */
 import { gripped, seen, toward, type Hold } from "../hold";
 import { moved } from "../ink/space";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { box, decal, part, sidesOf, type Face, type Part, type PartOptions, type Vec3 } from "../solids";
 import { cell, crVal, fold, loftRings, onFront, pBox, pRod, rev, ring3d, spin, type Figure, type P2 } from "./common";
 

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { createServer, handlePlaySheetMusic } from "../server";
 import { readInThread } from "../src/read-in-thread";
-import { SERVER_INSTRUCTIONS } from "../src/shared/tool-defs";
+import { SERVER_INSTRUCTIONS } from "../src/mcp/tool-defs";
 import { textOf } from "./helpers/mcp-result";
 
 /** Every tool the server must advertise, on both transports. */

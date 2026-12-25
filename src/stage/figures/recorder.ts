@@ -9,7 +9,7 @@ import type { PartOptions, Vec3 } from "../solids";
 import { RECORDERS } from "../fingerings";
 import { fold, loftRings, ring3d, type Figure } from "./common";
 import { Bench, Tube, type Piece } from "./keywork";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { atTheLips } from "../hold";
 
 /** The lowest note of each, and how much longer it is than a soprano. */

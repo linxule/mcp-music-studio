@@ -1,7 +1,7 @@
 /** @file Stage figures: whistle (split from src/stage/figures.ts; see its header for conventions). */
 import { cylinder, norm, part, translate, type Part, type Vec3 } from "../solids";
 import { cell, flatDecal, fold, loftRings, ring3d, type Figure } from "./common";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { downAhead } from "../hold";
 
 // -----------------------------------------------------------------------------

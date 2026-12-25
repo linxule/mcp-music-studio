@@ -13,7 +13,7 @@ import { wordFor } from "../lanes/words.js";
 import { diesAway, levelFor } from "../sound/level.js";
 import { breathing } from "./breath.js";
 import { FURTHEST, loopOf } from "./count.js";
-import type { Note, Piece, RenderOptions } from "./engine.js";
+import type { Note, Piece, RenderOptions } from "./types.js";
 
 /** Read are the cycles of a loop, or else so many, and no more than ten minutes. */
 const READ = 256, READ_SECONDS = 600;

@@ -7,7 +7,7 @@
  * A tube is a quarter of a wave long and a little more, for the wax in it. Not settled: how wide the lowest are, for which I found no measures.
  */
 import { part, type Part, type Vec3 } from "../solids";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { atTheLips } from "../hold";
 import { fold, loftRings, nextSurfId, rev, ring3d, type Figure } from "./common";
 

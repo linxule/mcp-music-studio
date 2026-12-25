@@ -12,7 +12,7 @@
  */
 import { add, decal, part, rod, rotate, scale, type Face, type Part, type Vec3 } from "../solids";
 import { RAD, cell, ellipse, extrude, fold, lerpTable, loftRings, move2, nextSurfId, noteName, rev, ring3d, smooth2, stadium, type Figure, type P2 } from "./common";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { onTheFloor } from "../hold";
 
 const STRINGS = 47;

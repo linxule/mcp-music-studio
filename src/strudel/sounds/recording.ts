@@ -4,7 +4,7 @@
  * thing it is better: when its pitch is known, `note("c4")` is a C, and without a note it sounds as
  * it is. (Strudel plays any sample as if it were a C2.)
  */
-import type { Cue, Instrument, Voice } from "../engine.js";
+import type { Cue, Instrument, Voice } from "../types.js";
 import type { Shaping } from "../instruments.js";
 import { join, worthwhile } from "../join.js";
 

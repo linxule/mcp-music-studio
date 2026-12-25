@@ -10,7 +10,7 @@
  * the strings; one corner strikes them and the skin together, where a second piece of skin protects it. Not settled: that it is C3
  * and not C4 (no silk of that length would bear the octave), and how far from the neck each school strikes.
  */
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { gripped, inSpace, seat, toward, type Hold } from "../hold";
 import { aimed, placed } from "../ink/space";
 import { add, cross, dot, norm, part, prism, rotate, scale, sub, translate, type Face, type Part, type Vec3 } from "../solids";

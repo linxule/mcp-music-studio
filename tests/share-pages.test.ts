@@ -15,7 +15,7 @@ import {
   playSearchParams,
   scoreSearchParams,
 } from "../src/shared/share-url";
-import { playLiveInputSchema, playSheetInputSchema } from "../src/shared/tool-defs";
+import { playLiveInputSchema, playSheetInputSchema } from "../src/mcp/tool-defs";
 import { appendEvents, newSession } from "../src/shared/session";
 import { JamSession, STOPPED_ACK_GRACE_MS, type SessionStorage } from "../worker/src/session-do";
 import {

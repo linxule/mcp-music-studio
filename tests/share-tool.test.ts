@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { createServer } from "../server";
 import { createMusicServer } from "../worker/src/index";
-import { createShareInputSchema, createShareResult, patternShareSchema, scoreShareSchema, uploadShare } from "../src/shared/share-tool";
-import { playLiveInputSchema, playSheetInputSchema } from "../src/shared/tool-defs";
+import { createShareInputSchema, createShareResult, patternShareSchema, scoreShareSchema, uploadShare } from "../src/mcp/share-tool";
+import { playLiveInputSchema, playSheetInputSchema } from "../src/mcp/tool-defs";
 import { DEFAULT_SHARE_ORIGIN, SHARE_PARAM_MAX_BYTES } from "../src/shared/share-url";
 
 afterEach(() => vi.unstubAllGlobals());

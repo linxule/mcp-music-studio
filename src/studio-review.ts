@@ -1,7 +1,7 @@
-import type { StudioSnapshot } from './studio-session';
+import type { StudioMode, StudioSnapshot } from './studio-types';
 import { z } from 'zod';
 
-export type StudioMode = 'live' | 'score';
+export type { StudioMode } from './studio-types';
 export type Passage = { instanceId: string; mode: StudioMode; revision: number; from: number; to: number; text: string };
 export type Review = { passage: Passage; explanation: string; replacement?: string };
 export type SharedReview = Review & { requestId: string; question: string; stale: boolean };

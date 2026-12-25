@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { safeJsonForScript } from "../src/shared/safe-json";
-import { smallPage, wholePage } from "../src/shared/standalone";
+import { smallPage, wholePage } from "../src/mcp/standalone";
 
 // safeJsonForScript is shared, not copied: two implementations of one escape drift apart.
 
@@ -11,8 +11,8 @@ const read = (name: string) => readFileSync(join(SRC, name), "utf8");
 
 describe("every page with a payload in it", () => {
   it("uses the shared helper", () => {
-    expect(read("shared/standalone.ts")).toMatch(/import \{ safeJsonForScript \} from "\.\/safe-json\.js"/);
-    expect(read("shared/standalone.ts")).not.toMatch(/function safeJsonForScript/);
+    expect(read("mcp/standalone.ts")).toMatch(/import \{ safeJsonForScript \} from "\.\.\/shared\/safe-json\.js"/);
+    expect(read("mcp/standalone.ts")).not.toMatch(/function safeJsonForScript/);
   });
 });
 

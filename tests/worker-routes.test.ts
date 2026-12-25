@@ -20,7 +20,7 @@ import {
   WEBSITE_URL,
   attachPlayLink,
   uiToolMeta,
-} from "../src/shared/tool-defs";
+} from "../src/mcp/tool-defs";
 import {
   WORKER_ORIGIN as ORIGIN,
   callWorker as get,

@@ -11,9 +11,9 @@
  */
 import variant from "@jitl/quickjs-wasmfile-release-sync";
 import { readFileSync } from "node:fs";
-import { sealedReader } from "../sealed/reader.js";
-import type { StrudelValidation, ValidateRequest } from "./strudel-validation-types.js";
-import { quoted } from "./theirs.js";
+import { sealedReader } from "./reader.js";
+import type { StrudelValidation, ValidateRequest } from "../shared/strudel-validation-types.js";
+import { quoted } from "../shared/theirs.js";
 
 const isRequest = (message: unknown): message is ValidateRequest =>
   typeof (message as ValidateRequest | undefined)?.id === "number" && typeof (message as ValidateRequest).code === "string";

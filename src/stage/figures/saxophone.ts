@@ -19,7 +19,7 @@ import { SAXOPHONE } from "../fingerings";
 import { spin, type Figure } from "./common";
 import { tube } from "./brass";
 import { Bench, Tube, plus, wires, type Piece } from "./keywork";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { atTheLips, toward } from "../hold";
 
 const TENOR: readonly Piece[] = [[3.4, 8, 1.2], [5.5, 92, 1], [3.4, 0, 0.9], [3, -28, 0.8], [3.4, 0, 0.7]];

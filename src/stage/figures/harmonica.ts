@@ -9,7 +9,7 @@
  * It is made as its player sees it, the low notes at the left. The holes are higher than they are, and the button is thicker, or nobody would
  * see them in a band. The cover is lit over the hole that sounds. Not settled: how far the button goes in.
  */
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { laid, mouth, seen, type Hold } from "../hold";
 import { box, decal, norm, part, prism, type Face, type Part, type Vec3 } from "../solids";
 import { cell, fold, nextSurfId, revCyl, revKnob, stadium, type Figure, type P2 } from "./common";

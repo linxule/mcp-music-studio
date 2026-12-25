@@ -2,7 +2,7 @@
  * @file Listening: samples go in as they come, a piece at a time or all at once, and what stays is a
  * `Trace`, some 20 KB for a second in place of 350. Everything that is said about a sound is said from its trace.
  */
-import { BANDS, hopOf, Spectrum } from "./bands.js";
+import { hopOf, Spectrum } from "./bands.js";
 import { Breaks, type Break } from "./breaks.js";
 import type { Audio, Written } from "./heard.js";
 import { Flats } from "./flats.js";
@@ -124,9 +124,6 @@ export function listen({ channels, rate }: Audio, notes?: readonly Written[]): T
 /** An AudioBuffer, or anything that looks like one. */
 export const audioOf = (buffer: { numberOfChannels: number; sampleRate: number; getChannelData(channel: number): Float32Array }): Audio =>
   ({ rate: buffer.sampleRate, channels: Array.from({ length: Math.min(2, buffer.numberOfChannels) }, (_, c) => buffer.getChannelData(c)) });
-
-/** Frames in a trace. */
-export const framesOf = (trace: Trace) => trace.bands.left.length / BANDS;
 
 /** What happens in both channels at once is told once. */
 function together([left, right]: [Break[], Break[]]): Break[] {

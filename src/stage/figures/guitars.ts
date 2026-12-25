@@ -37,7 +37,7 @@ import {
   pRod, rect2, smooth2, stadium, svgCirc, svgLine, svgPath, type Figure, type P2,
 } from "./common";
 import { type NeckSpec, bodyOutline, liftNeck, neckFigure, neckParts, stopZ, stringX } from "./necks";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { onItsStrap, onTheThigh } from "../hold";
 
 const inset = insetPoly;

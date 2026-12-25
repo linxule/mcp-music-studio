@@ -11,8 +11,8 @@ import {
   MAX_REMEMBER_PER_EVALUATION,
   MAX_REMEMBER_WAITING,
 } from "../src/shared/remember-store";
-import { evalStrudel, queryHaps } from "../src/shared/strudel-eval";
-import { validateStrudelInProcess } from "../src/shared/strudel-validate-core";
+import { evalStrudel, queryHaps } from "../src/sealed/strudel-eval";
+import { validateStrudelInProcess } from "./helpers/strudel-validate-core";
 import type { Piece } from "../src/strudel/engine";
 import { Transport } from "../src/strudel/transport";
 import { STRUDEL_GALLERY } from "../src/strudel-gallery";

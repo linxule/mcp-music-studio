@@ -14,7 +14,7 @@
  * Not settled: how much wider than a practice chanter's the holes of a real one are apart.
  */
 import { atTheLips } from "../hold";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { lastBy } from "../playing";
 import { norm, rotate, rotation, scale, unionBox, type Vec3 } from "../solids";
 import type { Player } from "../stage-model";

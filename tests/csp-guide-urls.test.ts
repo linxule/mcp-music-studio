@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STRUDEL_CSP, SHEET_CSP } from "../src/shared/tool-defs";
+import { STRUDEL_CSP, SHEET_CSP } from "../src/mcp/tool-defs";
 import { STRUDEL_GUIDES } from "../src/strudel-guide";
 import { ABC_GUIDES } from "../src/abc-guide";
 import maps from "../src/strudel/maps.json";

@@ -10,7 +10,7 @@ import {
   VISUAL_PRESET_BLURBS,
 } from "../src/shared/visual-presets";
 import { detectViz } from "../src/shared/viz-detect";
-import { playLiveInputSchema } from "../src/shared/tool-defs";
+import { playLiveInputSchema } from "../src/mcp/tool-defs";
 import { evalStrudel, queryHaps } from "./strudel-eval";
 
 const PLAIN = 's("bd*2 [~ sd]").bank("RolandTR909")';

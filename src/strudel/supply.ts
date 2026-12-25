@@ -1,5 +1,5 @@
 /** @file Sends for what a piece is going to play while it plays: an instrument that comes in later is here by then. */
-import type { Clock, Piece } from "./engine.js";
+import type { Clock, Piece } from "./types.js";
 
 /** So far ahead, in seconds: a song with a form has other instruments in its next section, and a piano can be 40 MB. */
 const AHEAD_SECONDS = 40;

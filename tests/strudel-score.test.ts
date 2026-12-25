@@ -3,7 +3,7 @@
 import { transpiler } from "@strudel/transpiler";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { validateStrudelInProcess } from "../src/shared/strudel-validate-core";
+import { validateStrudelInProcess } from "./helpers/strudel-validate-core";
 import "../src/strudel/abc-strings";
 import { tracksOf } from "./helpers/tracks";
 import { namesOf } from "../src/strudel/score-facts";

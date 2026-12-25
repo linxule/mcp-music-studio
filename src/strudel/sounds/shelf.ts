@@ -123,9 +123,6 @@ export const makerOf = (name: string): SourceId | null => (Object.hasOwn(shelf, 
 /** What we say of it; of a drum, what we say of its kit. */
 export const aboutOf = (name: string): string | null => (Object.hasOwn(THINGS, name) ? THINGS[name]!.words : (kitOf(name)?.words ?? null));
 
-/** Whether a soft stroke is another recording: of a drum, or of anything that a kit has. */
-export const answersToForce = (name: string): boolean => Object.values(shelf[name] ?? {}).flat().some((written) => takesOf(written).length > 1);
-
 /** What a kit has: `bd`, `sd` and so on, with how many ways there are to hit each. */
 export function drumsOf(kit: string): Record<string, number> {
   const prefix = `${kit}_`;

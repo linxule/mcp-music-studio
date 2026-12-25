@@ -8,7 +8,7 @@ import {
   GET_STRUDEL_GUIDE_DESCRIPTION,
   PLAY_LIVE_BASE_DESCRIPTION,
   PLAY_LIVE_EXT_APPS_SUFFIX,
-} from "../src/shared/tool-defs";
+} from "../src/mcp/tool-defs";
 import { EDITOR_THEMES, VISUAL_PRESETS } from "../src/shared/visual-presets";
 import { textOf } from "./helpers/mcp-result";
 

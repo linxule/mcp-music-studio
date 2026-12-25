@@ -3,23 +3,12 @@
  * them, what they sit on, and where the sound is made. A player's place is a point on the
  * floor; they look toward -y (the audience), their left hand is toward +x. In centimetres.
  */
-import type { Figure } from "./figures";
+import type { Figure, Held, Hold } from "./types";
 import { chair } from "./furniture";
-import { add, cross, dot, norm, scale, sub, type Part, type Vec3 } from "./solids";
+import { add, cross, dot, norm, scale, sub, type Vec3 } from "./solids";
 import { aimed, moved, placed, put, turned, type Pose } from "./ink/space";
 
-export interface Held {
-  /** The figure, as it is held. */
-  pose: Pose;
-  /** What stands around the player, with a pose each. */
-  things: { parts: Part[]; pose: Pose }[];
-  /** Where the sound is made: what somebody looks at who comes close. */
-  heart: Vec3;
-  /** From close by: what has to be in the picture, and which way one looks. */
-  near: { points: Vec3[]; ahead: Vec3 };
-  /** For whoever plays it here, if that is somewhere else: a cello is bowed in one place and stopped in another. */
-  hands?: { points: Vec3[]; ahead: Vec3 };
-}
+export type { Held, Hold } from "./types";
 
 /** From the figure's own frame (y toward the viewer) to one in which a pose is a rotation. */
 export const inSpace = (p: Vec3): Vec3 => [p[0], -p[1], p[2]];
@@ -34,9 +23,6 @@ export function gripped(figure: Figure, at: Vec3, along: Vec3, front: Vec3): Pos
 const rad = Math.PI / 180;
 /** A direction: `left` degrees from straight ahead, `up` degrees from level. */
 export const toward = (left: number, up: number): Vec3 => [Math.sin(left * rad) * Math.cos(up * rad), -Math.cos(left * rad) * Math.cos(up * rad), Math.sin(up * rad)];
-
-/** One way to hold something: it says so for a figure, whether or not one sits, and by how far they are turned to the audience's right. */
-export type Hold = (figure: Figure, how: { sits: boolean; face: number }) => Held;
 
 export const seat = () => [{ parts: chair(), pose: moved(0, 0, 0) }];
 export const mouth = (sits: boolean): Vec3 => [0, -11, sits ? 117 : 149];

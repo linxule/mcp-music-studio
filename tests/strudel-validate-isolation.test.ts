@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { ENDLESS } from "../src/shared/strudel-validation-types";
-import { shutdownStrudelValidation, validateStrudelCode } from "../src/shared/strudel-validate";
+import { shutdownStrudelValidation, validateStrudelCode } from "../src/sealed/strudel-validate";
 
 /**
  * The process that reads patterns. What no pattern may do is in tests/sealed.test.ts; here is that the server

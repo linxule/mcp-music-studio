@@ -8,7 +8,7 @@ import {
   playLiveInputSchema,
   playSheetInputSchema,
   searchDocsInputSchema,
-} from "../src/shared/tool-defs";
+} from "../src/mcp/tool-defs";
 
 afterEach(() => vi.restoreAllMocks());
 

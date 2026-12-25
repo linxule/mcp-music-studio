@@ -3,63 +3,17 @@ import {
   add, box, cross, cylinder, decal, dot, lathe, norm, part, rod, scale, sidesOf, sub, thinned,
   type Axis, type Box3, type Decal, type Face, type Part, type PartOptions, type Vec3,
 } from "../solids";
-import { fingeringFor, pitchForKey, type FingeringChart } from "../fingerings";
+import { fingeringFor, type FingeringChart } from "../fingerings";
 
-/** What sort of figure it is. Two say more: the letters on "mallets" stand in the middle of their bars, and "drums" is the kit, whose drummer has hands and feet. */
-export type FigureKind = string;
+import type { Figure, FigureKind } from "../types";
 
-export interface Figure {
-  kind: FigureKind;
-  parts: Part[];
-  /** Footprint x, y and height. */
-  size: Vec3;
-  /** Part keys to light for these sounding pitches. `taken`: strings that still ring with others. `among`: all that begin together, of which these are some. `pressed`: the part that somebody presses, where a note is in more than one place. */
-  light(pitches: readonly number[], beside?: { taken?: readonly number[]; among?: readonly number[]; pressed?: string }): string[];
-  /** The pitch a pressed part sounds, or null. */
-  pitchOf(key: string): number | null;
-  /**
-   * What a close-up frames: where the hands go (the keys, the first
-   * positions of a fingerboard, the tone holes). The whole figure if absent.
-   */
-  focus?: Box3;
-  bowing?: Bowing;
-  /** What goes down when it is pressed, by the name of its limb: how far, in centimetres. */
-  moves?: Readonly<Record<string, Vec3>>;
-  /** Of a trombone: how far out the slide is for a pitch (null: nobody plays it), and where its end is when it is in. */
-  slide?: { at(pitch: number): number | null; end: Vec3 };
-  /** Of its limb "plectrum": how far from where it is drawn it lies when it has struck string `i`, and from there how far off it falls from. */
-  plectrum?: { past(i: number): Vec3; lift: Vec3 };
-  /** What it is held or stands by: a violin's button, a cello's spike, the middle of a guitar's back. */
-  held?: Vec3;
-  /** Of keys that turn on a rod along z, or along `axis`: where it is, and how many degrees they turn when they are pressed. */
-  hinges?: ReadonlyMap<string, readonly [at: Vec3, deg: number, axis?: Axis]>;
-  /** Of what is struck with mallets: how large their heads are, from the middle. */
-  head?: number;
-  /** Of a neck: how high the nut and the bridge are, and from the bridge to each stop, as a part of the string. */
-  neck?: { nut: number; bridge: number };
-  /** Of a bowl: the middle of its rim, how far that is from it, and where it is open to. What is behind the rim shows no name. */
-  rim?: readonly [middle: Vec3, r: number, open: Vec3];
-}
-
-/** How a bow meets the strings, in the figure's own frame. */
-export interface Bowing {
-  /** The middle of the hair, as the bow is drawn in the figure. */
-  hair: Vec3;
-  /** Half of the hair that is used. */
-  reach: number;
-  /** Which way the frog is: the hand that holds it. */
-  frog: 1 | -1;
-  /** Where the hair touches string `i`, `near` (cm) from the bridge, and how the arch leans there (degrees). */
-  touch(i: number, near: number): { at: Vec3; lean: number };
-  /** The nearest and the furthest from the bridge that it is played. */
-  lane: readonly [number, number];
-}
+export type { Bowing, Figure, FigureKind } from "../types";
 
 // -----------------------------------------------------------------------------
 // Pitches
 // -----------------------------------------------------------------------------
 
-export const NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
+const NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
 export const isBlack = (p: number) => [1, 3, 6, 8, 10].includes(((p % 12) + 12) % 12);
 /** So many fifths up from C each black key is, as a sharp: F♯, C♯, G♯, D♯, A♯. */
 const SHARP: Record<number, number> = { 6: 6, 1: 7, 8: 8, 3: 9, 10: 10 };
@@ -104,43 +58,13 @@ export function fold(p: number, lo: number, hi: number): number {
 // Shared pieces
 // -----------------------------------------------------------------------------
 
-export const WHITE_W = 3.2, WHITE_L = 15, WHITE_H = 1.8, BLACK_W = 1.9, BLACK_L = 9.5, BLACK_H = 1.5;
+const WHITE_W = 3.2;
 /** A grand has all 88 keys, A0–C8; a stage keyboard 61, C2–C7, more if the music needs them. */
 export const GRAND_RANGE: readonly [number, number] = [21, 108];
 export const STAGE_RANGE: readonly [number, number] = [36, 96];
 
-/** Faces of a solid without the ones facing `skip` (to give a drum a separate head). */
-export const without = (faces: Face[], ...skip: Vec3[]) =>
-  faces.filter((f) => !skip.some((s) => f.n[0] * s[0] + f.n[1] * s[1] + f.n[2] * s[2] > 0.99));
-
 /** A key's name, for whoever writes on it (../words.ts). */
 export const named = (name: string) => `<text>${name}</text>`;
-
-/** A keyboard: white keys along +x from (x0, y0) with fronts at y0 + WHITE_L, black keys on top. */
-export function keyboard(lo: number, hi: number, x0: number, y0: number, z0: number): { parts: Part[]; width: number; xOf(p: number): number } {
-  const parts: Part[] = [], whiteX = new Map<number, number>();
-  let whites = 0;
-  for (let p = lo; p <= hi; p++) {
-    if (isBlack(p)) continue;
-    const x = x0 + whites++ * WHITE_W, name = noteName(p);
-    whiteX.set(p, x);
-    parts.push(pBox("ivory", x + 0.18, y0, z0, x + WHITE_W - 0.18, y0 + WHITE_L, z0 + WHITE_H, {
-      key: `k${p}`, decals: [flatDecal([x + WHITE_W / 2, y0 + WHITE_L - 2.2, z0 + WHITE_H], named(p % 12 === 0 ? name : name[0]!))],
-    }));
-  }
-  for (let p = lo; p <= hi; p++) {
-    const left = isBlack(p) ? whiteX.get(p - 1) : undefined;
-    if (left === undefined) continue;
-    const cx = left + WHITE_W;
-    parts.push(pBox("ebony", cx - BLACK_W / 2, y0, z0 + WHITE_H, cx + BLACK_W / 2, y0 + BLACK_L, z0 + WHITE_H + BLACK_H, { key: `k${p}` }));
-  }
-  const xOf = (p: number) => {
-    let q = Math.max(lo, Math.min(hi, p));
-    while (isBlack(q) && q > lo) q--;
-    return whiteX.get(q) ?? x0;
-  };
-  return { parts, width: whites * WHITE_W, xOf };
-}
 
 /** The close-up box over the keys the music uses, a key's width to spare each side. */
 export const keysFocus = (kb: { xOf(p: number): number }, lo: number, hi: number, y0: number, y1: number, z0: number, z1: number): Box3 =>
@@ -160,9 +84,6 @@ export const FLOAT = 16;
 export const woodwindLight = (chart: FingeringChart) => (pitches: readonly number[]): string[] =>
   pitches.length ? ["blow", ...(fingeringFor(chart, Math.max(...pitches)) ?? [])] : [];
 
-/** Pressing a key or the mouthpiece plays what the chart says it plays (fingerings.ts pitchForKey). */
-export const woodwindPitch = (chart: FingeringChart) => (key: string): number | null => pitchForKey(chart, key === "blow" ? "" : key);
-
 // -----------------------------------------------------------------------------
 // Shared 2D / 3D geometry, lofts, revolutions, and SVG decals
 // -----------------------------------------------------------------------------
@@ -176,12 +97,12 @@ export const f2 = (v: number) => (Math.round(v * 100) / 100).toString();
 export const axisVec = (axis: Axis, s = 1): Vec3 => (axis === "x" ? [s, 0, 0] : axis === "y" ? [0, s, 0] : [0, 0, s]);
 export const lift2 = (axis: Axis, p: P2, at: number): Vec3 => (axis === "z" ? [p[0], p[1], at] : axis === "y" ? [p[0], at, p[1]] : [at, p[0], p[1]]);
 export const rect2 = (x0: number, y0: number, x1: number, y1: number): Pt2[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
-export const v3mid = (pts: readonly Vec3[]): Vec3 => scale(pts.reduce((a, p) => add(a, p), [0, 0, 0] as Vec3), 1 / pts.length);
+const v3mid = (pts: readonly Vec3[]): Vec3 => scale(pts.reduce((a, p) => add(a, p), [0, 0, 0] as Vec3), 1 / pts.length);
 
 let surfId = 7_000_000;
 export const nextSurfId = () => ++surfId;
 
-export function polyArea(poly: readonly P2[]): number {
+function polyArea(poly: readonly P2[]): number {
   let a = 0;
   for (let i = 0; i < poly.length; i++) { const [x0, y0] = poly[i], [x1, y1] = poly[(i + 1) % poly.length]; a += x0 * y1 - x1 * y0; }
   return a / 2;

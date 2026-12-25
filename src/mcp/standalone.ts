@@ -1,6 +1,6 @@
 /** @file A player as a page of its own, for clients that cannot show it in the conversation. The player's side is src/alone.ts. */
 import { VERSION } from "../version.js";
-import { safeJsonForScript } from "./safe-json.js";
+import { safeJsonForScript } from "../shared/safe-json.js";
 
 /** The widget looks for this when it starts; with it, there is no host to wait for. */
 export const PIECE_ID = "piece";

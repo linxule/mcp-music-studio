@@ -3,7 +3,7 @@
  * with the moment it is due. Strudel's own scheduler (`Cyclist`) does the same for one pattern;
  * this one also knows of a piece that takes over at a bar to come, with its own tempo.
  */
-import type { Clock, Hap, Pattern, Piece } from "./engine.js";
+import type { Clock, Hap, Pattern, Piece } from "./types.js";
 import { DEFAULT_CPS } from "./piece.js";
 
 /** Seconds from asking for a note to hearing it. */

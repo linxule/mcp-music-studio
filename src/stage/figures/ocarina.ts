@@ -14,7 +14,7 @@
  */
 import { chartOf } from "../fingerings";
 import { atTheLips } from "../hold";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { madeWithin, type Vec3 } from "../solids";
 import { RAD, fold, lerpTable, loftRings, ring3d, smooth2, type Figure, type P2 } from "./common";
 import { Bench, plus } from "./keywork";

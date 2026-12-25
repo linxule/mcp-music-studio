@@ -1,6 +1,6 @@
 // Sentences of the music topics that an example alone would not prove. Each was wrong once, or is easily thought otherwise.
 import { describe, expect, it } from "vitest";
-import { evalStrudel } from "../src/shared/strudel-eval";
+import { evalStrudel } from "../src/sealed/strudel-eval";
 import { STRUDEL_GUIDES } from "../src/strudel-guide";
 
 /** `bar:pitch or sound` of all that begins there. */

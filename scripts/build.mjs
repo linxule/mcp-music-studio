@@ -78,7 +78,7 @@ await runPhase([
   [
     "bun build strudel-validate-child.ts",
     "bun",
-    ["build", "src/shared/strudel-validate-child.ts", "--outdir", "dist", "--target", "node", record("strudel-validate-child.js")],
+    ["build", "src/sealed/strudel-validate-child.ts", "--outdir", "dist", "--target", "node", record("strudel-validate-child.js")],
   ],
   [
     "bun build main.ts",

@@ -1,6 +1,6 @@
 import { readdirSync, statSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { evalStrudel } from "../src/shared/strudel-eval";
+import { evalStrudel } from "../src/sealed/strudel-eval";
 import type { Hap } from "../src/strudel/engine";
 import { noteOf } from "../src/strudel/piece";
 import { aboutSound, findSounds } from "../src/strudel/sounds/find";

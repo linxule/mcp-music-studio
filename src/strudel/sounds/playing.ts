@@ -6,7 +6,7 @@
  */
 import { getSoundIndex } from "@strudel/core";
 import { goRound } from "../../sound/recorded.js";
-import type { Cue, Instrument } from "../engine.js";
+import type { Cue, Instrument } from "../types.js";
 import type { Shaping } from "../instruments.js";
 import { recording, type Take } from "./recording.js";
 import rounds from "./rounds.json" with { type: "json" };

@@ -13,7 +13,7 @@ import "./hush.js";
 import { mini2ast } from "@strudel/mini";
 import "./heard.js";
 import { isTune } from "../strudel/is-tune.js";
-import type { StrudelValidationError } from "./strudel-validation-types.js";
+import type { StrudelValidationError } from "../shared/strudel-validation-types.js";
 
 type Node = { type: string; start: number } & Record<string, any>;
 

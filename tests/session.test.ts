@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
-import { NO_INLINE_PLAYER_TAIL } from "../src/shared/tool-defs";
+import { NO_INLINE_PLAYER_TAIL } from "../src/mcp/tool-defs";
 import {
   staleWidgetHint,
   appendEvents,
@@ -51,7 +51,7 @@ import {
   registerSessionTools,
   sessionNote,
   type SessionBackend,
-} from "../src/shared/session-tools";
+} from "../src/mcp/session-tools";
 
 const ID = "abcdefghijklmnop";
 

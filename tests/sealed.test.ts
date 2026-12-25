@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
 import { limits } from "../scripts/lib/sealed-limits.mjs";
-import { shutdownStrudelValidation, validateStrudelCode } from "../src/shared/strudel-validate";
+import { shutdownStrudelValidation, validateStrudelCode } from "../src/sealed/strudel-validate";
 
 afterAll(shutdownStrudelValidation);
 
@@ -18,7 +18,7 @@ describe("the sealed reader", () => {
     const dist = new URL("../dist/", import.meta.url), read = (name: string) => readFileSync(new URL(name, dist), "utf8");
     for (const name of ["strudel-validate-child.js", "server.js", "index.js"]) {
       if (!existsSync(new URL(name, dist))) throw new Error(`dist/${name} is missing: bun run build`);
-      expect(read(name), name).not.toMatch(/src\/shared\/strudel-eval\.ts|src\/sealed\/inside\.ts|node_modules\/@strudel\/(?:core|mini|transpiler)\/|from "(?:node:)?vm"/);
+      expect(read(name), name).not.toMatch(/src\/(?:shared|sealed)\/strudel-eval\.ts|strudel-validate-core\.ts|src\/sealed\/inside\.ts|node_modules\/@strudel\/(?:core|mini|transpiler)\/|from "(?:node:)?vm"/);
     }
     expect(read("sealed.txt")).toContain("strudelScope");
     // Nothing in the process that reads makes code from text.

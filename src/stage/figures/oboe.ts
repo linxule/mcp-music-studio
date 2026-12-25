@@ -13,7 +13,7 @@ import { madeWithin, unionBox, type Face } from "../solids";
 import { OBOES } from "../fingerings";
 import { loftRings, ring3d, spin, type Figure } from "./common";
 import { Bench, Tube, plus, type Piece } from "./keywork";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { atTheLips } from "../hold";
 
 /**

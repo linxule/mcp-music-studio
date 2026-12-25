@@ -13,7 +13,7 @@
  * one before (Wikimedia's 120-button Stradella chart; Wikibooks, "Accordion/Left hand"). A bass sounds in several octaves at
  * once: its button is every note of that name. What a player might take on the row of thirds is shown on the roots, too.
  */
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { laid, seat, seen, type Hold } from "../hold";
 import { box, decal, norm, part, rotation, translate, unionBox, type Face, type Part, type PartOptions, type Vec3 } from "../solids";
 import { across, cell, extrude, flatDecal, fold, isBlack, keyRange, loftRings, named, noteName, pBox, spin, stadium, type Figure, type P2 } from "./common";

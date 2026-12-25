@@ -9,8 +9,8 @@
  * a leading or trailing `_` mutes; `S$:` solos.
  */
 import { afterAll, describe, expect, it } from "vitest";
-import { evalStrudel, queryHaps } from "../src/shared/strudel-eval";
-import { shutdownStrudelValidation, validateStrudelCode } from "../src/shared/strudel-validate";
+import { evalStrudel, queryHaps } from "../src/sealed/strudel-eval";
+import { shutdownStrudelValidation, validateStrudelCode } from "../src/sealed/strudel-validate";
 
 afterAll(() => shutdownStrudelValidation());
 

@@ -4,7 +4,7 @@ import { installReview } from "../dev/studio-review";
 import { askAboutSelectionMessage, chatHandoff, lineRange } from "../src/studio-handoff";
 import { checkPassage, proposedArgs, type Review, type SharedReview } from "../src/studio-review";
 import { installStudioReviewPanel, reviewPanelMode } from "../src/studio-review-panel";
-import { studioSchemasFor } from "../src/studio-schemas";
+import { studioSchemasFor } from "./helpers/studio-schemas";
 import { createStudioSession, type StudioCommand, type StudioSnapshot, type StudioState } from "../src/studio-session";
 import { fakeDocument } from "./helpers/dom-stubs";
 import { fakeExtApp } from "./helpers/studio-harness";

@@ -9,7 +9,7 @@
  */
 import { add, decal, part, prism, rod, rotate, rotation, scale, sub, type Part, type Vec3 } from "../solids";
 import { cell, flatDecal, fold, noteName, pBox, type Figure, type P2 } from "./common";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { inSpace, seen } from "../hold";
 import { about, moved, put, turned } from "../ink/space";
 

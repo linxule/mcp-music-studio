@@ -14,7 +14,7 @@ import type { Vec3 } from "../solids";
 import { FLUTE, PICCOLO, type FingeringChart } from "../fingerings";
 import { RAD, fold, loftRings, type Figure } from "./common";
 import { Bench, Tube } from "./keywork";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { atTheLips } from "../hold";
 
 /** Left hand, right hand, and what only goes along; the thumb's two levers, B♭ above B; G♯; for trills, long rods to the top; the lever for A♯; the foot. */

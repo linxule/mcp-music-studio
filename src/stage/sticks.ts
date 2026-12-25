@@ -3,11 +3,10 @@
  * is at a moment. It falls on the beat, springs back, and waits in the air. In a figure's own
  * frame (y toward whoever plays, z up); like all of the playing, worked out from the notes alone.
  */
-import type { Figure } from "./figures";
 import { add, cylinder, lathe, norm, part, scale, sub, type Part, type Vec3 } from "./solids";
 import { lastBy, smooth } from "./playing";
-import type { Struck } from "./instruments";
 import type { StageNote } from "./stage-model";
+import type { Figure, Struck } from "./types";
 
 /** Lying along +x, its tip at the origin. */
 export const stick = (): Part[] => [part("hickory", lathe("x", [0, 0], [[0, 0], [0.34, 0.12], [0.5, 0.6], [0.46, 1.1], [0.3, 1.5], [0.42, 4], [0.7, 11], [0.7, 39.8], [0.45, 40.5], [0, 40.6]], 10, []))];

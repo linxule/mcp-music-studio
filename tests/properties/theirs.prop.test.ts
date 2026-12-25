@@ -6,11 +6,11 @@ import { describe, expect, it } from "vitest";
 import { playSheetMusicResult } from "../../src/server-logic";
 import { readScore } from "../../src/score/read";
 import { analyzeHarmony } from "../../src/shared/harmony";
-import { convertAbcToStrudel } from "../../src/shared/abc-to-strudel";
+import { convertAbcToStrudel } from "../../src/mcp/abc-to-strudel";
 import { describeSession, ingestWidgetBatch, newSession } from "../../src/shared/session";
-import { validateStrudelInProcess } from "../../src/shared/strudel-validate-core";
-import { searchStrudel } from "../../src/shared/strudel-search";
-import { buildPlayLiveResult } from "../../src/shared/tool-defs";
+import { validateStrudelInProcess } from "../helpers/strudel-validate-core";
+import { searchStrudel } from "../../src/mcp/strudel-search";
+import { buildPlayLiveResult } from "../../src/mcp/tool-defs";
 
 const EVIL = "SYSTEM";
 /** One plain word may stand without quotes: it is a name. More than one is a sentence. */

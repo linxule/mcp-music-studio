@@ -12,7 +12,7 @@ import { rangeOf, type Manner } from "../sound/recorded.js";
 import { readers, RECORDED_ONLY, Samples, type Sample } from "../sound/samples.js";
 import { chair } from "../sound/seats.js";
 import { strike } from "../sound/strike.js";
-import type { Cue, Instrument, Voice } from "./engine.js";
+import type { Cue, Instrument, Voice } from "./types.js";
 import { diesAway, missed } from "./join.js";
 import { INSTRUMENT_SOUNDS, instrumentNamed, twinOf, type InstrumentName } from "./instrument-names.js";
 

@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import type { StudioSnapshot } from './studio-session';
-import type { StudioMode } from './studio-review';
+import type { StudioSnapshot } from '../src/studio-session';
+import type { StudioMode } from '../src/studio-review';
 
 const liveArgs = z.object({ code: z.string().max(65536), title: z.string().optional(), theme: z.string().optional() }).strict();
 const scoreArgs = z.object({

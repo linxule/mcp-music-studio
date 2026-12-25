@@ -6,7 +6,7 @@ import { getSoundIndex } from "@strudel/core";
 import { goes } from "../at-rest.js";
 import { createSuperdough, type Superdough } from "virtual:superdough";
 import * as heard from "superdough";
-import type { Cue, EngineOptions, Hap, Instrument, Note, Others, Piece } from "./engine.js";
+import type { Cue, EngineOptions, Hap, Instrument, Note, Others, Piece } from "./types.js";
 import { recordedInstruments } from "./instruments.js";
 import { shelfInstruments } from "./sounds/playing.js";
 import { SHELF_URL, shelfSounds } from "./sounds/shelf.js";

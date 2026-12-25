@@ -15,7 +15,7 @@
  * Organ Co. (up to the lid) and a Mason & Hamlin (the high back, here without its carving).
  */
 import { atTheKeys } from "../hold";
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { box, decal, part, rotate, translate, type Part, type Vec3 } from "../solids";
 import { bez, extrude, flatDecal, fold, isBlack, keyRange, keysFocus, mirrorX, pBox, pCyl, pLathe, type Figure, type P2 } from "./common";
 import { pianoKeys } from "./piano";

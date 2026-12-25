@@ -17,7 +17,7 @@ import {
   viewIdOf,
   type KeyValueStore,
 } from "../src/view-memory";
-import { withViewId } from "../src/shared/tool-defs";
+import { withViewId } from "../src/mcp/tool-defs";
 
 function memoryStore(): KeyValueStore & { data: Map<string, string> } {
   const data = new Map<string, string>();

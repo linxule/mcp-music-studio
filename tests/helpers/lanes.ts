@@ -1,6 +1,6 @@
 /** Evaluates a pattern the way the player does, with the listener on it. */
 import { COMBINERS, Listener, Reading } from "../../src/lanes";
-import { evalStrudel } from "../../src/shared/strudel-eval";
+import { evalStrudel } from "../../src/sealed/strudel-eval";
 import { keepChords } from "../../src/strudel/chord-names";
 import type { EvaluateOptions, Pattern } from "../../src/strudel/engine";
 

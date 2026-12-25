@@ -3,7 +3,7 @@ import variant from "@jitl/quickjs-wasmfile-release-sync";
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { StrudelValidation } from "../src/shared/strudel-validation-types";
-import { buildPlayLiveResult } from "../src/shared/tool-defs";
+import { buildPlayLiveResult } from "../src/mcp/tool-defs";
 import { sealedReader } from "../src/sealed/reader";
 
 const beside = (name: string) => readFileSync(new URL(`../dist/${name}`, import.meta.url));

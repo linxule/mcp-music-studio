@@ -40,9 +40,6 @@ export const FOLLOW_MARGIN_PX = 12;
  */
 export const READING_BAND = 1 / 3;
 
-/** How long a hand scroll suspends the follow. */
-export const USER_SCROLL_GRACE_MS = 4000;
-
 /** The scrollTop to move to, or null to leave the view alone. */
 export function followScrollTarget(input: FollowInput): number | null {
   const { systemTop, systemBottom, scrollTop, viewHeight, scrollHeight } = input;

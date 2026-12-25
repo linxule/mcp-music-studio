@@ -3,8 +3,8 @@
  * down and how far a string swings, at any moment of the music. Nothing is remembered from
  * one picture to the next, so the same moment always gives the same picture.
  */
-import type { Figure } from "./figures";
 import type { Player, StageNote } from "./stage-model";
+import type { Figure } from "./types";
 
 export const smooth = (x: number) => { const u = Math.min(1, Math.max(0, x)); return u * u * (3 - 2 * u); };
 const between = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));

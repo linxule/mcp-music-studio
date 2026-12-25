@@ -6,7 +6,7 @@
  */
 import { evaluateForReading } from "../ears/listen.js";
 import type { Trace } from "../lanes/parts.js";
-import { createTrace, runTraced, traced, type StrudelTrace } from "../shared/strudel-eval.js";
+import { createTrace, runTraced, traced, type StrudelTrace } from "./strudel-eval.js";
 import type { Hap, Pattern } from "../strudel/notes.js";
 import { PLAYS } from "../strudel/piece.js";
 import { drawnBy } from "../strudel/run.js";

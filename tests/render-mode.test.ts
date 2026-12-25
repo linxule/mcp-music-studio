@@ -1,8 +1,8 @@
 import { VERSION } from "../src/version";
 import { afterEach, describe, expect, it } from "vitest";
 import { createServer } from "../server";
-import { SESSION_UNAVAILABLE_NOTE, type SessionBackend } from "../src/shared/session-tools";
-import { SHEET_RESOURCE_URI, STRUDEL_RESOURCE_URI } from "../src/shared/tool-defs";
+import { SESSION_UNAVAILABLE_NOTE, type SessionBackend } from "../src/mcp/session-tools";
+import { SHEET_RESOURCE_URI, STRUDEL_RESOURCE_URI } from "../src/mcp/tool-defs";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { blockText } from "./helpers/mcp-result";
 

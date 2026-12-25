@@ -65,7 +65,7 @@ function decimateInto(samples: Float32Array, factor: number): { region: Float32A
  * Compute cumulative squared energy `P[i + 1] = P[i] + samples[i] * samples[i]`
  * so any frame energy `[lo, hi)` is `P[hi] - P[lo]` in O(1).
  */
-export function buildPrefixEnergy(samples: Float32Array): Float64Array {
+function buildPrefixEnergy(samples: Float32Array): Float64Array {
   const p = new Float64Array(samples.length + 1);
   fillPrefixEnergy(samples, samples.length, p);
   return p;
@@ -381,7 +381,7 @@ export interface PitchWindow {
  * median of the loudest 40% of windows. `median`: the plain median (≤ 0.12).
  */
 export type PitchAnchor = "weighted" | "loudest" | "median";
-export const DEFAULT_PITCH_ANCHOR: PitchAnchor = "weighted";
+const DEFAULT_PITCH_ANCHOR: PitchAnchor = "weighted";
 
 export function anchorPitch(windows: PitchWindow[], anchor: PitchAnchor = DEFAULT_PITCH_ANCHOR): number | null {
   if (!windows.length) return null;
@@ -606,7 +606,7 @@ function rmsFrames(
 }
 
 /** How far a word's start may move from the ASR boundary. */
-export const ONSET_SEARCH_SECONDS = 0.15;
+const ONSET_SEARCH_SECONDS = 0.15;
 /** Below this fraction of a word's peak (−34 dB) a frame is silence. */
 const SILENCE_FRACTION = 0.02;
 /** Silence this long (seconds) separates words; a stop consonant's closure is shorter. */

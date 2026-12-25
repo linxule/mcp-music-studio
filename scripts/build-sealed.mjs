@@ -35,7 +35,7 @@ if (import.meta.main) {
   console.error(`[build-sealed] ${await buildSealed()} characters`);
   // For scripts/check-sealed.mjs, without building all the rest: the process that reads, and whoever starts it.
   if (process.argv.includes("--child")) for (const [entry, outdir] of [["strudel-validate-child", "dist"], ["strudel-validate", "dist/checks"]]) {
-    const { success, logs } = await Bun.build({ entrypoints: [at(`src/shared/${entry}.ts`)], outdir: at(outdir), target: "node" });
+    const { success, logs } = await Bun.build({ entrypoints: [at(`src/sealed/${entry}.ts`)], outdir: at(outdir), target: "node" });
     if (!success) throw new AggregateError(logs, entry);
   }
 }

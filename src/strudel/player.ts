@@ -7,7 +7,7 @@ import { everyWhile, goes } from "../at-rest.js";
 import { kept } from "../sound/kept.js";
 import "./abc-strings.js";
 import { keepChords } from "./chord-names.js";
-import type { Editor, EditorOptions, Engine, EngineOptions, EvaluateOptions, Evaluated, Hap, Note, Pattern, Piece, PlayOptions, RenderOptions } from "./engine.js";
+import type { Editor, EditorOptions, Engine, EngineOptions, EvaluateOptions, Evaluated, Hap, Light, Note, Pattern, Piece, PlayOptions, RenderOptions } from "./types.js";
 import { Even } from "./even.js";
 import { createHydra } from "./hydra.js";
 import { guess, Levels, loudnessOfNotes } from "./level.js";
@@ -37,8 +37,7 @@ const AROUND = [-2, 2], NOW = [0, 0];
 const within = (ms: number, work: Promise<unknown>) => Promise.race([work, new Promise((resolve) => setTimeout(resolve, ms))]);
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** Told at each frame what there is around now. */
-export type Light = (haps: Hap[], cycle: number) => void;
+export type { Light } from "./types.js";
 
 /** The clock of the sound goes on in steps. */
 const LATE_MS = 50;

@@ -14,8 +14,7 @@ import { highlightExtension, highlightMiniLocations, updateMiniLocations } from 
 import { sliderPlugin, updateSliderWidgets } from "@strudel/codemirror/slider.mjs";
 import { activateTheme, initTheme, theme } from "@strudel/codemirror/themes.mjs";
 import { updateWidgets, widgetPlugin } from "@strudel/codemirror/widget.mjs";
-import type { Editor, EditorOptions, Hap, Piece } from "./engine.js";
-import type { Light } from "./player.js";
+import type { Editor, EditorOptions, Hap, Light, Piece } from "./types.js";
 import { drawnBy } from "./run.js";
 
 const PLAIN = "strudelTheme";

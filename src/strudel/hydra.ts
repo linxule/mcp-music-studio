@@ -6,7 +6,7 @@ import * as core from "@strudel/core";
 import { getDrawContext } from "@strudel/draw";
 import { hapNumber } from "../shared/hap-number.js";
 import { HYDRA_SYNTH_CDN } from "../shared/visual-presets.js";
-import type { Hap } from "./engine.js";
+import type { Hap } from "./types.js";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- hydra-synth ships no types */
 export interface HydraOptions {

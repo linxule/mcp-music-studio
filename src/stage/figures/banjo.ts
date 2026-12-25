@@ -7,7 +7,7 @@
  * Tuned in open G. The fifth string is the highest and lies beside the lowest: it begins at the fifth fret, where the neck
  * becomes wider, and has its peg just above. Not settled: how deep in the pot the flange lies.
  */
-import type { Instrument } from "../instruments";
+import type { Instrument } from "../types";
 import { onItsStrap } from "../hold";
 import { part, translate, type Part, type Vec3 } from "../solids";
 import { FLOAT, loftRings, loftY, move2, onFront, pBox, pRod, rev, smooth2, stadium, svgCirc, svgLine, svgPath, type Figure, type P2 } from "./common";

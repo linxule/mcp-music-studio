@@ -7,7 +7,7 @@
  */
 import { ZERO, add, compare, equal, format, sub, type Ratio } from "./ratio.js";
 import { countWhile } from "./search.js";
-import type { Score, ScoreBar, ScoreNote, ScoreVoice } from "./read.js";
+import type { Score, ScoreBar, ScoreNote, ScoreVoice } from "./types.js";
 
 export interface Passage {
   /** Written time, from the start of the score. */
