@@ -6,6 +6,7 @@
  * What this certifies: the code parses, every name resolves, the pattern produces events, and the
  * sounds it names are there. What it does not: how it sounds.
  */
+import { isOwnName } from "../core/own-name.js";
 import { hear, type Readable } from "../ears/hear.js";
 import { missing } from "../ears/sounds.js";
 import { lostSteps } from "../ears/steps.js";
@@ -13,7 +14,7 @@ import { describe } from "../ears/words.js";
 import { nameBySound, PAGE } from "../lanes/lanes.js";
 import { beatsSaid } from "../strudel/count.js";
 import { ENDLESS, NOT_IN_TIME, type StrudelValidation, type ValidateOptions } from "../shared/strudel-validation-types.js";
-import { readJs } from "../shared/js.js";
+import { eachNode, readJs, type Node as JsNode } from "../shared/js.js";
 import { inNotation } from "../shared/notation-slips.js";
 import { oneLine, quoted } from "../shared/theirs.js";
 import { SPAN_CEILING } from "../shared/span-ceiling.js";
@@ -64,6 +65,42 @@ const grouped = (n: number) => (n < 1e15 ? String(Math.round(n)).replace(/\B(?=(
 
 const changed = (what: string) => unread(`it replaces ${quoted(what, 80)}, a part of the language itself, and such a piece is not read here`);
 
+type AstNode = JsNode & Record<string, unknown>;
+
+/** Sound names defined inline in `samples({ mine: ..., 'my_door': ... })`, lowercased. Conservative: dynamic keys are skipped. */
+function inlineSampleNames(code: string): Set<string> {
+  const defined = new Set<string>();
+  const { program } = readJs(code);
+  if (!program) return defined;
+  eachNode(program, (raw) => {
+    const node = raw as AstNode;
+    if (node.type !== "CallExpression") return;
+    const callee = node.callee as AstNode | undefined;
+    if (callee?.type !== "Identifier" || callee.name !== "samples") return;
+    const first = (node.arguments as AstNode[] | undefined)?.[0];
+    if (first?.type !== "ObjectExpression") return;
+    for (const prop of (first.properties as AstNode[] | undefined) ?? []) {
+      if (prop.type !== "Property" || prop.computed) continue;
+      const key = prop.key as AstNode | undefined;
+      if (key?.type === "Identifier" && typeof key.name === "string") defined.add(key.name.toLowerCase());
+      else if (key?.type === "Literal" && typeof key.value === "string") defined.add(key.value.toLowerCase());
+    }
+  });
+  return defined;
+}
+
+/** One plain line for own sounds that live on the listener's device (not carried inline via `samples()`). */
+function ownSoundsNote(used: ReadonlySet<string>, inline?: ReadonlySet<string>): string | null {
+  const device = [...used].filter((name) => !inline?.has(name));
+  if (!device.length) return null;
+  const shown = device.slice(0, 3), each = device.length >= 3 ? 22 : device.length === 2 ? 32 : 40;
+  const names = shown.map((name) => quoted(name, each));
+  const list = device.length > 3 ? `${names.join(", ")}, …` : names.length === 3 ? `${names[0]}, ${names[1]} and ${names[2]}` : names.join(" and ");
+  return device.length === 1
+    ? `${list} is a sound on the listener's device — their own recording plays there; anywhere else a plain knock or tone stands in.`
+    : `${list} are sounds on the listener's device — their own recordings play there; anywhere else a plain knock or tone stands in.`;
+}
+
 const CYCLES = 4;
 export const asked = (code: string, { cycles = CYCLES, tempo }: ValidateOptions): Asked => ({ code, cycles, ...(tempo?.going ? { going: tempo.going } : {}) });
 
@@ -91,12 +128,13 @@ export function tell(ran: Ran, player: Player, code: string, { cycles = CYCLES, 
   const failure = (ran.lost && inWords(ran.lost)) ?? ran.logs.flatMap((line) => LOGGED_ERROR.exec(line.trim())?.[1] ?? [])[0];
   if (failure) return { ok: false, error: { message: inNotation(failure, code)?.message ?? explained(failure, code) }, ...about };
 
-  const sounds = new Set<string>(), unregistered = new Set<string>(), instead: Record<string, string> = {}, own = new Set(ran.own), met = new Set<string>();
+  const sounds = new Set<string>(), unregistered = new Set<string>(), instead: Record<string, string> = {}, own = new Set(ran.own), ownSounds = new Set<string>(), met = new Set<string>();
   /** Each name once: of a sound that comes in late only the reading knows. */
   const meet = (s: string, bank: string | null) => {
     const name = bank ? `${bank}:${s}` : s, key = `${bank ?? ""}:${s}`;
     // Code can name a hundred thousand sounds in a line. Nobody reads more of them than this.
     if (sounds.size < MOST_SOUNDS) sounds.add(oneLine(name, 80));
+    if (!bank && isOwnName(s) && !own.has(s) && ownSounds.size < MOST_SOUNDS) ownSounds.add(s.toLowerCase());
     if (met.has(key) || own.has(s) || unregistered.size >= MOST_SOUNDS) return;
     met.add(key);
     const not = missing(s, bank ?? undefined);
@@ -120,7 +158,9 @@ export function tell(ran: Ran, player: Player, code: string, { cycles = CYCLES, 
   };
   const heard = hear({ parts }, { cps: tempo?.fixed ?? ran.cps ?? ran.pace, ms: READING_MS, now: () => player.now(), beats: tempo?.fixed === undefined ? beatsSaid(code) : null });
   if (turned) return { ...changed(turned), ...about };
-  const { text: reading } = describe(heard, lostSteps(code, ran.words, [{ places: [...struck].map((from) => ({ from, to: from })) }], heard.bars));
+  const { text: baseReading } = describe(heard, lostSteps(code, ran.words, [{ places: [...struck].map((from) => ({ from, to: from })) }], heard.bars));
+  const ownNote = ownSoundsNote(ownSounds, ran.sampleUrls.length ? inlineSampleNames(code) : undefined);
+  const reading = [baseReading, ownNote].filter(Boolean).join("\n");
 
   const unknownChords = [...new Set(logs.flatMap((line) => UNKNOWN_CHORD.exec(line)?.[1] ?? []))].slice(0, MOST_SOUNDS);
   return {

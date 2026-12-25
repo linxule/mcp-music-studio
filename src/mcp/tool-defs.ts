@@ -107,11 +107,12 @@ export const SERVER_INSTRUCTIONS =
   "That is the whole core. The rest is optional, for when you and the user want more — each has a " +
   "get-strudel-guide topic: visuals that follow the music, from .pianoroll() to Hydra shaders ('visuals', 'hydra'); " +
   "music videos and short films drawn by the code ('stage', 'film'); controls the user plays — taps, faders, pads, " +
-  "grids you draw yourself, and the phone's tilt and mic ('interactive'); complete pieces to learn from — a short film, " +
+  "grids you draw yourself, and the phone's tilt and mic ('interactive'); the listener's own sounds as mine / my_* " +
+  "('sounds'); complete pieces to learn from — a short film, " +
   "a spoken duet, a drum grid for two ('gallery'); and live " +
   "sessions for jamming back and forth (play-live-pattern session: true, then update-session / get-session). " +
   "Playback stores nothing (a live session keeps its log until 2 hours idle). " +
-  "create-share-link uploads a piece for 30 days, only when the user asks for that or agrees to it.";
+  "create-share-link uploads a piece for 30 days, only when the user asks or agrees.";
 
 // -----------------------------------------------------------------------------
 // Server identity — icon + website (emitted verbatim in serverInfo by both
@@ -568,7 +569,7 @@ const GET_MUSIC_GUIDE_TOPIC_DESCRIPTION =
 export const GET_STRUDEL_GUIDE_DESCRIPTION =
   "How to make good music with Strudel. " +
   "Music: genres (20 styles, 12 with a whole piece), craft (groove, tune, build-up, form, mix), " +
-  "patterns (what to reach for), sounds (synth recipes, recorded players, drum machines), effects, mini-notation, " +
+  "patterns (what to reach for), sounds (synth recipes, recorded players, drum machines, your own), effects, mini-notation, " +
   "tips (what fails silently, tempo), advanced (samples, wavetables, voicings). " +
   "Visuals: visuals (draw methods, presets, themes), hydra (shader backgrounds, H(pattern), the audio-reactive a.fft). " +
   "Optional modules — the code is real browser JavaScript: stage (your own canvases, onFrame/onEvent/onTap, say), " +

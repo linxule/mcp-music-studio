@@ -1,4 +1,5 @@
 /** @file Whether the player has a sound of this name, and which one was probably meant. */
+import { isOwnName } from "../core/own-name.js";
 import strudelSounds from "../shared/data/strudel-sounds.json" with { type: "json" };
 import { TTS_SAMPLE_PREFIX } from "../shared/tts.js";
 import { INSTRUMENT_SOUNDS, STUDIO_BANK } from "../strudel/instrument-names.js";
@@ -66,7 +67,7 @@ export function octavesOf(sound: string): number {
 export interface Missing { sound: string; /** What to write in its place. */ instead?: string }
 
 /** Whether the player has it, for a sound's full name. Quicker than to ask what was meant. */
-export const isOurs = (s: string): boolean => known.has(s.toLowerCase()) || s.startsWith(TTS_SAMPLE_PREFIX) || ["-", "~", "_"].includes(s);
+export const isOurs = (s: string): boolean => known.has(s.toLowerCase()) || isOwnName(s) || s.startsWith(TTS_SAMPLE_PREFIX) || ["-", "~", "_"].includes(s);
 
 /** Null when the player has it. */
 export function missing(s: string, bank?: string): Missing | null {
@@ -80,7 +81,7 @@ export function missing(s: string, bank?: string): Missing | null {
     if (!has || has.includes(name)) return null;
     return { sound, instead: meant && has.includes(meant) ? meant : `one of its own: ${has.join(" ")}` };
   }
-  if (known.has(name)) return null;
+  if (known.has(name) || isOwnName(s)) return null;
   // A slip of the finger first, then what the name says, and only then what merely looks like it.
   const like = MEANT[name] ?? (known.has(`gm_${name}`) ? `gm_${name}` : undefined) ?? (name.length > 4 ? nearest(name, known.keys(), 1) : undefined);
   if (like) return { sound: s, instead: known.get(like) ?? like };
