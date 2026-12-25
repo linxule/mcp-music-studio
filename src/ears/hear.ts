@@ -8,6 +8,7 @@ import type { Part as OnPage } from "../lanes/lanes.js";
 import type { Ask } from "../strudel/notes.js";
 import { wordFor } from "../lanes/words.js";
 import { DRUMS } from "../sound/gm.js";
+import { isOwnName } from "../core/own-name.js";
 import type { Why } from "../sealed/crossing.js";
 import { theirs } from "../shared/theirs.js";
 import { isOurs, octavesOf } from "./sounds.js";
@@ -146,8 +147,11 @@ function spansOf(active: readonly boolean[]): Span[] {
 /** In bars. */
 const RINGS_OVER = 0.2;
 
-/** What it is called. A sound that nobody here knows has the name that the pattern gave it. */
-export const calling = (n: Note) => { const { word } = wordFor(n.sound, n.pitch !== null); return isOurs(n.sound) ? word : theirs(word, 32); };
+/** A word from our own table, and not a name chosen by the listener or the piece. */
+const ourWord = (sound: string) => isOurs(sound) && !isOwnName(sound);
+
+/** What it is called. A sound that nobody here knows, or one of the listener's own, has the name that the pattern gave it. */
+export const calling = (n: Note) => { const { word } = wordFor(n.sound, n.pitch !== null); return ourWord(n.sound) ? word : theirs(word, 32); };
 
 const isDrum = (program: number | null, n: Note) => program === DRUMS || (program === null && n.pitch === null);
 
@@ -305,7 +309,7 @@ export function hear(reading: Readable, { cps, ms, now = () => performance.now()
     const heard = its.filter(sounds), players = byPlayer(heard), own = place.name ? theirs(place.name, 32) : null;
     for (const [who, silent] of byPlayer(its)) if (!players.has(who)) down.push(players.size || !own ? byEar(silent) : own);
     // The page calls it by all it finds there, also by what is turned down.
-    const called = own ?? (heard.length === its.length && its.every((n) => isOurs(n.sound)) ? name : null);
+    const called = own ?? (heard.length === its.length && its.every((n) => ourWord(n.sound)) ? name : null);
     const all = [...players].flatMap(([word, notes]) => (word === "drums" && !own ? apart(notes).map((beat): [string, Note[]] => [byEar(beat), beat]) : [[word, notes] as [string, Note[]]]));
     return all.map(([word, notes]) => {
       const says = all.length === 1 ? called ?? byEar(notes) : own ? `${own} ${word}` : word;

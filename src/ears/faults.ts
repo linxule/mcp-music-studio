@@ -5,6 +5,7 @@
  * that sound good (tests/ears-faults.test.ts holds them to it).
  */
 import strudelSounds from "../shared/data/strudel-sounds.json" with { type: "json" };
+import { isOwnName } from "../core/own-name.js";
 import { wordFor } from "../lanes/words.js";
 import { instrumentNamed, INSTRUMENT_SOUNDS, STUDIO_BANK } from "../strudel/instrument-names.js";
 import { louderThan } from "../strudel/sounds/find.js";
@@ -21,8 +22,8 @@ type Name = (part: Part) => Said;
 const SYNTHS = new Set(strudelSounds.synths as string[]);
 const hertz = (pitch: number) => 440 * 2 ** ((pitch - 69) / 12);
 const show = (x: number): number => (Math.abs(x) >= 100 ? Math.round(x) : Math.abs(x) < 0.001 ? 0 : Number(x.toPrecision(2)));
-/** The name of a sound: plain when it is one of the player's. */
-const sounds = (name: string): Said => (isOurs(name) ? ours(name) : foreign(name, 40));
+/** The name of a sound: plain when it is from our own table, and in quotes when the listener or the piece named it. */
+export const sounds = (name: string): Said => (isOurs(name) && !isOwnName(name) ? ours(name) : foreign(name, 40));
 const tone = (pitch: number, key: Key | null): Said => ours(pitchName(pitch, key));
 const num = (n: PartNote, key: string): number | null => { const v = n.controls[key]; return typeof v === "number" && Number.isFinite(v) ? v : null; };
 const share = <T>(all: readonly T[], is: (x: T) => boolean) => (all.length ? all.filter(is).length / all.length : 0);
