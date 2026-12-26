@@ -979,6 +979,18 @@ describe("MCP Apps wire-contract parity: initialize, notifications, -32602 envel
     expect(dispatched).toEqual([]);
     expect(errors).toHaveLength(6);
     expect(app.getHostContext()).toEqual({ theme: "light", availableDisplayModes: ["inline", "fullscreen"] });
+
+    // Valid edge cases: arbitrary structuredContent (null, array) on tool-result, and omitted params on host-context-changed.
+    const toolResults: unknown[] = [];
+    const contextUpdates: unknown[] = [];
+    app.ontoolresult = (r) => toolResults.push(r);
+    app.onhostcontextchanged = (c) => contextUpdates.push(c);
+    transport.onmessage?.({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { content: [], structuredContent: null } });
+    transport.onmessage?.({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { content: [], structuredContent: [1] } });
+    transport.onmessage?.({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed" });
+    expect(toolResults).toHaveLength(2);
+    expect(contextUpdates).toEqual([{}]);
+    expect(errors).toHaveLength(6);
   });
 
   it("returns JSON-RPC -32602 for malformed tools/list and tools/call envelopes (#3)", async () => {

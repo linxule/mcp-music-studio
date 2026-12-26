@@ -5,12 +5,12 @@
 //   bunx vite --config dev/vite.config.ts --port 5177
 //   node scripts/verify-fetched.mjs        # ORIGIN=http://127.0.0.1:8799 also asks the local Worker for the file
 import { readFileSync } from "node:fs";
-import { LEVEL_TAP, createReporter, engine, loadHarness, openPage, sleep, strudelFile } from "./lib/verify-harness.mjs";
+import { LEVEL_TAP, createReporter, engine, loadHarness, openPage, sleep, stageFiguresFile, strudelFile } from "./lib/verify-harness.mjs";
 
 const HARNESS = process.env.HARNESS ?? "http://localhost:5177/";
 const { check, finish } = createReporter();
 const dist = (name) => readFileSync(new URL(`../dist/${name}`, import.meta.url), "utf8");
-const page = dist("strudel-app.html"), ours = "https://music-studio.linxule.com", { name, text: file } = strudelFile();
+const page = dist("strudel-app.html"), ours = "https://music-studio.linxule.com", { name, text: file } = strudelFile(), stagePack = stageFiguresFile();
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 const npm = `https://unpkg.com/mcp-music-studio@${version}/dist/engine/${name}`;
 
@@ -23,7 +23,10 @@ async function player(answers) {
   const asked = [];
   // The harness serves Strudel itself; here it is asked for where a chat asks.
   await tab.route("**/widgets/strudel-app.html", async (route) => route.fulfill({ response: await route.fetch(), body: page }));
-  for (const [who, url] of [["ours", `${ours}/engine/**`], ["npm", "https://unpkg.com/mcp-music-studio@**"]])
+  // Serve the Stage figures pack separately so Strudel's source-racing assertions only observe Strudel fetches.
+  for (const stageUrl of [`${ours}/engine/${stagePack.name}`, `https://unpkg.com/mcp-music-studio@*/dist/engine/${stagePack.name}`])
+    await tab.route(stageUrl, (route) => route.fulfill({ contentType: "text/javascript", headers: { "access-control-allow-origin": "*" }, body: stagePack.text }));
+  for (const [who, url] of [["ours", `${ours}/engine/${name}`], ["npm", `https://unpkg.com/mcp-music-studio@*/dist/engine/${name}`]])
     await tab.route(url, async (route) => {
       asked.push(route.request().url());
       const { after = 0, ...answer } = typeof answers[who] === "string" ? {} : answers[who];

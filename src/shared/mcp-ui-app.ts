@@ -377,9 +377,6 @@ function validateToolResultNotification(params: Record<string, unknown>): string
   if (params.isError !== undefined && typeof params.isError !== "boolean") {
     return "tool-result isError must be a boolean";
   }
-  if (params.structuredContent !== undefined && !isPlainObject(params.structuredContent)) {
-    return "tool-result structuredContent must be an object";
-  }
   if (params._meta !== undefined && !isPlainObject(params._meta)) {
     return "tool-result _meta must be an object";
   }
@@ -941,16 +938,17 @@ export class App {
         break;
       }
       case "ui/notifications/host-context-changed": {
-        if (!isPlainObject(rawParams)) {
+        if (rawParams !== undefined && !isPlainObject(rawParams)) {
           this._reportNotificationError(method, "params must be an object");
           return;
         }
-        const err = validateHostContext(rawParams);
+        const params = (rawParams ?? {}) as Record<string, unknown>;
+        const err = validateHostContext(params);
         if (err) {
           this._reportNotificationError(method, err);
           return;
         }
-        const update = rawParams as McpUiHostContext;
+        const update = params as McpUiHostContext;
         this._hostContext = { ...this._hostContext, ...update };
         this._dispatch("hostcontextchanged", update);
         break;

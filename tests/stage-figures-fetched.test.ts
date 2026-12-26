@@ -551,4 +551,189 @@ describe("StageView deferred figures loading", () => {
     expect(seating).not.toHaveBeenCalled();
     expect(arrive).not.toHaveBeenCalled();
   });
+
+  it("remaps pendingJoin inside setPlayers without re-applying an earlier rename map to a newly added player (#7)", async () => {
+    vi.useRealTimers();
+    let ready = false;
+    let resolveLoad!: (ok: boolean) => void;
+    const ensureStageFigures = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveLoad = (ok) => {
+            ready = ok;
+            resolve(ok);
+          };
+        }),
+    );
+
+    vi.stubGlobal("FontFace", class { async load() {} });
+    vi.stubGlobal("document", { fonts: { add() {} } });
+    vi.stubGlobal("requestAnimationFrame", () => 1);
+    vi.stubGlobal("navigator", { userActivation: { isActive: false } });
+
+    vi.resetModules();
+    vi.doMock("../src/stage/instruments", async (original) => ({
+      ...(await original<typeof import("../src/stage/instruments")>()),
+      stageFiguresReady: () => ready,
+      ensureStageFigures,
+      prepareStageFigures: vi.fn(),
+      keyOf: (p: Player) => `${p.program}:${p.id}`,
+    }));
+
+    const { StageView } = await import("../src/stage/stage-view");
+    const joinedCalls: Array<Player | null> = [];
+    const piano1: Player = { ...samplePlayer, id: "piano grand", program: 0, label: "Piano" };
+    const violin: Player = { ...samplePlayer, id: "lead 40", program: 40, label: "Violin" };
+    const piano2: Player = { ...samplePlayer, id: "piano grand", program: 0, label: "Piano 2", seat: 1 };
+    const picture = {
+      seats: [] as Array<{ player: Player }>,
+      sight: { seats: [] as Array<{ player: Player }> },
+      yours: null as string | null,
+      prepare: vi.fn(),
+      setPlayers: vi.fn((players: readonly Player[]) => {
+        picture.seats = players.map((player) => ({ player }));
+      }),
+      seating: vi.fn(function* () {
+        yield;
+        return { band: "b", plays: [], figures: [], places: [], rows: 1, wide: 2 };
+      }),
+      press: vi.fn(),
+      goOn: vi.fn(),
+    };
+    const view = Object.assign(Object.create(StageView.prototype), {
+      el: { hidden: false, focus: vi.fn() },
+      room: { hidden: false },
+      picture,
+      host: {
+        position: () => ({ running: false }),
+        sight: { away: false },
+        canJoin: () => true,
+        join: (p: Player | null) => joinedCalls.push(p),
+      },
+      signature: "",
+      title: "",
+      coming: null,
+      renamed: undefined,
+      fifths: undefined,
+      lookahead: 0.45,
+      making: false,
+      focus: null,
+      joined: null,
+      pendingJoin: null,
+      held: new Map(),
+      downs: new Map(),
+      caption: vi.fn(),
+      letters: vi.fn(),
+      turned: vi.fn(),
+      warmWindow: vi.fn(),
+      aim: vi.fn(),
+      look: vi.fn(),
+      wake: vi.fn(),
+      releaseAll: vi.fn(),
+      setFocus: vi.fn(function (this: { focus: string | null }, id: string | null) {
+        this.focus = id;
+      }),
+      seatOf(id: string | null) {
+        return picture.seats.find((s) => s.player.id === id);
+      },
+    });
+
+    // Initial piano, then replaced by violin (renamed "piano grand" -> "lead 40") plus a brand-new "piano grand"
+    view.setPlayers([piano1], "Tune");
+    view.setPlayers([violin, piano2], "Tune", undefined, new Map([["piano grand", "lead 40"]]));
+    // User clicks Play Along targeting the new "piano grand" BEFORE figures load
+    view.setJoined("piano grand");
+
+    await vi.waitFor(() => expect(ensureStageFigures).toHaveBeenCalled());
+    resolveLoad(true);
+    await vi.waitFor(() => expect(view.joinedPart).toBe("piano grand"));
+    expect(joinedCalls.map((p) => p?.id)).toEqual(["piano grand"]);
+  });
+
+  it("clears pendingJoin before calling arrive() on setJoined(null) so unjoining never fires a spurious join/focus (#8)", async () => {
+    vi.useRealTimers();
+    let ready = false;
+    vi.stubGlobal("FontFace", class { async load() {} });
+    vi.stubGlobal("document", { fonts: { add() {} } });
+    vi.stubGlobal("requestAnimationFrame", () => 1);
+    vi.stubGlobal("navigator", { userActivation: { isActive: false } });
+
+    vi.resetModules();
+    vi.doMock("../src/stage/instruments", async (original) => ({
+      ...(await original<typeof import("../src/stage/instruments")>()),
+      stageFiguresReady: () => ready,
+      ensureStageFigures: vi.fn(() => new Promise<boolean>(() => {})),
+      prepareStageFigures: vi.fn(),
+      keyOf: () => "grand:60:72",
+    }));
+
+    const { StageView } = await import("../src/stage/stage-view");
+    const joinedCalls: Array<Player | null> = [];
+    const focusCalls: Array<string | null> = [];
+    const picture = {
+      seats: [] as Array<{ player: Player }>,
+      sight: { seats: [] as Array<{ player: Player }> },
+      yours: null as string | null,
+      prepare: vi.fn(),
+      setPlayers: vi.fn((players: readonly Player[]) => {
+        picture.seats = players.map((player) => ({ player }));
+      }),
+      seating: vi.fn(function* () {
+        yield;
+        return { band: "b", plays: [], figures: [], places: [], rows: 1, wide: 2 };
+      }),
+      press: vi.fn(),
+      goOn: vi.fn(),
+    };
+    const view = Object.assign(Object.create(StageView.prototype), {
+      el: { hidden: false, focus: vi.fn() },
+      room: { hidden: false },
+      picture,
+      host: {
+        position: () => ({ running: false }),
+        sight: { away: false },
+        canJoin: () => true,
+        join: (p: Player | null) => joinedCalls.push(p),
+      },
+      signature: "",
+      title: "",
+      coming: null,
+      renamed: undefined,
+      fifths: undefined,
+      lookahead: 0.45,
+      making: false,
+      focus: null,
+      joined: null,
+      pendingJoin: null,
+      held: new Map(),
+      downs: new Map(),
+      caption: vi.fn(),
+      letters: vi.fn(),
+      turned: vi.fn(),
+      warmWindow: vi.fn(),
+      aim: vi.fn(),
+      look: vi.fn(),
+      wake: vi.fn(),
+      releaseAll: vi.fn(),
+      setFocus: vi.fn(function (this: { focus: string | null }, id: string | null) {
+        focusCalls.push(id);
+        this.focus = id;
+      }),
+      seatOf(id: string | null) {
+        return picture.seats.find((s) => s.player.id === id);
+      },
+    });
+
+    // Queue pendingJoin while pack is loading, then pack becomes ready while seating is still pending
+    view.setPlayers([samplePlayer], "Tune");
+    view.setJoined("voice 1");
+    ready = true;
+
+    // Unjoin before seating finishes -> must NOT call host.join(samplePlayer) or setFocus("voice 1")
+    view.setJoined(null);
+    expect(joinedCalls).toEqual([]);
+    expect(focusCalls).toEqual([]);
+    expect(view.joinedPart).toBeNull();
+    expect(view.focus).toBeNull();
+  });
 });

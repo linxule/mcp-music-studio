@@ -331,6 +331,10 @@ export class StageView {
   setPlayers(players: readonly Player[], title: string, beatSeconds?: number, now?: ReadonlyMap<string, string>): void {
     players = players.map((p) => ({ ...p, fifths: this.fifths }));
     if (beatSeconds && beatSeconds > 0) this.lookahead = Math.min(1, Math.max(0.2, beatSeconds));
+    if (this.pendingJoin !== null) {
+      const mapped = now?.get(this.pendingJoin) ?? this.pendingJoin;
+      this.pendingJoin = players.some((p) => p.id === mapped) ? mapped : null;
+    }
     const { renamed } = this;
     if (now && renamed) now = new Map([...renamed.keys(), ...now.keys()].map((id) => { const then = renamed.get(id) ?? id; return [id, now!.get(then) ?? then]; }));
     this.renamed = now ?? renamed;
@@ -422,7 +426,7 @@ export class StageView {
     this.turned();
     this.warmWindow();
     if (this.pendingJoin !== null) {
-      const wantJoin = now?.get(this.pendingJoin) ?? this.pendingJoin;
+      const wantJoin = this.pendingJoin;
       this.pendingJoin = null;
       if (this.visible && this.seatOf(wantJoin)) this.setJoined(wantJoin);
     }
@@ -1047,10 +1051,9 @@ export class StageView {
 
   /** Take over `id`'s part, or hand it back (null). */
   setJoined(id: string | null): void {
+    if (id === null) this.pendingJoin = null;
     this.arrive();
-    if (id === null) {
-      this.pendingJoin = null;
-    } else if (!this.seats.length && this.coming && !stageFiguresReady()) {
+    if (id !== null && !this.seats.length && this.coming && !stageFiguresReady()) {
       const incoming = this.coming.players.find((p) => p.id === id);
       if (incoming && (this.host.canJoin?.(incoming) ?? true)) this.pendingJoin = id;
       return;
