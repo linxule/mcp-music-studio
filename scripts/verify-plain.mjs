@@ -22,6 +22,7 @@ import {
   loadHarness,
   openPage,
   sleep,
+  useTestDrums,
 } from "./lib/verify-harness.mjs";
 
 const HARNESS = process.env.HARNESS ?? "http://localhost:5177/";
@@ -61,6 +62,7 @@ async function play(code) {
     viewport: { width: 900, height: 900 },
     initScripts: [LEVEL_TAP, PERMISSION_PROBES],
   });
+  await useTestDrums(page);
   const consoleErrors = [];
   const sessionRequests = [];
   page.on("console", (m) => m.type() === "error" && consoleErrors.push(`${m.text()} ${m.location().url}`));

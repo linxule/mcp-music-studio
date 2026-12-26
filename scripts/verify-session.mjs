@@ -24,6 +24,7 @@ import {
   openPage,
   sessionApi,
   sleep,
+  useTestDrums,
   withStrudel,
 } from "./lib/verify-harness.mjs";
 
@@ -47,6 +48,7 @@ const { page } = await openPage(browser, {
   viewport: { width: 1200, height: 900 },
   initScripts: [cycleLevelTap()],
 });
+await useTestDrums(page);
 const consoleErrors = [];
 page.on("console", (m) => {
   if (m.type() === "error") consoleErrors.push(m.text());
@@ -265,6 +267,7 @@ afterEnd > 0.05 ? ok(`the music keeps playing after End (peak ${afterEnd.toFixed
   const widget = withStrudel(readFileSync(new URL("../dist/strudel-app.html", import.meta.url), "utf8"));
   writeFileSync(file, widget.replace("</head>", () => `<script id="piece" type="application/json">${JSON.stringify(piece)}</script></head>`));
   const { context, page: alone } = await openPage(browser, { initScripts: [cycleLevelTap()] });
+  await useTestDrums(alone);
   await alone.goto(pathToFileURL(file).href);
   await alone.waitForFunction(() => globalThis.__player?.code?.includes("bd*4"), null, { timeout: 45000 });
   await sleep(3000);

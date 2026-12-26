@@ -4,7 +4,7 @@
 //   bun run build
 //   bunx vite --config dev/vite.config.ts --port 5177
 //   node scripts/verify-widget.mjs
-import { LEVEL_TAP, createReporter, engine, loadHarness, openPage, sleep } from "./lib/verify-harness.mjs";
+import { LEVEL_TAP, createReporter, engine, loadHarness, openPage, sleep, testTone } from "./lib/verify-harness.mjs";
 
 const HARNESS = process.env.HARNESS ?? "http://localhost:5177/";
 const { check, finish } = createReporter();
@@ -126,10 +126,9 @@ async function player(code, { routes = {}, args = {}, initScripts = [] } = {}) {
   {
     // It comes at the second try, a quarter of a minute later. And one that fails only when nobody plays any more.
     let there = false;
-    const tone = () => { const rate = 44100, bytes = Buffer.alloc(44 + rate); bytes.write("RIFF", 0); bytes.writeUInt32LE(36 + rate, 4); bytes.write("WAVEfmt ", 8); [16, 1 | (1 << 16), rate, 2 * rate, 2 | (16 << 16)].forEach((x, i) => bytes.writeUInt32LE(x, 16 + 4 * i)); bytes.write("data", 36); bytes.writeUInt32LE(rate, 40); for (let i = 0; i < rate / 2; i++) bytes.writeInt16LE(Math.round(20000 * Math.sin((2 * Math.PI * 330 * i) / rate)), 44 + 2 * i); return bytes; };
     const headers = { "access-control-allow-origin": "*" }, list = `samples({ ${["marimba", "slow"].map((name) => `${name}: 'https://raw.githubusercontent.com/test/${name}.wav'`).join(", ")} })\nsetcps(1)\n`;
     const q = await player(`${list}wood: s("marimba*2")\ntone: note("a3*4").s("sine").gain(.1)`, { routes: {
-      "**/test/marimba.wav": (route) => route.fulfill(there ? { headers, contentType: "audio/wav", body: tone() } : { headers, status: 404, body: "no" }),
+      "**/test/marimba.wav": (route) => route.fulfill(there ? { headers, contentType: "audio/wav", body: testTone() } : { headers, status: 404, body: "no" }),
       "**/test/slow.wav": async (route) => { await sleep(4000); await route.fulfill({ headers, status: 404, body: "no" }).catch(() => {}); },
     } });
     const said = () => q.inFrame(() => { const line = document.getElementById("mistake"); return line.hidden ? "" : line.textContent; }), times = async (what) => (await q.told()).split(what).length - 1;

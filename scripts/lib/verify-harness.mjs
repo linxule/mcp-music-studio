@@ -59,6 +59,33 @@ export function createReporter() {
   };
 }
 
+/** Half a second of PCM for tests that need a decodable signal, not a particular recording. */
+export function testTone() {
+  const rate = 44100, bytes = Buffer.alloc(44 + rate);
+  bytes.write("RIFF", 0);
+  bytes.writeUInt32LE(36 + rate, 4);
+  bytes.write("WAVEfmt ", 8);
+  [16, 1 | (1 << 16), rate, 2 * rate, 2 | (16 << 16)].forEach((x, i) => bytes.writeUInt32LE(x, 16 + 4 * i));
+  bytes.write("data", 36);
+  bytes.writeUInt32LE(rate, 40);
+  for (let i = 0; i < rate / 2; i++) bytes.writeInt16LE(Math.round(20000 * Math.sin((2 * Math.PI * 330 * i) / rate)), 44 + 2 * i);
+  return bytes;
+}
+
+/**
+ * The plain and session checks measure UI and timing, not the availability of GitHub's raw files.
+ * Answer just their drum requests; exercise the real loader, decoder and audio graph as usual.
+ */
+export async function useTestDrums(page) {
+  const { packs } = JSON.parse(readFileSync(new URL("../../src/strudel/maps.json", import.meta.url), "utf8"));
+  const names = ["bd", "hh", "RolandTR909_bd", "RolandTR909_hh"];
+  const urls = new Set(packs.flatMap((pack) => names.flatMap((name) =>
+    (pack[name] ?? []).map((file) => new URL(file, pack._base).href))));
+  const body = testTone();
+  await page.route((url) => urls.has(url.href), (route) =>
+    route.fulfill({ contentType: "audio/wav", headers: { "access-control-allow-origin": "*" }, body }));
+}
+
 /** Init script tapping every AudioContext's destination and tracking peak in `globalThis.__peak`; the contexts are in `__peakOf`. */
 export const LEVEL_TAP = `(() => {
   if (!globalThis.BaseAudioContext) return;
