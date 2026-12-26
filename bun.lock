@@ -348,7 +348,7 @@
 
     "@tonaljs/array": ["@tonaljs/array@4.8.4", "", { "dependencies": { "@tonaljs/pitch-note": "6.1.0" } }, "sha512-97HVdpZy82PqNBDMM9PRSbO2DUrnxNg3++N4xqLpfby70fKHAHhTWrMXWZK+Dzs76HDPQLd+qhd4cq28eBZzjw=="],
 
-    "@tonaljs/chart": ["@tonaljs/chart@1.2.1", "", { "dependencies": { "@tonaljs/chord": "6.9.0", "@tonaljs/time": "1.1.0" } }, "sha512-mTJAIom9Uy+FKso/qoyJTWGKtulExs1DN/SUtd0/lt/nDahPhTnDyAofkVM7IrVklNjaRxfoZkBURz+GOga+RA=="],
+    "@tonaljs/chart": ["@tonaljs/chart@1.2.2", "", { "dependencies": { "@tonaljs/chord": "6.9.1", "@tonaljs/time": "1.1.0" } }, "sha512-+XDAfpGWeaG1s8nwKV9/BmC0dGiqmjbTB0wthcahIT0vLtw81dgE7Q9CLyM93g6Fp2cCgA/3Z4/2NwgCid41BQ=="],
 
     "@tonaljs/chord": ["@tonaljs/chord@4.10.2", "", { "dependencies": { "@tonaljs/chord-detect": "^4.8.1", "@tonaljs/chord-type": "^4.8.2", "@tonaljs/collection": "^4.8.0", "@tonaljs/core": "^4.10.0", "@tonaljs/pcset": "^4.8.2", "@tonaljs/scale-type": "^4.8.2" } }, "sha512-Zlqtq6c6T4y+EqvwHRQp9icEjHqyniCpnIwwCFg5amgAQwXmWzarouOOSmcdJ1Is92eEvcPVuCoLiVUtajS30A=="],
 
@@ -388,7 +388,7 @@
 
     "@tonaljs/range": ["@tonaljs/range@4.9.2", "", { "dependencies": { "@tonaljs/collection": "4.9.0", "@tonaljs/midi": "4.10.2" } }, "sha512-XhFbCJCrEEIVz3MNmdVp9QUyiJA6eqnNnQeNqto8AuT5BYuffHDoMkBmvvjPuV5Lh8zfF9D0aqglvqPbZ+neKQ=="],
 
-    "@tonaljs/rhythm-pattern": ["@tonaljs/rhythm-pattern@1.1.1", "", {}, "sha512-MI5sW4l+fPr6+7cjii73AQ0SnonQi0zo1TDSL42LJymSBxpWz2bk9YJNr6p2WY1ny7W7U5Y8y4ehEkKojM+yfw=="],
+    "@tonaljs/rhythm-pattern": ["@tonaljs/rhythm-pattern@1.1.2", "", {}, "sha512-8/ti/udRLKijblMGJkp3wQAxuTbj7wKFASovyFodmcWw77P8lGYfBV8S0d06ZOFO+bLRil0c/j6afyIHe8KNVQ=="],
 
     "@tonaljs/roman-numeral": ["@tonaljs/roman-numeral@4.9.1", "", { "dependencies": { "@tonaljs/pitch": "5.0.2", "@tonaljs/pitch-interval": "6.1.0", "@tonaljs/pitch-note": "6.1.0" } }, "sha512-dJGKBNHdPrNTE97ZDk4t6wpNmgYcpHyLkAvWkRP9I/HsDkeTFFQqNXosYIvspPWrFySlRpeqqFwcqV74MYoOag=="],
 
@@ -402,11 +402,11 @@
 
     "@tonaljs/tonal": ["@tonaljs/tonal@4.10.0", "", { "dependencies": { "@tonaljs/abc-notation": "^4.8.0", "@tonaljs/array": "^4.8.0", "@tonaljs/chord": "^4.8.0", "@tonaljs/chord-type": "^4.8.0", "@tonaljs/collection": "^4.8.0", "@tonaljs/core": "^4.8.0", "@tonaljs/duration-value": "^4.8.0", "@tonaljs/interval": "^4.8.0", "@tonaljs/key": "^4.9.0", "@tonaljs/midi": "^4.8.0", "@tonaljs/mode": "^4.8.0", "@tonaljs/note": "^4.9.0", "@tonaljs/pcset": "^4.8.0", "@tonaljs/progression": "^4.8.0", "@tonaljs/range": "^4.8.0", "@tonaljs/roman-numeral": "^4.8.0", "@tonaljs/scale": "^4.9.0", "@tonaljs/scale-type": "^4.8.0", "@tonaljs/time-signature": "^4.8.0" } }, "sha512-F2T9Fiy+j0MVped89kCrX1XF68mQOLUnny4pDOHrIf+OkrjtLQOzzaSOrX1tx0o72WUwQm1knz6D1d57b9X1HA=="],
 
-    "@tonaljs/voice-leading": ["@tonaljs/voice-leading@5.2.6", "", { "dependencies": { "@tonaljs/note": "4.14.2" } }, "sha512-WHJmTV74QR0Oyrt93N8/D4urk/dXiBD3SM6xWlahIoN7nT4NW+SzB3eChSQNfTekNY4IShH1ML7DXD9gRU6MPA=="],
+    "@tonaljs/voice-leading": ["@tonaljs/voice-leading@5.2.7", "", { "dependencies": { "@tonaljs/note": "4.14.3" } }, "sha512-cc3SqBTC3/BzmQOkaazxbE2hRHdLr5aupnACw0mYs87Z7fuj/K/AwcsOkKE+XcfR/tUYPIVZ8svb4UisDBbS2Q=="],
 
-    "@tonaljs/voicing": ["@tonaljs/voicing@5.4.6", "", { "dependencies": { "@tonaljs/chord": "6.9.0", "@tonaljs/interval": "5.2.1", "@tonaljs/note": "4.14.2", "@tonaljs/range": "4.9.12", "@tonaljs/voice-leading": "5.2.6", "@tonaljs/voicing-dictionary": "5.1.18" } }, "sha512-TYodVa3a0K5PEjCOzERfKdulcUBFfwXGEelZzWlvIUR4SeWv1JhJzghHXgZ4JL21E02KkPfAgGhhMtgPQRrQiQ=="],
+    "@tonaljs/voicing": ["@tonaljs/voicing@5.4.7", "", { "dependencies": { "@tonaljs/chord": "6.9.1", "@tonaljs/interval": "5.2.1", "@tonaljs/note": "4.14.3", "@tonaljs/range": "4.9.12", "@tonaljs/voice-leading": "5.2.7", "@tonaljs/voicing-dictionary": "5.1.19" } }, "sha512-cLIUucAYnFKyTH255BdvGSTgDaEzUeRvxT5wxbUoM3YEjjVasf7yJOTRV0GdYuukr65SK/N6kR/D9hbwpNRuFw=="],
 
-    "@tonaljs/voicing-dictionary": ["@tonaljs/voicing-dictionary@5.1.18", "", { "dependencies": { "@tonaljs/chord": "6.9.0", "@tonaljs/note": "4.14.2", "@tonaljs/voice-leading": "5.2.6" } }, "sha512-xtfEj4dFj3u4og8jOjbyFs4piU/aXO3KpO1hJyfG6Y4wAkNA8oOP73NnxDflo4SlPrn5kpYc/XW9iBxCCPwweA=="],
+    "@tonaljs/voicing-dictionary": ["@tonaljs/voicing-dictionary@5.1.19", "", { "dependencies": { "@tonaljs/chord": "6.9.1", "@tonaljs/note": "4.14.3", "@tonaljs/voice-leading": "5.2.7" } }, "sha512-yA9Z3x+I2Vbq8zozgZpgFz8Am8EcSFZXTt0gnb+kFsEqInUah8RcdKE9VrqxdbkHHivSOZuEnUItQ2lsuJXt0A=="],
 
     "@types/body-parser": ["@types/body-parser@1.19.6", "", { "dependencies": { "@types/connect": "*", "@types/node": "*" } }, "sha512-HLFeCYgz89uk22N5Qg3dvGvsv46B8GLvKKo1zKG4NybA8U2DiEO3w9lqGg29t/tfLRJpJ6iQxnVw4OnB7MoM9g=="],
 
@@ -848,7 +848,7 @@
 
     "toidentifier": ["toidentifier@1.0.1", "", {}, "sha512-o5sSPKEkg/DIQNmH43V0/uerLrpzVedkUh8tGNvaeXpfpuwjKenlSox/2O/BTlZUtEe+JG7s5YhEz608PlAHRA=="],
 
-    "tonal": ["tonal@6.20.0", "", { "dependencies": { "@tonaljs/abc-notation": "4.9.8", "@tonaljs/array": "4.8.10", "@tonaljs/chart": "1.2.1", "@tonaljs/chord": "6.9.0", "@tonaljs/chord-type": "5.5.0", "@tonaljs/collection": "4.9.4", "@tonaljs/core": "5.1.2", "@tonaljs/duration-value": "4.9.3", "@tonaljs/interval": "5.2.1", "@tonaljs/key": "4.15.0", "@tonaljs/midi": "4.12.0", "@tonaljs/mode": "4.9.12", "@tonaljs/note": "4.14.2", "@tonaljs/pattern": "1.0.1", "@tonaljs/pcset": "4.10.9", "@tonaljs/progression": "4.12.1", "@tonaljs/range": "4.9.12", "@tonaljs/rhythm-pattern": "1.1.1", "@tonaljs/roman-numeral": "4.10.4", "@tonaljs/scale": "4.17.2", "@tonaljs/scale-type": "4.11.0", "@tonaljs/time": "1.1.0", "@tonaljs/time-signature": "4.10.4", "@tonaljs/voice-leading": "5.2.6", "@tonaljs/voicing": "5.4.6", "@tonaljs/voicing-dictionary": "5.1.18" } }, "sha512-LC1vqeatKg2Z4jKuSDC9bK/AcQJXe/YXYuq9fO1JwR3XyIXRA4IiOfEKZqmprfJVZm6pxCRKkOKIv4NP2ZhjCw=="],
+    "tonal": ["tonal@6.20.1", "", { "dependencies": { "@tonaljs/abc-notation": "4.9.8", "@tonaljs/array": "4.8.10", "@tonaljs/chart": "1.2.2", "@tonaljs/chord": "6.9.1", "@tonaljs/chord-type": "5.5.1", "@tonaljs/collection": "4.9.4", "@tonaljs/core": "5.1.2", "@tonaljs/duration-value": "4.9.3", "@tonaljs/interval": "5.2.1", "@tonaljs/key": "4.15.1", "@tonaljs/midi": "4.12.0", "@tonaljs/mode": "4.9.12", "@tonaljs/note": "4.14.3", "@tonaljs/pattern": "1.0.1", "@tonaljs/pcset": "4.10.9", "@tonaljs/progression": "4.12.2", "@tonaljs/range": "4.9.12", "@tonaljs/rhythm-pattern": "1.1.2", "@tonaljs/roman-numeral": "4.10.4", "@tonaljs/scale": "4.17.3", "@tonaljs/scale-type": "4.11.0", "@tonaljs/time": "1.1.0", "@tonaljs/time-signature": "4.10.4", "@tonaljs/voice-leading": "5.2.7", "@tonaljs/voicing": "5.4.7", "@tonaljs/voicing-dictionary": "5.1.19" } }, "sha512-C9gnPN7DW/SkWSXDDMwy4wqL70mON9nCwBTdT0fMM0YU6IY9/hLt5+FZka/7h08CMqKLMj4jZvJJj0A9TDDiiQ=="],
 
     "tree-kill": ["tree-kill@1.2.2", "", { "bin": { "tree-kill": "cli.js" } }, "sha512-L0Orpi8qGpRG//Nd+H90vFB+3iHnue1zSSGmNOOCh1GLJ7rUKVwV2HvijphGQS2UmhUZewS9VgvxYIdgr+fG1A=="],
 
@@ -884,7 +884,7 @@
 
     "why-is-node-running": ["why-is-node-running@3.2.1", "", { "bin": { "why-is-node-running": "cli.js" } }, "sha512-Tb2FUhB4vUsGQlfSquQLYkApkuPAFQXGFzxWKHHumVz2dK+X1RUm/HnID4+TfIGYJ1kTcwOaCk/buYCEJr6YjQ=="],
 
-    "workerd": ["workerd@1.20261217.1", "", { "optionalDependencies": { "@cloudflare/workerd-darwin-64": "1.20261217.1", "@cloudflare/workerd-darwin-arm64": "1.20261217.1", "@cloudflare/workerd-linux-64": "1.20261217.1", "@cloudflare/workerd-linux-arm64": "1.20261217.1", "@cloudflare/workerd-windows-64": "1.20261217.1" }, "hasInstallScript": true, "bin": { "workerd": "bin/workerd" } }, "sha512-J39scuU5NNaULJ3AeKl3zziWCGkP/hnKg3z5qUtukfPp/3rZoQpOyrDkc9y7FAEOPKvkP5t5A2bWP7WimtyNhg=="],
+    "workerd": ["workerd@1.20261217.1", "", { "optionalDependencies": { "@cloudflare/workerd-darwin-64": "1.20261217.1", "@cloudflare/workerd-darwin-arm64": "1.20261217.1", "@cloudflare/workerd-linux-64": "1.20261217.1", "@cloudflare/workerd-linux-arm64": "1.20261217.1", "@cloudflare/workerd-windows-64": "1.20261217.1" }, "bin": { "workerd": "bin/workerd" } }, "sha512-J39scuU5NNaULJ3AeKl3zziWCGkP/hnKg3z5qUtukfPp/3rZoQpOyrDkc9y7FAEOPKvkP5t5A2bWP7WimtyNhg=="],
 
     "wrangler": ["wrangler@4.177.0", "", { "dependencies": { "@cloudflare/kv-asset-handler": "0.5.1", "@cloudflare/unenv-preset": "2.16.2", "@cloudflare/workers-types": "5.20261217.1", "@cloudflare/workers-utils": "0.67.1", "@cspotcode/source-map-support": "0.8.1", "@types/yargs": "17.0.24", "devtools-protocol": "0.0.1182435", "esbuild": "0.28.2", "miniflare": "5.20261217.1", "path-to-regexp": "6.3.0", "undici": "8.13.1", "unenv": "2.0.0-rc.24", "workerd": "1.20261217.1" }, "optionalDependencies": { "fsevents": "2.3.3" }, "bin": { "wrangler": "./bin/wrangler.js", "wrangler2": "./bin/wrangler.js", "cf-wrangler": "./bin/cf-wrangler.js" } }, "sha512-VsIQ3DouDuQjOP2QoZJXFp4oSKqC0qT35qURLRTXcxlWQFx15ct70J+KyUCDxh1+oP8HeyKteG1qTH6o1fCpGA=="],
 
@@ -916,7 +916,7 @@
 
     "@rollup/pluginutils/estree-walker": ["estree-walker@2.0.2", "", {}, "sha512-Rfkk/Mp/DL7JVje3u18FxFujQlTNR2q6QfMSMB7AvCBx91NGj/ba3kCfza0f6dVDbw7YlRf/nDrn7pQrCCyQ/w=="],
 
-    "@tonaljs/chart/@tonaljs/chord": ["@tonaljs/chord@6.9.0", "", { "dependencies": { "@tonaljs/chord-detect": "4.12.1", "@tonaljs/chord-type": "5.5.0", "@tonaljs/collection": "4.9.4", "@tonaljs/interval": "^5.2.1", "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-note": "6.2.2", "@tonaljs/scale-type": "4.11.0" } }, "sha512-TYwc6HX8dC5+88v549iHsipaw64h/4VmkjrCgdJJfQacVxQvQ5kNJig7tCY6JWmZf0MtPCov1cJv8/vaj1NbSw=="],
+    "@tonaljs/chart/@tonaljs/chord": ["@tonaljs/chord@6.9.1", "", { "dependencies": { "@tonaljs/chord-detect": "4.12.2", "@tonaljs/chord-type": "5.5.1", "@tonaljs/collection": "4.9.4", "@tonaljs/interval": "^5.2.1", "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-note": "6.2.2", "@tonaljs/scale-type": "4.11.0" } }, "sha512-Qn1AW1nBrZqel0Ziy0pcT41SWwKASJm5CQgimK01cEqHKMcZVFfGnMBrGUmKlTj+x221R46mJNpEsLucPbGTzg=="],
 
     "@tonaljs/chord-detect/@tonaljs/chord-type": ["@tonaljs/chord-type@5.1.1", "", { "dependencies": { "@tonaljs/pcset": "4.10.1" } }, "sha512-ti4WzRYvvjH7to0G3zlJFq7WsjHqmcqbk8Jv98aZSR5YumLdY/ua2yOPPyoPq82n6vfgjZsacnAZ3v8/SodOcw=="],
 
@@ -956,19 +956,19 @@
 
     "@tonaljs/time/@tonaljs/time-signature": ["@tonaljs/time-signature@4.10.4", "", {}, "sha512-CWraMSKMdBijPbz9AuJLJ04T0jgAKyZU6ld77l0pPwwXx8C1yGiOOPMr4VLjr5k7t8ONFnpXDHWmusXJDPTTlw=="],
 
-    "@tonaljs/voice-leading/@tonaljs/note": ["@tonaljs/note@4.14.2", "", { "dependencies": { "@tonaljs/midi": "4.12.0", "@tonaljs/pitch": "5.0.5", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-interval": "6.4.2", "@tonaljs/pitch-note": "6.2.2" } }, "sha512-PpK7l9X5m4c2U6SDO4T03NVU1fR7vx2Fz5WcqQU4U72KMp9+h58/RSV5HoDNtXInO5W0uVeNPNM1XWODKnFN1g=="],
+    "@tonaljs/voice-leading/@tonaljs/note": ["@tonaljs/note@4.14.3", "", { "dependencies": { "@tonaljs/midi": "4.12.0", "@tonaljs/pitch": "5.0.5", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-interval": "6.4.2", "@tonaljs/pitch-note": "6.2.2" } }, "sha512-7ousDd9G2qXoTrXoFsIQ8RU7cJ0jLwol7CWMK48ZZ2c8XNYGDoFKDwi+S4xlqBxqWjzIpDL9yu3NFzBEbnAK7w=="],
 
-    "@tonaljs/voicing/@tonaljs/chord": ["@tonaljs/chord@6.9.0", "", { "dependencies": { "@tonaljs/chord-detect": "4.12.1", "@tonaljs/chord-type": "5.5.0", "@tonaljs/collection": "4.9.4", "@tonaljs/interval": "^5.2.1", "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-note": "6.2.2", "@tonaljs/scale-type": "4.11.0" } }, "sha512-TYwc6HX8dC5+88v549iHsipaw64h/4VmkjrCgdJJfQacVxQvQ5kNJig7tCY6JWmZf0MtPCov1cJv8/vaj1NbSw=="],
+    "@tonaljs/voicing/@tonaljs/chord": ["@tonaljs/chord@6.9.1", "", { "dependencies": { "@tonaljs/chord-detect": "4.12.2", "@tonaljs/chord-type": "5.5.1", "@tonaljs/collection": "4.9.4", "@tonaljs/interval": "^5.2.1", "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-note": "6.2.2", "@tonaljs/scale-type": "4.11.0" } }, "sha512-Qn1AW1nBrZqel0Ziy0pcT41SWwKASJm5CQgimK01cEqHKMcZVFfGnMBrGUmKlTj+x221R46mJNpEsLucPbGTzg=="],
 
     "@tonaljs/voicing/@tonaljs/interval": ["@tonaljs/interval@5.2.1", "", { "dependencies": { "@tonaljs/pitch": "^5.0.5", "@tonaljs/pitch-distance": "^5.1.4", "@tonaljs/pitch-interval": "^6.4.2" } }, "sha512-pY1/cEQr2wENqjZGyMTgL/xvVUDU78YbalNJjrW4Kh8WgFm6wO/PTrQsYNWV71It82zmvy+cS8yCo8D2bCbErw=="],
 
-    "@tonaljs/voicing/@tonaljs/note": ["@tonaljs/note@4.14.2", "", { "dependencies": { "@tonaljs/midi": "4.12.0", "@tonaljs/pitch": "5.0.5", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-interval": "6.4.2", "@tonaljs/pitch-note": "6.2.2" } }, "sha512-PpK7l9X5m4c2U6SDO4T03NVU1fR7vx2Fz5WcqQU4U72KMp9+h58/RSV5HoDNtXInO5W0uVeNPNM1XWODKnFN1g=="],
+    "@tonaljs/voicing/@tonaljs/note": ["@tonaljs/note@4.14.3", "", { "dependencies": { "@tonaljs/midi": "4.12.0", "@tonaljs/pitch": "5.0.5", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-interval": "6.4.2", "@tonaljs/pitch-note": "6.2.2" } }, "sha512-7ousDd9G2qXoTrXoFsIQ8RU7cJ0jLwol7CWMK48ZZ2c8XNYGDoFKDwi+S4xlqBxqWjzIpDL9yu3NFzBEbnAK7w=="],
 
     "@tonaljs/voicing/@tonaljs/range": ["@tonaljs/range@4.9.12", "", { "dependencies": { "@tonaljs/collection": "4.9.4", "@tonaljs/midi": "4.12.0" } }, "sha512-Xpq70Jr0ymjqpRxuTCtiSMGwchP7hSXJVWF9BKrA14VB5X9TxJZPSnOw4VsUS0tpfvhoQBkVW7w/TALqpFswyA=="],
 
-    "@tonaljs/voicing-dictionary/@tonaljs/chord": ["@tonaljs/chord@6.9.0", "", { "dependencies": { "@tonaljs/chord-detect": "4.12.1", "@tonaljs/chord-type": "5.5.0", "@tonaljs/collection": "4.9.4", "@tonaljs/interval": "^5.2.1", "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-note": "6.2.2", "@tonaljs/scale-type": "4.11.0" } }, "sha512-TYwc6HX8dC5+88v549iHsipaw64h/4VmkjrCgdJJfQacVxQvQ5kNJig7tCY6JWmZf0MtPCov1cJv8/vaj1NbSw=="],
+    "@tonaljs/voicing-dictionary/@tonaljs/chord": ["@tonaljs/chord@6.9.1", "", { "dependencies": { "@tonaljs/chord-detect": "4.12.2", "@tonaljs/chord-type": "5.5.1", "@tonaljs/collection": "4.9.4", "@tonaljs/interval": "^5.2.1", "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-note": "6.2.2", "@tonaljs/scale-type": "4.11.0" } }, "sha512-Qn1AW1nBrZqel0Ziy0pcT41SWwKASJm5CQgimK01cEqHKMcZVFfGnMBrGUmKlTj+x221R46mJNpEsLucPbGTzg=="],
 
-    "@tonaljs/voicing-dictionary/@tonaljs/note": ["@tonaljs/note@4.14.2", "", { "dependencies": { "@tonaljs/midi": "4.12.0", "@tonaljs/pitch": "5.0.5", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-interval": "6.4.2", "@tonaljs/pitch-note": "6.2.2" } }, "sha512-PpK7l9X5m4c2U6SDO4T03NVU1fR7vx2Fz5WcqQU4U72KMp9+h58/RSV5HoDNtXInO5W0uVeNPNM1XWODKnFN1g=="],
+    "@tonaljs/voicing-dictionary/@tonaljs/note": ["@tonaljs/note@4.14.3", "", { "dependencies": { "@tonaljs/midi": "4.12.0", "@tonaljs/pitch": "5.0.5", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-interval": "6.4.2", "@tonaljs/pitch-note": "6.2.2" } }, "sha512-7ousDd9G2qXoTrXoFsIQ8RU7cJ0jLwol7CWMK48ZZ2c8XNYGDoFKDwi+S4xlqBxqWjzIpDL9yu3NFzBEbnAK7w=="],
 
     "cliui/string-width": ["string-width@7.2.0", "", { "dependencies": { "emoji-regex": "^10.3.0", "get-east-asian-width": "^1.0.0", "strip-ansi": "^7.1.0" } }, "sha512-tsaTIkKW9b4N+AEj+SVA+WhJzV7/zMhcSu78mLKWSk7cXMOSHsBKFWUs0fWwq8QyK3MgJBQRX6Gbi4kYbdvGkQ=="],
 
@@ -990,9 +990,9 @@
 
     "tonal/@tonaljs/array": ["@tonaljs/array@4.8.10", "", { "dependencies": { "@tonaljs/pitch-note": "6.2.2" } }, "sha512-qTkyQLM0EVQXjSIeCtVw4SHzMaNirZYfnECdaOVXU5wKsJDiWVobncbHYs7i71okNIR8QVTm/sz8p3X/BVECAA=="],
 
-    "tonal/@tonaljs/chord": ["@tonaljs/chord@6.9.0", "", { "dependencies": { "@tonaljs/chord-detect": "4.12.1", "@tonaljs/chord-type": "5.5.0", "@tonaljs/collection": "4.9.4", "@tonaljs/interval": "^5.2.1", "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-note": "6.2.2", "@tonaljs/scale-type": "4.11.0" } }, "sha512-TYwc6HX8dC5+88v549iHsipaw64h/4VmkjrCgdJJfQacVxQvQ5kNJig7tCY6JWmZf0MtPCov1cJv8/vaj1NbSw=="],
+    "tonal/@tonaljs/chord": ["@tonaljs/chord@6.9.1", "", { "dependencies": { "@tonaljs/chord-detect": "4.12.2", "@tonaljs/chord-type": "5.5.1", "@tonaljs/collection": "4.9.4", "@tonaljs/interval": "^5.2.1", "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-note": "6.2.2", "@tonaljs/scale-type": "4.11.0" } }, "sha512-Qn1AW1nBrZqel0Ziy0pcT41SWwKASJm5CQgimK01cEqHKMcZVFfGnMBrGUmKlTj+x221R46mJNpEsLucPbGTzg=="],
 
-    "tonal/@tonaljs/chord-type": ["@tonaljs/chord-type@5.5.0", "", { "dependencies": { "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-interval": "6.4.2" } }, "sha512-xvPwNyIdDEdwWs2CoU1PK5F36OegCTjZK+IHH2MA5ghxECp+kgjAFa9D5xxW09GddKUpmMaMmy4x/roDSTceLg=="],
+    "tonal/@tonaljs/chord-type": ["@tonaljs/chord-type@5.5.1", "", { "dependencies": { "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-interval": "6.4.2" } }, "sha512-51IRGxIMQlxa3oQ/EQKm0lGoBKV9BNgDr2wuFT/ekKEwUNT9LL/RjIW+LBkf+4UNboOLblsCVmM5FMFOurobdg=="],
 
     "tonal/@tonaljs/collection": ["@tonaljs/collection@4.9.4", "", {}, "sha512-u8bQu7mDqnemtF3OiUfeZ08L0RbB3Fi1IGN60eWyE9JZlPRodrYDfjGdUNARDl7GF+hjQDIbT9sNb3QtqjHkNg=="],
 
@@ -1002,23 +1002,23 @@
 
     "tonal/@tonaljs/interval": ["@tonaljs/interval@5.2.1", "", { "dependencies": { "@tonaljs/pitch": "^5.0.5", "@tonaljs/pitch-distance": "^5.1.4", "@tonaljs/pitch-interval": "^6.4.2" } }, "sha512-pY1/cEQr2wENqjZGyMTgL/xvVUDU78YbalNJjrW4Kh8WgFm6wO/PTrQsYNWV71It82zmvy+cS8yCo8D2bCbErw=="],
 
-    "tonal/@tonaljs/key": ["@tonaljs/key@4.15.0", "", { "dependencies": { "@tonaljs/chord": "6.9.0", "@tonaljs/note": "4.14.2", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-interval": "6.4.2", "@tonaljs/pitch-note": "6.2.2", "@tonaljs/progression": "4.12.1", "@tonaljs/roman-numeral": "4.10.4", "@tonaljs/scale-type": "4.11.0", "@tonaljs/time": "1.1.0" } }, "sha512-NHBZn4xaXdr/AYRu7as3/xkfe9G3BQ00H1/FeuArwDewXV2q5xEZ1D89ZHhtNqsSBK9kT8CG+2ZGGTTUPO+xdQ=="],
+    "tonal/@tonaljs/key": ["@tonaljs/key@4.15.1", "", { "dependencies": { "@tonaljs/chord": "6.9.1", "@tonaljs/note": "4.14.3", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-interval": "6.4.2", "@tonaljs/pitch-note": "6.2.2", "@tonaljs/progression": "4.12.2", "@tonaljs/roman-numeral": "4.10.4", "@tonaljs/scale-type": "4.11.0", "@tonaljs/time": "1.1.0" } }, "sha512-zzPBsu4HQmM6OtkH0UtIxDayjsn2op2d/mExSlW8Dz1xdrVzBKqEoAQg5y8kB5w9CbTW8OO74xuSge6GxH5D7A=="],
 
     "tonal/@tonaljs/midi": ["@tonaljs/midi@4.12.0", "", { "dependencies": { "@tonaljs/pitch-note": "6.2.2" } }, "sha512-c1C5GbfV/tLkmXfyduYXn9uh1kKoRyyUK6/4YLT7i/zEh3m/SE+EVlxvv0DtjQ5w0qr7rV/pFtiz/mAtFNFUjg=="],
 
     "tonal/@tonaljs/mode": ["@tonaljs/mode@4.9.12", "", { "dependencies": { "@tonaljs/collection": "4.9.4", "@tonaljs/interval": "5.2.1", "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-note": "6.2.2", "@tonaljs/scale-type": "4.11.0" } }, "sha512-dRInuvQPaUfkcfXNLwNhmftXS3rtD1g/W7ZnVRNIVZ6Tfjz4RTCrgjEwkMOWY3qM5hK3XFxHtWfE8zXwtpggvA=="],
 
-    "tonal/@tonaljs/note": ["@tonaljs/note@4.14.2", "", { "dependencies": { "@tonaljs/midi": "4.12.0", "@tonaljs/pitch": "5.0.5", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-interval": "6.4.2", "@tonaljs/pitch-note": "6.2.2" } }, "sha512-PpK7l9X5m4c2U6SDO4T03NVU1fR7vx2Fz5WcqQU4U72KMp9+h58/RSV5HoDNtXInO5W0uVeNPNM1XWODKnFN1g=="],
+    "tonal/@tonaljs/note": ["@tonaljs/note@4.14.3", "", { "dependencies": { "@tonaljs/midi": "4.12.0", "@tonaljs/pitch": "5.0.5", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-interval": "6.4.2", "@tonaljs/pitch-note": "6.2.2" } }, "sha512-7ousDd9G2qXoTrXoFsIQ8RU7cJ0jLwol7CWMK48ZZ2c8XNYGDoFKDwi+S4xlqBxqWjzIpDL9yu3NFzBEbnAK7w=="],
 
     "tonal/@tonaljs/pcset": ["@tonaljs/pcset@4.10.9", "", { "dependencies": { "@tonaljs/collection": "4.9.4", "@tonaljs/pitch": "5.0.5", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-interval": "6.4.2", "@tonaljs/pitch-note": "6.2.2" } }, "sha512-OHWyDLmSpn8sqmKkvF72MA7TLjmSmpE7z180LfXI4DLzIPFrTVDmViYBmhDU6BjxLgmUcv55qURXpbWUOu0XJQ=="],
 
-    "tonal/@tonaljs/progression": ["@tonaljs/progression@4.12.1", "", { "dependencies": { "@tonaljs/chord": "6.9.0", "@tonaljs/chord-type": "5.5.0", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-interval": "6.4.2", "@tonaljs/pitch-note": "6.2.2", "@tonaljs/roman-numeral": "4.10.4" } }, "sha512-SOKazAZQKQYXrgD2BSLaOSrZRQfaJDaRERhqZdyZXJEZzTKtNRxNQhvRG0OBZYnoSV5P4oY8xGnwEj3JJIhAug=="],
+    "tonal/@tonaljs/progression": ["@tonaljs/progression@4.12.2", "", { "dependencies": { "@tonaljs/chord": "6.9.1", "@tonaljs/chord-type": "5.5.1", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-interval": "6.4.2", "@tonaljs/pitch-note": "6.2.2", "@tonaljs/roman-numeral": "4.10.4" } }, "sha512-tioX/wGqOEGKL398EyLJOSOn+4HMwWVqyh41VVpFMV/+Pzy9YU49dUYzmm5WMnGSN4FjwUOew0/EMEx8bUDxYw=="],
 
     "tonal/@tonaljs/range": ["@tonaljs/range@4.9.12", "", { "dependencies": { "@tonaljs/collection": "4.9.4", "@tonaljs/midi": "4.12.0" } }, "sha512-Xpq70Jr0ymjqpRxuTCtiSMGwchP7hSXJVWF9BKrA14VB5X9TxJZPSnOw4VsUS0tpfvhoQBkVW7w/TALqpFswyA=="],
 
     "tonal/@tonaljs/roman-numeral": ["@tonaljs/roman-numeral@4.10.4", "", { "dependencies": { "@tonaljs/pitch": "5.0.5", "@tonaljs/pitch-interval": "6.4.2", "@tonaljs/pitch-note": "6.2.2" } }, "sha512-xMvbcmkjXjqN1gWHd+j3fg9FMnow/APsfeHXOd0AHpkyxkfN80VTWasXOCdBomBAzLWBEiMLWNLJFIFpPdXmcg=="],
 
-    "tonal/@tonaljs/scale": ["@tonaljs/scale@4.17.2", "", { "dependencies": { "@tonaljs/chord": "6.9.0", "@tonaljs/chord-detect": "4.12.1", "@tonaljs/chord-type": "5.5.0", "@tonaljs/collection": "4.9.4", "@tonaljs/note": "4.14.2", "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-note": "6.2.2", "@tonaljs/scale-type": "4.11.0" } }, "sha512-Piv7UrYdQUXGTNI8IZsiOYe9j2yAGk28yofxcnuO/IIIyeeqAuYZjJdONTPRtSRdARCVuajSHAYj/XC5nfkTPw=="],
+    "tonal/@tonaljs/scale": ["@tonaljs/scale@4.17.3", "", { "dependencies": { "@tonaljs/chord": "6.9.1", "@tonaljs/chord-detect": "4.12.2", "@tonaljs/chord-type": "5.5.1", "@tonaljs/collection": "4.9.4", "@tonaljs/note": "4.14.3", "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-note": "6.2.2", "@tonaljs/scale-type": "4.11.0" } }, "sha512-DHT0gkRiz1G4mQf/NThSQzmPUwvpjXkB4HQJZVPgDRPMKaiRZZ0RvFwHFh5lomG2RitpdN/yqI0qKJlsRXxGeQ=="],
 
     "tonal/@tonaljs/scale-type": ["@tonaljs/scale-type@4.11.0", "", { "dependencies": { "@tonaljs/pcset": "4.10.9" } }, "sha512-3U9w4ehI6KA1fAY2i7MFpUCybNIS2/J8uVc2zQbnIfvpnxa6p5qrGB7CvVKOIJGo5ogiWT5ycJbfnowj8tBR0g=="],
 
@@ -1032,9 +1032,9 @@
 
     "@cspotcode/source-map-support/@jridgewell/trace-mapping/@jridgewell/sourcemap-codec": ["@jridgewell/sourcemap-codec@1.5.5", "", {}, "sha512-cYQ9310grqxueWbl+WuIUIaiUaDcj7WOq5fVhEljNVgRfOUhY9fy2zTvfoqWsnebh8Sl70VScFbICvJnLKB0Og=="],
 
-    "@tonaljs/chart/@tonaljs/chord/@tonaljs/chord-detect": ["@tonaljs/chord-detect@4.12.1", "", { "dependencies": { "@tonaljs/chord-type": "5.5.0", "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-interval": "6.4.2", "@tonaljs/pitch-note": "6.2.2" } }, "sha512-yC7fQhvZ+9QC5D8rQrbL2Kjf1qjYn34wYxg7jXdGPXmG2WTzPw5j/uum3AaVgsMW3UeaYYr4tqx7ukMA8sZjNA=="],
+    "@tonaljs/chart/@tonaljs/chord/@tonaljs/chord-detect": ["@tonaljs/chord-detect@4.12.2", "", { "dependencies": { "@tonaljs/chord-type": "5.5.1", "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-interval": "6.4.2", "@tonaljs/pitch-note": "6.2.2" } }, "sha512-UngTKCdDrn4XAlpAZs/mFk+Jc2Bo5fCm00TdcfwsKcFe5vpswm4uKafGceImne7m+TKD9IFnVZzc94WwwUljGQ=="],
 
-    "@tonaljs/chart/@tonaljs/chord/@tonaljs/chord-type": ["@tonaljs/chord-type@5.5.0", "", { "dependencies": { "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-interval": "6.4.2" } }, "sha512-xvPwNyIdDEdwWs2CoU1PK5F36OegCTjZK+IHH2MA5ghxECp+kgjAFa9D5xxW09GddKUpmMaMmy4x/roDSTceLg=="],
+    "@tonaljs/chart/@tonaljs/chord/@tonaljs/chord-type": ["@tonaljs/chord-type@5.5.1", "", { "dependencies": { "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-interval": "6.4.2" } }, "sha512-51IRGxIMQlxa3oQ/EQKm0lGoBKV9BNgDr2wuFT/ekKEwUNT9LL/RjIW+LBkf+4UNboOLblsCVmM5FMFOurobdg=="],
 
     "@tonaljs/chart/@tonaljs/chord/@tonaljs/collection": ["@tonaljs/collection@4.9.4", "", {}, "sha512-u8bQu7mDqnemtF3OiUfeZ08L0RbB3Fi1IGN60eWyE9JZlPRodrYDfjGdUNARDl7GF+hjQDIbT9sNb3QtqjHkNg=="],
 
@@ -1068,9 +1068,9 @@
 
     "@tonaljs/voice-leading/@tonaljs/note/@tonaljs/pitch-note": ["@tonaljs/pitch-note@6.2.2", "", { "dependencies": { "@tonaljs/pitch": "5.0.5" } }, "sha512-Rx2uvJ0qiHqs/O5o4XvLiLAXljVWgw9N87Rq/cxd6Z1onk63pFQLJd5+reredFMaRWeMOxhvsefNAsMNJurx2g=="],
 
-    "@tonaljs/voicing-dictionary/@tonaljs/chord/@tonaljs/chord-detect": ["@tonaljs/chord-detect@4.12.1", "", { "dependencies": { "@tonaljs/chord-type": "5.5.0", "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-interval": "6.4.2", "@tonaljs/pitch-note": "6.2.2" } }, "sha512-yC7fQhvZ+9QC5D8rQrbL2Kjf1qjYn34wYxg7jXdGPXmG2WTzPw5j/uum3AaVgsMW3UeaYYr4tqx7ukMA8sZjNA=="],
+    "@tonaljs/voicing-dictionary/@tonaljs/chord/@tonaljs/chord-detect": ["@tonaljs/chord-detect@4.12.2", "", { "dependencies": { "@tonaljs/chord-type": "5.5.1", "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-interval": "6.4.2", "@tonaljs/pitch-note": "6.2.2" } }, "sha512-UngTKCdDrn4XAlpAZs/mFk+Jc2Bo5fCm00TdcfwsKcFe5vpswm4uKafGceImne7m+TKD9IFnVZzc94WwwUljGQ=="],
 
-    "@tonaljs/voicing-dictionary/@tonaljs/chord/@tonaljs/chord-type": ["@tonaljs/chord-type@5.5.0", "", { "dependencies": { "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-interval": "6.4.2" } }, "sha512-xvPwNyIdDEdwWs2CoU1PK5F36OegCTjZK+IHH2MA5ghxECp+kgjAFa9D5xxW09GddKUpmMaMmy4x/roDSTceLg=="],
+    "@tonaljs/voicing-dictionary/@tonaljs/chord/@tonaljs/chord-type": ["@tonaljs/chord-type@5.5.1", "", { "dependencies": { "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-interval": "6.4.2" } }, "sha512-51IRGxIMQlxa3oQ/EQKm0lGoBKV9BNgDr2wuFT/ekKEwUNT9LL/RjIW+LBkf+4UNboOLblsCVmM5FMFOurobdg=="],
 
     "@tonaljs/voicing-dictionary/@tonaljs/chord/@tonaljs/collection": ["@tonaljs/collection@4.9.4", "", {}, "sha512-u8bQu7mDqnemtF3OiUfeZ08L0RbB3Fi1IGN60eWyE9JZlPRodrYDfjGdUNARDl7GF+hjQDIbT9sNb3QtqjHkNg=="],
 
@@ -1094,9 +1094,9 @@
 
     "@tonaljs/voicing-dictionary/@tonaljs/note/@tonaljs/pitch-note": ["@tonaljs/pitch-note@6.2.2", "", { "dependencies": { "@tonaljs/pitch": "5.0.5" } }, "sha512-Rx2uvJ0qiHqs/O5o4XvLiLAXljVWgw9N87Rq/cxd6Z1onk63pFQLJd5+reredFMaRWeMOxhvsefNAsMNJurx2g=="],
 
-    "@tonaljs/voicing/@tonaljs/chord/@tonaljs/chord-detect": ["@tonaljs/chord-detect@4.12.1", "", { "dependencies": { "@tonaljs/chord-type": "5.5.0", "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-interval": "6.4.2", "@tonaljs/pitch-note": "6.2.2" } }, "sha512-yC7fQhvZ+9QC5D8rQrbL2Kjf1qjYn34wYxg7jXdGPXmG2WTzPw5j/uum3AaVgsMW3UeaYYr4tqx7ukMA8sZjNA=="],
+    "@tonaljs/voicing/@tonaljs/chord/@tonaljs/chord-detect": ["@tonaljs/chord-detect@4.12.2", "", { "dependencies": { "@tonaljs/chord-type": "5.5.1", "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-interval": "6.4.2", "@tonaljs/pitch-note": "6.2.2" } }, "sha512-UngTKCdDrn4XAlpAZs/mFk+Jc2Bo5fCm00TdcfwsKcFe5vpswm4uKafGceImne7m+TKD9IFnVZzc94WwwUljGQ=="],
 
-    "@tonaljs/voicing/@tonaljs/chord/@tonaljs/chord-type": ["@tonaljs/chord-type@5.5.0", "", { "dependencies": { "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-interval": "6.4.2" } }, "sha512-xvPwNyIdDEdwWs2CoU1PK5F36OegCTjZK+IHH2MA5ghxECp+kgjAFa9D5xxW09GddKUpmMaMmy4x/roDSTceLg=="],
+    "@tonaljs/voicing/@tonaljs/chord/@tonaljs/chord-type": ["@tonaljs/chord-type@5.5.1", "", { "dependencies": { "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-interval": "6.4.2" } }, "sha512-51IRGxIMQlxa3oQ/EQKm0lGoBKV9BNgDr2wuFT/ekKEwUNT9LL/RjIW+LBkf+4UNboOLblsCVmM5FMFOurobdg=="],
 
     "@tonaljs/voicing/@tonaljs/chord/@tonaljs/collection": ["@tonaljs/collection@4.9.4", "", {}, "sha512-u8bQu7mDqnemtF3OiUfeZ08L0RbB3Fi1IGN60eWyE9JZlPRodrYDfjGdUNARDl7GF+hjQDIbT9sNb3QtqjHkNg=="],
 
@@ -1136,7 +1136,7 @@
 
     "tonal/@tonaljs/array/@tonaljs/pitch-note": ["@tonaljs/pitch-note@6.2.2", "", { "dependencies": { "@tonaljs/pitch": "5.0.5" } }, "sha512-Rx2uvJ0qiHqs/O5o4XvLiLAXljVWgw9N87Rq/cxd6Z1onk63pFQLJd5+reredFMaRWeMOxhvsefNAsMNJurx2g=="],
 
-    "tonal/@tonaljs/chord/@tonaljs/chord-detect": ["@tonaljs/chord-detect@4.12.1", "", { "dependencies": { "@tonaljs/chord-type": "5.5.0", "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-interval": "6.4.2", "@tonaljs/pitch-note": "6.2.2" } }, "sha512-yC7fQhvZ+9QC5D8rQrbL2Kjf1qjYn34wYxg7jXdGPXmG2WTzPw5j/uum3AaVgsMW3UeaYYr4tqx7ukMA8sZjNA=="],
+    "tonal/@tonaljs/chord/@tonaljs/chord-detect": ["@tonaljs/chord-detect@4.12.2", "", { "dependencies": { "@tonaljs/chord-type": "5.5.1", "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-interval": "6.4.2", "@tonaljs/pitch-note": "6.2.2" } }, "sha512-UngTKCdDrn4XAlpAZs/mFk+Jc2Bo5fCm00TdcfwsKcFe5vpswm4uKafGceImne7m+TKD9IFnVZzc94WwwUljGQ=="],
 
     "tonal/@tonaljs/chord/@tonaljs/pitch-distance": ["@tonaljs/pitch-distance@5.1.4", "", { "dependencies": { "@tonaljs/pitch": "5.0.5", "@tonaljs/pitch-interval": "6.4.2", "@tonaljs/pitch-note": "6.2.2" } }, "sha512-C+fHIctqLKJ0UIVF99d6FVCnhGa57ZqGRtVZyQzw9vaLua0D0HnAzb5M6XAaeAITm8VB8Zp8zOPxgV84+YW1Gg=="],
 
@@ -1198,7 +1198,7 @@
 
     "tonal/@tonaljs/roman-numeral/@tonaljs/pitch-note": ["@tonaljs/pitch-note@6.2.2", "", { "dependencies": { "@tonaljs/pitch": "5.0.5" } }, "sha512-Rx2uvJ0qiHqs/O5o4XvLiLAXljVWgw9N87Rq/cxd6Z1onk63pFQLJd5+reredFMaRWeMOxhvsefNAsMNJurx2g=="],
 
-    "tonal/@tonaljs/scale/@tonaljs/chord-detect": ["@tonaljs/chord-detect@4.12.1", "", { "dependencies": { "@tonaljs/chord-type": "5.5.0", "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-interval": "6.4.2", "@tonaljs/pitch-note": "6.2.2" } }, "sha512-yC7fQhvZ+9QC5D8rQrbL2Kjf1qjYn34wYxg7jXdGPXmG2WTzPw5j/uum3AaVgsMW3UeaYYr4tqx7ukMA8sZjNA=="],
+    "tonal/@tonaljs/scale/@tonaljs/chord-detect": ["@tonaljs/chord-detect@4.12.2", "", { "dependencies": { "@tonaljs/chord-type": "5.5.1", "@tonaljs/pcset": "4.10.9", "@tonaljs/pitch-distance": "5.1.4", "@tonaljs/pitch-interval": "6.4.2", "@tonaljs/pitch-note": "6.2.2" } }, "sha512-UngTKCdDrn4XAlpAZs/mFk+Jc2Bo5fCm00TdcfwsKcFe5vpswm4uKafGceImne7m+TKD9IFnVZzc94WwwUljGQ=="],
 
     "tonal/@tonaljs/scale/@tonaljs/pitch-distance": ["@tonaljs/pitch-distance@5.1.4", "", { "dependencies": { "@tonaljs/pitch": "5.0.5", "@tonaljs/pitch-interval": "6.4.2", "@tonaljs/pitch-note": "6.2.2" } }, "sha512-C+fHIctqLKJ0UIVF99d6FVCnhGa57ZqGRtVZyQzw9vaLua0D0HnAzb5M6XAaeAITm8VB8Zp8zOPxgV84+YW1Gg=="],
 
