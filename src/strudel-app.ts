@@ -61,7 +61,7 @@ import { createBrowserStageEnv, createStage } from "./shared/stage-runtime";
 import { describeSung } from "./shared/sing";
 import { DEFAULT_SHARE_ORIGIN } from "./shared/share-url";
 import { SessionClient, type ApplyOutcome, type SessionStatus } from "./session-client";
-import { restoreSoundData, SESSION_ID_RE, withoutSoundData, type QueuedPattern } from "./shared/session";
+import { SESSION_ID_RE, type QueuedPattern } from "./shared/session";
 import { COMBINERS, Listener, Reading, type Trace } from "./lanes";
 import { rewrite } from "./lanes/editor";
 import { LanesView } from "./lanes/view";
@@ -941,7 +941,7 @@ controls.send.addEventListener("click", () => {
     controls.send,
     null,
     async () => {
-      await sendWidgetMessage(app, "Here's my edited Strudel pattern:\n```\n" + withoutSoundData(code) + "\n```");
+      await sendWidgetMessage(app, "Here's my edited Strudel pattern:\n```\n" + code + "\n```");
       setStatus("sent");
     },
     (err) => setStatus(`Send failed: ${errorMessage(err)}`, "error"),
@@ -1124,7 +1124,7 @@ function startSession(id: string, origin: string, startRev = 0): void {
     caps: Object.keys(app.getHostCapabilities() ?? {}),
     widget: VERSION,
   });
-  if (widgetState.lastReportText) widgetState.session!.log({ t: "report", text: withoutSoundData(widgetState.lastReportText) }, true);
+  if (widgetState.lastReportText) widgetState.session!.log({ t: "report", text: widgetState.lastReportText }, true);
   lastControlSurface = "";
   logControlSurface();
   ownSoundsSession.reset(ownSounds.sessionSounds());
@@ -1133,15 +1133,13 @@ function startSession(id: string, origin: string, startRev = 0): void {
 }
 
 async function applySessionPattern(pattern: QueuedPattern): Promise<ApplyOutcome> {
-  const live = getLiveCode();
-  const sent = restoreSoundData(pattern.code, live);
-  const code = lifecycle.sessionCode(live, sent);
+  const code = lifecycle.sessionCode(getLiveCode(), pattern.code);
   const outcome = await playback.quantizedSwap(
     code,
     pattern.quantize,
     () => (widgetState.session ? null : "the player closed"),
     { onQueued: (boundary) => widgetState.session?.log({ t: "scheduled", rev: pattern.rev, boundary }, true) },
-    sent,
+    pattern.code,
   );
   if (outcome.ok) noteSetlistChange({ by: "claude", rev: pattern.rev, cycle: outcome.cycle, code });
   return outcome;

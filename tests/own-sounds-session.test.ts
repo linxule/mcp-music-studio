@@ -307,6 +307,33 @@ describe("JamSession Durable Object end-to-end with own sounds", () => {
     expect(afterNonEmptyJoin.text).toContain('loaded their own sound "my_bell"');
     expect(afterNonEmptyJoin.text).toContain('let go of their own sound "mine"');
   });
+
+  it("keeps carried sound code whole across /current and /state", async () => {
+    const state = fakeDoState();
+    let now = 2_000_000;
+    const obj = new JamSession({ storage: state.storage }, undefined, () => now);
+    const call = (path: string, init?: RequestInit) => obj.fetch(new Request(`https://session/${path}`, init));
+    const carriedCode = "samples({ mine: 'data:audio/wav;base64,UklGRiQAAABXQVZF' });\ns(\"mine*4\")";
+
+    await call(`init?id=${ID}`, { method: "POST" });
+    await call("events", {
+      method: "POST",
+      body: JSON.stringify({
+        client: "w1",
+        events: [
+          { n: 1, t: "joined", host: "claude.ai" },
+          { n: 2, t: "edit", cycle: 4, code: carriedCode, chars: carriedCode.length },
+        ],
+      }),
+    });
+
+    const current = (await (await call("current")).json()) as { code: string; source: string };
+    expect(current.source).toBe("edit");
+    expect(current.code).toBe(carriedCode);
+
+    const described = ((await (await call("state")).json()) as { text: string }).text;
+    expect(described).toContain(carriedCode);
+  });
 });
 
 describe("StudioSession get-studio-state includes bounded ownSounds for live widgets", () => {

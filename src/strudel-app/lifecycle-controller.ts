@@ -1,6 +1,5 @@
 import { sanitizeFileStem } from "../bytes-to-base64";
 import { beatsOf, readsQuietly, writtenBeats } from "../pattern/look";
-import { restoreSoundData } from "../shared/own-sound-shape";
 import { DEFAULT_SHARE_ORIGIN } from "../shared/share-url";
 import { injectTempo, type LeftTempo } from "../shared/tempo";
 import { applyVisualPreset, stillShows } from "../shared/visual-presets";
@@ -181,7 +180,7 @@ export function createLifecycleController<TEditor extends LifecycleEditor = Life
 
   const sessionCode = (currentLive: string, incoming: string): string => {
     if (!stillShows(currentLive, picture)) picture = undefined;
-    return applyVisualPreset(restoreSoundData(incoming, currentLive), picture, {
+    return applyVisualPreset(incoming, picture, {
       allowHydra: !(reducedMotion?.() ?? false),
     });
   };
@@ -271,7 +270,6 @@ export function createLifecycleController<TEditor extends LifecycleEditor = Life
   ): Promise<void> => {
     const rawCode = args.code as string | undefined;
     if (!rawCode) return;
-    const restoredCode = restoreSoundData(rawCode, liveCode?.() ?? ctrl.code);
 
     const { permit, canReplace, onCommit } = options;
     const gen = overtake();
@@ -293,7 +291,7 @@ export function createLifecycleController<TEditor extends LifecycleEditor = Life
         if (superseded()) return;
       }
 
-      const prepared = preparePatternInput(restoredCode, {
+      const prepared = preparePatternInput(rawCode, {
         bpm,
         visuals: args.visuals,
         prefersReducedMotion: reducedMotion?.() ?? false,
@@ -304,7 +302,7 @@ export function createLifecycleController<TEditor extends LifecycleEditor = Life
         picture = args.visuals;
         ctrl.code = prepared.code;
         ctrl.partialCode = "";
-        commitSource?.(restoredCode, prepared);
+        commitSource?.(rawCode, prepared);
       };
 
       if (!canReplace) applySource();
