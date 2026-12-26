@@ -485,6 +485,91 @@ function findShortestImportChain(
   return null;
 }
 
+interface RuntimeEdgeRewrite {
+  readonly from: string;
+  readonly replace: string;
+  readonly with: string;
+}
+
+/**
+ * Apply Vite `resolveId` rewrites (e.g. `apart` in `vite.config.ts`) to a
+ * file-level runtime import graph so tests inspect the exact widget bundle graph.
+ */
+function applyRuntimeEdgeRewrites(
+  edges: ReadonlyMap<string, readonly string[]>,
+  rewrites: readonly RuntimeEdgeRewrite[],
+): Map<string, readonly string[]> {
+  const byFrom = new Map<string, RuntimeEdgeRewrite[]>();
+  for (const rw of rewrites) {
+    const list = byFrom.get(rw.from) ?? [];
+    list.push(rw);
+    byFrom.set(rw.from, list);
+  }
+
+  const rewritten = new Map<string, readonly string[]>();
+  for (const [from, targets] of edges) {
+    const rules = byFrom.get(from);
+    if (!rules) {
+      rewritten.set(from, targets);
+      continue;
+    }
+    const nextTargets: string[] = [];
+    for (const target of targets) {
+      const matched = rules.find((rule) => rule.replace === target);
+      const resolved = matched ? matched.with : target;
+      if (!nextTargets.includes(resolved)) nextTargets.push(resolved);
+    }
+    rewritten.set(from, nextTargets);
+  }
+  return rewritten;
+}
+
+/**
+ * Walk every module transitively reachable from `roots` and return formatted
+ * shortest chains `<root> -> ... -> <file> -> "<spec>"` for any forbidden
+ * runtime specifier.
+ */
+function findForbiddenRuntimeSpecifiers(
+  roots: readonly string[],
+  edges: ReadonlyMap<string, readonly string[]>,
+  runtimeSpecifiers: ReadonlyMap<string, readonly string[]>,
+  isForbiddenSpecifier: (specifier: string) => boolean,
+): string[] {
+  const parent = new Map<string, string | null>();
+  const queue: string[] = [];
+  for (const root of roots) {
+    if (!parent.has(root)) {
+      parent.set(root, null);
+      queue.push(root);
+    }
+  }
+
+  const violations: string[] = [];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    const forbidden = (runtimeSpecifiers.get(cur) ?? []).filter(isForbiddenSpecifier);
+    if (forbidden.length > 0) {
+      const chain: string[] = [];
+      let step: string | null = cur;
+      while (step !== null) {
+        chain.push(step);
+        step = parent.get(step) ?? null;
+      }
+      chain.reverse();
+      for (const spec of forbidden) {
+        violations.push(`${chain.join(" -> ")} -> "${spec}"`);
+      }
+    }
+    for (const next of edges.get(cur) ?? []) {
+      if (!parent.has(next)) {
+        parent.set(next, cur);
+        queue.push(next);
+      }
+    }
+  }
+  return violations;
+}
+
 let cachedCodebase: ScannedCodebase | null = null;
 function getCodebase(): ScannedCodebase {
   return (cachedCodebase ??= scanCodebase());
@@ -787,7 +872,84 @@ describe("architecture & layer DAG invariants", () => {
     ).toEqual([]);
   });
 
-  it("detectors catch synthetic cycles, type-only imports, DOM globals, and transitive widget leaks", () => {
+  it("Invariant 8: Vite `apart` widget runtime graph excludes Stage figure modules and zod / @modelcontextprotocol/* packages", () => {
+    const codebase = getCodebase();
+
+    // Ensure the rewrite anchor modules and edges really exist so a renamed module cannot silently skip the rewrite.
+    expect(codebase.knownFiles.has("src/mcp-app.ts")).toBe(true);
+    expect(codebase.knownFiles.has("src/strudel-app.ts")).toBe(true);
+    expect(codebase.knownFiles.has("src/stage/figures-fetched.ts")).toBe(true);
+    expect(codebase.knownFiles.has("src/strudel/fetched.ts")).toBe(true);
+    expect(codebase.runtimeEdges.get("src/stage/instruments.ts")).toContain("src/stage/figures-direct.ts");
+    expect(codebase.runtimeEdges.get("src/strudel/engine.ts")).toContain("src/strudel/player.ts");
+
+    const figuresRewrite: RuntimeEdgeRewrite = {
+      from: "src/stage/instruments.ts",
+      replace: "src/stage/figures-direct.ts",
+      with: "src/stage/figures-fetched.ts",
+    };
+    const strudelRewrite: RuntimeEdgeRewrite = {
+      from: "src/strudel/engine.ts",
+      replace: "src/strudel/player.ts",
+      with: "src/strudel/fetched.ts",
+    };
+
+    const mcpWidgetEdges = applyRuntimeEdgeRewrites(codebase.runtimeEdges, [figuresRewrite]);
+    const strudelWidgetEdges = applyRuntimeEdgeRewrites(codebase.runtimeEdges, [
+      figuresRewrite,
+      strudelRewrite,
+    ]);
+
+    // Sanity check: both widgets really traverse into their rewritten fetched loaders.
+    expect(
+      findShortestImportChain(["src/mcp-app.ts"], mcpWidgetEdges, (rel) => rel === "src/stage/figures-fetched.ts"),
+    ).not.toBeNull();
+    expect(
+      findShortestImportChain(["src/strudel-app.ts"], strudelWidgetEdges, (rel) => rel === "src/stage/figures-fetched.ts"),
+    ).not.toBeNull();
+    expect(
+      findShortestImportChain(["src/strudel-app.ts"], strudelWidgetEdges, (rel) => rel === "src/strudel/fetched.ts"),
+    ).not.toBeNull();
+
+    const isForbiddenStageFigure = (rel: string): boolean =>
+      rel.startsWith("src/stage/figures/") ||
+      rel === "src/stage/figures.ts" ||
+      rel === "src/stage/figures-direct.ts" ||
+      rel === "src/stage/figures-whole.ts";
+
+    const isForbiddenWidgetPackage = (spec: string): boolean =>
+      spec === "zod" ||
+      spec.startsWith("zod/") ||
+      spec.startsWith("@modelcontextprotocol/");
+
+    for (const [label, root, edges] of [
+      ["sheet widget (src/mcp-app.ts)", "src/mcp-app.ts", mcpWidgetEdges],
+      ["strudel widget (src/strudel-app.ts)", "src/strudel-app.ts", strudelWidgetEdges],
+    ] as const) {
+      const figureLeak = findShortestImportChain([root], edges, isForbiddenStageFigure);
+      expect(
+        figureLeak,
+        figureLeak
+          ? `${label} transitively imports forbidden Stage figures module:\n  ${figureLeak.join(" -> ")}`
+          : undefined,
+      ).toBeNull();
+
+      const pkgLeaks = findForbiddenRuntimeSpecifiers(
+        [root],
+        edges,
+        codebase.runtimeSpecifiers,
+        isForbiddenWidgetPackage,
+      );
+      expect(
+        pkgLeaks,
+        pkgLeaks.length > 0
+          ? `${label} transitively imports forbidden runtime package(s):\n  ${pkgLeaks.join("\n  ")}`
+          : undefined,
+      ).toEqual([]);
+    }
+  });
+
+  it("detectors catch synthetic cycles, type-only imports, DOM globals, transitive widget leaks, and Invariant 8 rewrites/packages", () => {
     const syntheticFiles = ["a.ts", "b.ts", "c.ts", "d.ts", "self.ts"];
     const syntheticEdges = new Map<string, readonly string[]>([
       ["a.ts", ["b.ts", "d.ts"]],
@@ -876,5 +1038,80 @@ describe("architecture & layer DAG invariants", () => {
     expect(
       extractIsolatedTests(`const ISOLATED_TESTS = ["tests/a.test.ts", "tests/b.test.ts"] as const;`),
     ).toEqual(["tests/a.test.ts", "tests/b.test.ts"]);
+
+    // Invariant 8 synthetic detector checks:
+    // 1. Scoped edge rewrites redirect instruments.ts -> figures-fetched.ts while still exposing a rogue direct import.
+    const synthWidgetEdges = new Map<string, readonly string[]>([
+      ["src/mcp-app.ts", ["src/stage/instruments.ts", "src/sheet/helper.ts"]],
+      ["src/stage/instruments.ts", ["src/stage/figures-direct.ts"]],
+      ["src/stage/figures-direct.ts", ["src/stage/figures-whole.ts"]],
+      ["src/stage/figures-whole.ts", ["src/stage/figures/piano.ts"]],
+      ["src/stage/figures-fetched.ts", []],
+      ["src/sheet/helper.ts", ["src/stage/figures.ts"]],
+      ["src/stage/figures.ts", ["src/stage/figures/piano.ts"]],
+      ["src/stage/figures/piano.ts", []],
+      ["src/unrelated.ts", []],
+    ]);
+    const synthRewritten = applyRuntimeEdgeRewrites(synthWidgetEdges, [
+      {
+        from: "src/stage/instruments.ts",
+        replace: "src/stage/figures-direct.ts",
+        with: "src/stage/figures-fetched.ts",
+      },
+    ]);
+    expect(synthRewritten.get("src/stage/instruments.ts")).toEqual(["src/stage/figures-fetched.ts"]);
+    expect(
+      findShortestImportChain(
+        ["src/mcp-app.ts"],
+        synthRewritten,
+        (rel) =>
+          rel.startsWith("src/stage/figures/") ||
+          rel === "src/stage/figures.ts" ||
+          rel === "src/stage/figures-direct.ts" ||
+          rel === "src/stage/figures-whole.ts",
+      ),
+    ).toEqual(["src/mcp-app.ts", "src/sheet/helper.ts", "src/stage/figures.ts"]);
+
+    // Also catches a non-rewritten direct import of figures-direct.ts or figures-whole.ts.
+    expect(
+      findShortestImportChain(
+        ["src/strudel-app.ts"],
+        new Map([
+          ["src/strudel-app.ts", ["src/lanes/rogue.ts"]],
+          ["src/lanes/rogue.ts", ["src/stage/figures-direct.ts"]],
+          ["src/stage/figures-direct.ts", ["src/stage/figures-whole.ts"]],
+        ]),
+        (rel) => rel === "src/stage/figures-direct.ts" || rel === "src/stage/figures-whole.ts",
+      ),
+    ).toEqual(["src/strudel-app.ts", "src/lanes/rogue.ts", "src/stage/figures-direct.ts"]);
+
+    // 2. Transitive external runtime specifier detector catches zod, zod/*, and @modelcontextprotocol/* while ignoring allowed/unreachable packages.
+    const synthPkgEdges = new Map<string, readonly string[]>([
+      ["src/strudel-app.ts", ["src/shared/js.ts", "src/studio-session.ts"]],
+      ["src/shared/js.ts", []],
+      ["src/studio-session.ts", ["src/studio-leak.ts"]],
+      ["src/studio-leak.ts", []],
+      ["src/server-only.ts", []],
+    ]);
+    const synthPkgSpecs = new Map<string, readonly string[]>([
+      ["src/strudel-app.ts", ["./shared/js.js", "./studio-session.js"]],
+      ["src/shared/js.ts", ["acorn"]],
+      ["src/studio-session.ts", ["zod", "zod/v4"]],
+      ["src/studio-leak.ts", ["@modelcontextprotocol/ext-apps", "@modelcontextprotocol/client"]],
+      ["src/server-only.ts", ["zod", "@modelcontextprotocol/server"]],
+    ]);
+    expect(
+      findForbiddenRuntimeSpecifiers(
+        ["src/strudel-app.ts"],
+        synthPkgEdges,
+        synthPkgSpecs,
+        (spec) => spec === "zod" || spec.startsWith("zod/") || spec.startsWith("@modelcontextprotocol/"),
+      ),
+    ).toEqual([
+      'src/strudel-app.ts -> src/studio-session.ts -> "zod"',
+      'src/strudel-app.ts -> src/studio-session.ts -> "zod/v4"',
+      'src/strudel-app.ts -> src/studio-session.ts -> src/studio-leak.ts -> "@modelcontextprotocol/ext-apps"',
+      'src/strudel-app.ts -> src/studio-session.ts -> src/studio-leak.ts -> "@modelcontextprotocol/client"',
+    ]);
   });
 });

@@ -55,7 +55,11 @@ const built = existsSync(file("dist/strudel-app.html")) && existsSync(file("dist
 // sounds (src/strudel-app/own-sounds.ts), drag-and-drop and microphone controls, carry-in-code editing, and the
 // session's `sounds` event. Everything on the engine side (mine/carry/prepare/recording, IndexedDB, WAV, mu-law)
 // stays in the fetched strudel-<ver>-<hash>.js — 0 bytes in this page.
-const BUDGET = { "dist/strudel-app.html": 1_115_000, "dist/mcp-app.html": 1_332_000 } as const;
+// 0.17: 1,332k → 965k for the sheet (938,879 measured) and 1,115k → 745k for the live player (719,499 measured) —
+// ~780k cut across the pair (~25k headroom each): Stage 3D figures moved to a shared SRI-verified script pack
+// (stage-figures-<ver>-<hash>.js via src/shared/verified-script.ts), studio Zod schemas project to static JSON Schema
+// at build time (scripts/build-studio-schemas.mjs), and both widgets speak MCP Apps via zero-dep src/shared/mcp-ui-app.ts.
+const BUDGET = { "dist/strudel-app.html": 745_000, "dist/mcp-app.html": 965_000 } as const;
 
 /** Each marker must really be in its source, or its absence from a widget proves nothing. */
 const MARKERS: Array<{ marker: string; source: string; what: string; widgets: Array<keyof typeof BUDGET> }> = [
@@ -70,6 +74,11 @@ const MARKERS: Array<{ marker: string; source: string; what: string; widgets: Ar
   { marker: "analyze-harmony", source: "src/mcp/tool-defs.ts", what: "the server's tool definitions", widgets: ["dist/strudel-app.html", "dist/mcp-app.html"] },
   { marker: "music-studio-sounds", source: "src/strudel/sounds/mine.ts", what: "own-sound storage", widgets: ["dist/strudel-app.html"] },
   { marker: "data:audio/wav;base64,", source: "src/strudel/sounds/carry.ts", what: "own-sound carry encoder", widgets: ["dist/strudel-app.html"] },
+  { marker: "wire w0 gp-wire", source: "src/stage/figures/piano.ts", what: "Stage grand piano mesh builder", widgets: ["dist/strudel-app.html", "dist/mcp-app.html"] },
+  { marker: "d:cowbell", source: "src/stage/figures/drums.ts", what: "Stage drum kit mesh builder", widgets: ["dist/strudel-app.html", "dist/mcp-app.html"] },
+  { marker: "unrecognized_keys", source: "node_modules/zod/v4/core/schemas.js", what: "zod runtime", widgets: ["dist/strudel-app.html", "dist/mcp-app.html"] },
+  { marker: "UnsupportedProtocolVersionError", source: "node_modules/@modelcontextprotocol/client/dist/index.mjs", what: "@modelcontextprotocol/client runtime", widgets: ["dist/strudel-app.html", "dist/mcp-app.html"] },
+  { marker: "Ignoring message from unknown source", source: "node_modules/@modelcontextprotocol/ext-apps/dist/src/app.js", what: "@modelcontextprotocol/ext-apps runtime", widgets: ["dist/strudel-app.html", "dist/mcp-app.html"] },
 ];
 
 describe.skipIf(!built)("widget bundles (after bun run build)", () => {

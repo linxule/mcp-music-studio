@@ -16,6 +16,8 @@ for (const path of ["LICENSE", "LICENSES/MIT.txt", "SOURCE.md", "THIRD_PARTY_NOT
   "tsconfig.server.json", "vite.config.ts", "bun.lock", "worker/src/index.ts",
   "worker/bun.lock", "worker/cloudflare.config.ts", "worker/wrangler.config.ts", "server.json", "kimi.plugin.json"])
   assert(files.has(path), `Published package is missing ${path}`);
+for (const generated of ["src/generated/strudel-file.ts", "src/generated/stage-figures-file.ts", "src/generated/studio-tool-schemas.ts"])
+  assert(!files.has(generated), `Published package should regenerate ${generated} from source rather than ship it`);
 // The widgets ask for these packs by name and sha384 hash, from npm when our Worker does not answer.
 const strudelWidget = readFileSync("dist/strudel-app.html", "utf8");
 const sheetWidget = readFileSync("dist/mcp-app.html", "utf8");
