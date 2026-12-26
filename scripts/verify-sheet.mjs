@@ -6,7 +6,7 @@
 //   bun run build
 //   bunx vite --config dev/vite.config.ts --port 5177
 //   node scripts/verify-sheet.mjs          # BROWSER=webkit for Safari's engine
-import { BROWSER, createReporter, engine, loadHarness, openPage, sleep } from "./lib/verify-harness.mjs";
+import { BROWSER, createReporter, engine, loadHarness, openPage, sleep, testTone } from "./lib/verify-harness.mjs";
 
 const HARNESS = process.env.HARNESS ?? "http://localhost:5177/";
 const { check, finish } = createReporter();
@@ -630,9 +630,13 @@ const remark = await f().evaluate(() => {
 check(remark.right <= remark.page + 1, "words over the last note of a line stay on the page", JSON.stringify(remark));
 
 // ── A slow connection ───────────────────────────────────────────────────────
+// A delayed success must actually succeed: otherwise the old bank can keep
+// playing through both changes and the last failure tests the wrong fallback.
+const sample = { body: testTone(), contentType: "audio/wav", headers: { "access-control-allow-origin": "*" } };
+const after = (gate) => async (route) => { await gate; await route.fulfill(sample); };
 let open;
 const gate = new Promise((done) => { open = done; });
-await page.route("**/midi-js-soundfonts/**", async (route) => { await gate; await route.continue(); });
+await page.route("**/midi-js-soundfonts/**", after(gate));
 ({ frame } = await load({ autoplay: false, abcNotation: ABC.replace("K:C", "%%MIDI program 11\nK:C") }));
 await until(() => f().locator("rect[data-note]").count());
 await press("play");
@@ -653,7 +657,7 @@ check(await playing(), "…but Play does");
 let open2;
 const gate2 = new Promise((done) => { open2 = done; });
 await page.unroute("**/midi-js-soundfonts/**");
-await page.route("**/tuba-mp3/**", async (route) => { await gate2; await route.continue(); });
+await page.route("**/tuba-mp3/**", after(gate2));
 await press("loop");
 await f().selectOption("#instrument-select", "Tuba");
 const meanwhile = await heard(1500);
@@ -663,18 +667,20 @@ await sleep(1500);
 check((await isPlaying()) && (await f().inputValue("#instrument-select")) === "Tuba", "…and joins when it is here");
 let open3;
 const gate3 = new Promise((done) => { open3 = done; });
-await page.route("**/MusyngKite/**", async (route) => { await gate3; await route.continue(); });
+await page.route("**/MusyngKite/**", after(gate3));
 await f().selectOption("#soundfont-select", "musyngkite");
 const between = await heard(1500);
 check(between.peak > 0.01 && (await isPlaying()), "another sound bank that is slow to load leaves none either");
 open3();
 await sleep(1500);
 const fresh = await heard(1500);
-check(fresh.peak > 0.01 && (await isPlaying()), "…and the music goes on in it");
+check(fresh.peak > 0.01 && (await isPlaying()) && (await f().inputValue("#soundfont-select")) === "musyngkite",
+  "…and the music goes on in it", await status());
 await page.route("**/midi-js-soundfonts/abcjs/**", (route) => route.abort());
 await f().selectOption("#soundfont-select", "dry");
-check(await until(async () => /still playing/.test(await status()), 5000), "a sound bank that cannot be had is said to be", await status());
-check((await isPlaying()) && (await f().inputValue("#soundfont-select")) === "musyngkite", "…and the music goes on in the one there is");
+check(await until(async () => /still playing MusyngKite/.test(await status()), 5000), "a sound bank that cannot be had is said to be", await status());
+check((await isPlaying()) && (await f().inputValue("#soundfont-select")) === "musyngkite" && (await heard(1000)).peak > 0.01,
+  "…and the music goes on in the one there is", await status());
 await page.unroute("**/midi-js-soundfonts/abcjs/**");
 await f().selectOption("#soundfont-select", "default");
 await press("loop");
