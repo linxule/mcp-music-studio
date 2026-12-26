@@ -11,7 +11,7 @@ import { drawsByHand, themeFor } from "../pattern/look";
 import type { WidgetDisplayMode } from "../widget-host";
 import type { StatusType } from "./state";
 
-export const SUPPORTED_DISPLAY_MODES = ["inline", "fullscreen"] as const;
+export { SUPPORTED_DISPLAY_MODES } from "../shared/display-modes";
 export const NARROW_STAGE_PX = 520;
 export const NO_ROOM_FOR_MORE_STATUS = "this app has no room for more";
 export const KEPT_DISPLAY_MODE_STATUS = "this app kept it as it is";

@@ -14,6 +14,7 @@ import { z } from "zod";
 // The play schemas and the source bound live in small modules the widgets can
 // import without pulling this file (its top-level zod calls defeat tree-shaking,
 // so importing tool-defs dragged every guide and the gallery into both widgets).
+import { SUPPORTED_DISPLAY_MODES } from "../shared/display-modes.js";
 import { MAX_SOURCE_CHARS } from "../shared/input-bounds.js";
 import { playLiveInputSchema } from "../shared/play-live-schema.js";
 import { playSheetInputSchema } from "./play-sheet-schema.js";
@@ -1016,15 +1017,16 @@ export function registerSharedCapabilities(
   }
 
   // The players stand on the conversation itself: no box around them.
-  const sheetCsp = hooks.sheetCsp ?? SHEET_CSP;
-  const sheetMeta = () => ({ ui: { csp: { ...sheetCsp }, prefersBorder: false } });
-  const strudelCsp = hooks.strudelCsp ?? STRUDEL_CSP;
-  const strudelMeta = () => ({ ui: { csp: { ...strudelCsp }, prefersBorder: false } });
+  const playerMeta = (csp: typeof SHEET_CSP | typeof STRUDEL_CSP) => ({
+    ui: { csp: { ...csp }, prefersBorder: false, availableDisplayModes: [...SUPPORTED_DISPLAY_MODES] },
+  });
+  const sheetMeta = () => playerMeta(hooks.sheetCsp ?? SHEET_CSP);
+  const strudelMeta = () => playerMeta(hooks.strudelCsp ?? STRUDEL_CSP);
 
   server.registerResource(
     "sheet-music-any-version",
     new ResourceTemplate(SHEET_RESOURCE_TEMPLATE, { list: undefined }),
-    { mimeType: EXT_APPS_MIME, description: "Sheet Music Viewer UI (any release's URI)" },
+    { mimeType: EXT_APPS_MIME, description: "Sheet Music Viewer UI (any release's URI)", _meta: sheetMeta() },
     async (uri: URL, { version }: { version?: string | string[] }) => {
       if (!isReleaseVersion(version)) throw new Error(`Resource ${uri.href} not found`);
       return {
@@ -1041,7 +1043,7 @@ export function registerSharedCapabilities(
     server.registerResource(
       uri,
       uri,
-      { mimeType: EXT_APPS_MIME, description: "Sheet Music Viewer UI" },
+      { mimeType: EXT_APPS_MIME, description: "Sheet Music Viewer UI", _meta: sheetMeta() },
       async () => ({
         contents: [{
           uri,
@@ -1056,7 +1058,7 @@ export function registerSharedCapabilities(
   server.registerResource(
     "strudel-any-version",
     new ResourceTemplate(STRUDEL_RESOURCE_TEMPLATE, { list: undefined }),
-    { mimeType: EXT_APPS_MIME, description: "Strudel Live Pattern REPL (any release's URI)" },
+    { mimeType: EXT_APPS_MIME, description: "Strudel Live Pattern REPL (any release's URI)", _meta: strudelMeta() },
     async (uri: URL, { version }: { version?: string | string[] }) => {
       if (!isReleaseVersion(version)) throw new Error(`Resource ${uri.href} not found`);
       return {
@@ -1073,7 +1075,7 @@ export function registerSharedCapabilities(
     server.registerResource(
       uri,
       uri,
-      { mimeType: EXT_APPS_MIME, description: "Strudel Live Pattern REPL" },
+      { mimeType: EXT_APPS_MIME, description: "Strudel Live Pattern REPL", _meta: strudelMeta() },
       async () => ({
         contents: [{
           uri,

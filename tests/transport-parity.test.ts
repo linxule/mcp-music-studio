@@ -114,7 +114,9 @@ describe("resources/list parity", () => {
     const w = byUri((await worker.listResources()).resources);
     expect(l).toEqual(w);
     for (const uri of [SHEET_RESOURCE_URI, STRUDEL_RESOURCE_URI, LEGACY_SHEET_RESOURCE_URI, LEGACY_STRUDEL_RESOURCE_URI]) {
-      expect(l.map((r) => r.uri)).toContain(uri);
+      expect(l.find((r) => r.uri === uri)?._meta).toMatchObject({
+        ui: { availableDisplayModes: ["inline", "fullscreen"] },
+      });
     }
     // Both guide families are mirrored as resources, one per topic — derived
     // from the topic lists so adding a topic doesn't need a test edit, but a
@@ -125,6 +127,19 @@ describe("resources/list parity", () => {
     expect(
       l.filter((r) => r.uri.startsWith("music://strudel-guide/")).length,
     ).toBe(STRUDEL_GUIDE_TOPICS.length);
+  });
+
+  it("advertises the same display modes for cached version URIs", async () => {
+    for (const client of [local, worker]) {
+      const { resourceTemplates } = await client.listResourceTemplates();
+      for (const current of [SHEET_RESOURCE_URI, STRUDEL_RESOURCE_URI]) {
+        const pattern = current.replace(VERSION, "{version}");
+        const entry = resourceTemplates.find((r) => r.uriTemplate === pattern);
+        expect(entry?._meta).toMatchObject({ ui: { availableDisplayModes: ["inline", "fullscreen"] } });
+        const old = await client.readResource({ uri: current.replace(VERSION, "0.1.0") });
+        expect(old.contents[0]?._meta).toEqual(entry?._meta);
+      }
+    }
   });
 
   it("serves both UI resources with the ext-apps mime type and CSP _meta", async () => {
@@ -142,6 +157,7 @@ describe("resources/list parity", () => {
             connectDomains: ["https://paulrosen.github.io", "https://music-studio.linxule.com"],
           },
           prefersBorder: false,
+          availableDisplayModes: ["inline", "fullscreen"],
         },
       });
 
@@ -149,7 +165,11 @@ describe("resources/list parity", () => {
       const legacyStrudel = await client.readResource({ uri: LEGACY_STRUDEL_RESOURCE_URI });
       expect(resourceText(legacyStrudel.contents[0])).toBe(resourceText(strudel.contents[0]));
       expect(strudel.contents[0]?.mimeType).toBe("text/html;profile=mcp-app");
-      expect(strudel.contents[0]?._meta).toMatchObject({ ui: { prefersBorder: false } });
+      expect(strudel.contents[0]?._meta).toMatchObject({
+        ui: { prefersBorder: false, availableDisplayModes: ["inline", "fullscreen"] },
+      });
+      expect(legacy.contents[0]?._meta).toEqual(sheet.contents[0]?._meta);
+      expect(legacyStrudel.contents[0]?._meta).toEqual(strudel.contents[0]?._meta);
       const csp = (
         strudel.contents[0]?._meta as {
           ui: { csp: { resourceDomains: string[]; connectDomains: string[] } };

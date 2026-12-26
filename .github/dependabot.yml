@@ -17,6 +17,8 @@ updates:
     groups:
       root-deps:
         patterns: ["*"]
+        # v5 changes the property-test API; review it separately from routine upgrades.
+        exclude-patterns: ["fast-check"]
 
   # Cloudflare Worker package (worker/bun.lock) — private, deploy-only.
   - package-ecosystem: "bun"

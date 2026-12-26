@@ -7,6 +7,7 @@
  * style, instrument, swing or tempo is a new arrangement of the same Score, and the
  * music goes on under it.
  */
+import { SUPPORTED_DISPLAY_MODES } from "./shared/display-modes";
 import { App, type McpUiHostContext } from "./shared/mcp-ui-app";
 import { facesReady, press, type Choice, type Side } from "./marks/marks";
 import "./page/page.css";
@@ -841,7 +842,7 @@ new ResizeObserver(() => {
 
 const app = new App(
   { name: "Music Studio", version: VERSION },
-  { availableDisplayModes: ["inline", "fullscreen"], tools: { listChanged: true } },
+  { availableDisplayModes: [...SUPPORTED_DISPLAY_MODES], tools: { listChanged: true } },
   // The SDK's own WebMCP bridge stays off (webmcp-relay.ts does this job): it would
   // offer play and swap on a shared page before anyone has pressed Play, hide why a
   // call failed, and drop the hint that a stranger wrote the content.
