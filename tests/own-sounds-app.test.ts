@@ -713,6 +713,40 @@ describe("tactile UI (createOwnSoundsPanel & controls visibility)", () => {
     panel.dispose();
   });
 
+  it("guards .own-use against pushing code past MAX_SOURCE_CHARS", async () => {
+    installStubDom();
+    const mount = new StubNode("div");
+    const dropTarget = new StubNode("main");
+    // Trim to exactly MAX_SOURCE_CHARS - 5 so inserting `s("mine")` (9 chars) overflows by 4 chars.
+    let code = `//${"x".repeat(MAX_SOURCE_CHARS - 7)}`;
+    expect(code.length).toBe(MAX_SOURCE_CHARS - 5);
+    const applyEdit = vi.fn(({ from, to, insert }: { from: number; to: number; insert: string }) => {
+      code = code.slice(0, from) + insert + code.slice(to);
+    });
+    const panel = createOwnSoundsPanel({
+      mount: mount as unknown as HTMLElement,
+      dropTarget: dropTarget as unknown as HTMLElement,
+      getCode: () => code,
+      getSelection: () => ({ from: code.length, to: code.length }),
+      applyEdit,
+      reportToModel: vi.fn(),
+      onSessionSounds: vi.fn(),
+      watchPage: false,
+    });
+    const fake = makeFakeOwnApi({ restorePromise: Promise.resolve([soundFixture()]) });
+    panel.attach(fake.api);
+    await panel.prepareFor('s("bd*4")');
+
+    const before = code;
+    mount.querySelector(".own-use")!.click();
+    expect(applyEdit).not.toHaveBeenCalled();
+    expect(code).toBe(before);
+    expect(code.length).toBe(MAX_SOURCE_CHARS - 5);
+    expect(mount.querySelector("#own-notice")!.textContent).toContain('does not fit inside the code limit');
+
+    panel.dispose();
+  });
+
   it("handles drag-and-drop highlight for audio files and ignores non-audio drags", async () => {
     installStubDom();
     const mount = new StubNode("div");

@@ -484,6 +484,10 @@ export function createOwnSoundsPanel(host: OwnSoundsHost): OwnSoundsPanel {
 
   const handleUse = (sound: OwnSound): void => {
     const edit = insertOwnUse(host.getCode(), host.getSelection(), sound);
+    if (edit.next.length > MAX_SOURCE_CHARS) {
+      setNotice(`"${sound.name}" does not fit inside the code limit — try shorter code.`);
+      return;
+    }
     host.applyEdit({ from: edit.from, to: edit.to, insert: edit.insert, selectEnd: true });
   };
 

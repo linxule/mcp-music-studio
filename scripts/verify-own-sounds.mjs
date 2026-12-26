@@ -6,8 +6,9 @@
 //   4. Live session (get-session `sounds` event), model-context report, and get-studio-state
 //      reflect adding and removing `mine`.
 //   5. Carry in code embeds `samples({ mine: 'data:audio/wav;base64,...' })` under 64 KB;
-//      after removing `mine` and clearing IndexedDB, reloading with the carried code plays
-//      audibly under STRUDEL_CSP with zero held sounds and zero CSP violations.
+//      a second screen joining /s/<id> with empty IndexedDB plays the carried sound audibly
+//      under STRUDEL_CSP, deleting the carry line and re-running purges it from /current,
+//      and reloading with the carried code plays audibly with zero held sounds and zero CSP violations.
 //   6. Stand-in: s("my_door*4") with nothing held plays audibly and notifies in plain words.
 //   7. Chromium only: microphone recording moves #own-level, creates a row on early Stop,
 //      and releases every MediaStreamTrack (readyState === "ended").
@@ -440,6 +441,110 @@ try {
     "5c. zero CSP securitypolicyviolation events while decoding carried data: sample under STRUDEL_CSP",
     cspCarried.join("; "),
   );
+
+  // ── 5d/5e. Second screen joins session with carried sound; deleting line purges /current ──
+  const carrySession = await api.create({ seed: 's("mine*4")' });
+  ({ frame } = await loadHarness(page, HARNESS, {
+    meta: { session: { id: carrySession, origin: ORIGIN } },
+    args: { code: 's("mine*4")', autoplay: false },
+  }));
+  await waitForShelfReady(frame);
+  await until(
+    () => frame().evaluate(() => document.getElementById("session-badge")?.textContent === "live with Claude"),
+    20_000,
+  );
+  await openShelf(frame);
+  await frame().locator("#own-file").setInputFiles({
+    name: "pluck.wav",
+    mimeType: "audio/wav",
+    buffer: PLUCK_WAV,
+  });
+  await frame().waitForSelector('li.own-row[data-own="mine"]', { timeout: 15_000 });
+  await frame().click('li.own-row[data-own="mine"] .own-carry');
+  await until(
+    () => frame().evaluate(() => (globalThis.__player?.code ?? "").includes("data:audio/wav;base64,")),
+    8000,
+  );
+  await frame().evaluate(() => globalThis.__player.evaluate(true));
+  const currentHasCarry = await until(async () => {
+    const res = await fetch(`${ORIGIN}/session/${carrySession}/current`);
+    if (!res.ok) return false;
+    const cur = await res.json();
+    return typeof cur?.code === "string" && cur.code.includes("data:audio/wav;base64,");
+  }, 10_000);
+  check(Boolean(currentHasCarry), "5d-setup. live session /current holds carried data:audio/wav;base64, code");
+
+  const secondCtx = await browser.newContext({ viewport: { width: 1000, height: 900 } });
+  try {
+    await secondCtx.addInitScript(LEVEL_TAP);
+    await secondCtx.addInitScript(CSP_WATCH);
+    const secondPage = await secondCtx.newPage();
+    secondPage.on("pageerror", (err) => {
+      if (!/^ResizeObserver loop/.test(err.message)) pageErrors.push(err.message);
+    });
+    await secondPage.goto(`${ORIGIN}/s/${carrySession}`);
+    const iframeEl = await secondPage.waitForSelector("#stage iframe", { timeout: 25_000 });
+    const secondFrame = await iframeEl.contentFrame();
+    if (!secondFrame) {
+      fail("5d. /s/<carrySession> iframe contentFrame unavailable");
+    } else {
+      await secondFrame.waitForFunction(
+        () =>
+          document.getElementById("session-badge")?.textContent === "live with Claude" &&
+          (globalThis.__player?.code ?? "").includes("data:audio/wav;base64,"),
+        null,
+        { timeout: 30_000 },
+      );
+      await secondFrame.waitForSelector("#own-sounds", { state: "visible", timeout: 25_000 });
+      await until(() => secondFrame.evaluate(() => Boolean(globalThis.__player?.ready)), 20_000);
+      await secondFrame.click("#play-btn");
+      await until(() => secondFrame.evaluate(() => globalThis.__player?.playing === true), 20_000);
+      const peakJoin = await measurePeak(() => secondFrame, 1600);
+      const stJoin = await statusInfo(() => secondFrame);
+      const joinInfo = await secondFrame.evaluate(() => ({
+        held: document.querySelectorAll("li.own-row").length,
+        notice: document.getElementById("own-notice")?.textContent?.trim() ?? "",
+        csp: globalThis.__cspViolations ?? [],
+      }));
+      check(
+        joinInfo.held === 0 &&
+          joinInfo.notice === "" &&
+          peakJoin > 0.02 &&
+          !stJoin.isError &&
+          stJoin.mistakeHidden &&
+          joinInfo.csp.length === 0,
+        `5d. second screen on /s/<id> with empty IndexedDB plays carried sound audibly under CSP (peak ${peakJoin.toFixed(3)})`,
+        JSON.stringify({ peakJoin, stJoin, ...joinInfo }),
+      );
+    }
+  } finally {
+    await secondCtx.close().catch(() => {});
+  }
+
+  // Delete the carry line back to the original programmatic code and re-run.
+  await frame().evaluate(() => {
+    globalThis.__player.code = 's("mine*4")';
+  });
+  await frame().evaluate(() => globalThis.__player.evaluate(true));
+  const currentCleared = await until(async () => {
+    const res = await fetch(`${ORIGIN}/session/${carrySession}/current`);
+    if (!res.ok) return false;
+    const cur = await res.json();
+    return cur?.code === 's("mine*4")';
+  }, 10_000);
+  check(
+    Boolean(currentCleared),
+    "5e. deleting the carry line and re-running purges data:audio/wav;base64, from live session /current",
+    String(currentCleared),
+  );
+
+  await openShelf(frame);
+  await frame().click('li.own-row[data-own="mine"] .own-remove');
+  await until(() => frame().evaluate(() => !document.querySelector('li.own-row[data-own="mine"]')), 8000);
+  const clearedAfterCarry = await clearSoundsDb(page);
+  if (clearedAfterCarry !== "deleted" && clearedAfterCarry !== "no-idb") {
+    fail(`5e. could not clear IndexedDB "music-studio-sounds" (${clearedAfterCarry})`);
+  }
 
   // ── 6. Stand-in when an own sound is not held ──────────────────────────────
   ({ frame } = await loadHarness(page, HARNESS, {

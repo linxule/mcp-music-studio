@@ -17,6 +17,7 @@ import {
   createLifecycleController,
   extractSessionFromResult,
   preparePatternInput,
+  shouldLogHumanEdit,
   type LifecycleEditor,
 } from "../src/strudel-app/lifecycle-controller";
 import {
@@ -858,6 +859,20 @@ describe("PlaybackCoordinator exhaustive & race transitions", () => {
       saved: null,
       status: null,
     });
+  });
+
+  it("shouldLogHumanEdit skips initial unchanged code and exact repeats, yet logs a revert to programmaticCode", () => {
+    const initial = 's("mine*4")';
+    const carried = `samples({ mine: 'data:audio/wav;base64,AAAA' });\n${initial}`;
+
+    expect(shouldLogHumanEdit(initial, initial, "")).toBe(false);
+    expect(shouldLogHumanEdit(`  ${initial}\n`, initial, "")).toBe(false);
+    expect(shouldLogHumanEdit(carried, initial, "")).toBe(true);
+    expect(shouldLogHumanEdit(carried, initial, carried)).toBe(false);
+    // Deleting the carry line returns to the original programmaticCode — must still log!
+    expect(shouldLogHumanEdit(initial, initial, carried)).toBe(true);
+    // Repeating the reverted code does not log a duplicate.
+    expect(shouldLogHumanEdit(initial, initial, initial)).toBe(false);
   });
 
   it("handles quantizedSwap bar scheduling and cancels waiting swaps on user edit, overtake, or caller cancel", async () => {

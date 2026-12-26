@@ -735,6 +735,58 @@ describe("architecture & layer DAG invariants", () => {
     ).toEqual([]);
   });
 
+  it("Invariant 7: zero upward runtime or type-only edges from Layer 2 engines into src/mcp/ or Layer 4 shells, and from src/mcp/ into Layer 4 shells", () => {
+    const codebase = getCodebase();
+    const ENGINE_DIRS = new Set([
+      "score",
+      "sound",
+      "page",
+      "strudel",
+      "stage",
+      "hearing",
+      "ears",
+      "lanes",
+      "sealed",
+    ]);
+    const isLayer2 = (rel: string): boolean => {
+      const match = /^src\/([^/]+)\//.exec(rel);
+      return Boolean(match && ENGINE_DIRS.has(match[1]!));
+    };
+    const isLayer3 = (rel: string): boolean => rel.startsWith("src/mcp/");
+    const isLayer4Shell = (rel: string): boolean =>
+      rel === "server.ts" ||
+      rel === "main.ts" ||
+      rel.startsWith("worker/src/") ||
+      rel === "src/mcp-app.ts" ||
+      rel === "src/strudel-app.ts" ||
+      rel === "src/share-host.ts" ||
+      rel.startsWith("src/sheet/") ||
+      rel.startsWith("src/strudel-app/") ||
+      rel.startsWith("src/home/");
+
+    const violations: string[] = [];
+    for (const rel of codebase.files) {
+      if (isLayer2(rel)) {
+        for (const target of codebase.allEdges.get(rel) ?? []) {
+          if (isLayer3(target) || isLayer4Shell(target)) {
+            violations.push(`Layer 2 -> higher: ${rel} -> ${target}`);
+          }
+        }
+      } else if (isLayer3(rel)) {
+        for (const target of codebase.allEdges.get(rel) ?? []) {
+          if (isLayer4Shell(target)) {
+            violations.push(`Layer 3 -> Layer 4: ${rel} -> ${target}`);
+          }
+        }
+      }
+    }
+
+    expect(
+      violations,
+      violations.length > 0 ? `Layer 2/3 upward imports detected:\n  ${violations.join("\n  ")}` : undefined,
+    ).toEqual([]);
+  });
+
   it("detectors catch synthetic cycles, type-only imports, DOM globals, and transitive widget leaks", () => {
     const syntheticFiles = ["a.ts", "b.ts", "c.ts", "d.ts", "self.ts"];
     const syntheticEdges = new Map<string, readonly string[]>([

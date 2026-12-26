@@ -54,6 +54,22 @@ export function preparePatternInput(
   return { code, leftTempo, skipped, beats };
 }
 
+/**
+ * Whether running `code` should be logged as a human edit in a live session.
+ * Skips unchanged initial/programmatic code (`lastLoggedEdit === ""`) and exact
+ * repeats of the previous edit, while still logging a revert back to the original
+ * programmatic code (e.g. deleting a carried sound line).
+ */
+export function shouldLogHumanEdit(
+  code: string,
+  programmaticCode: string,
+  lastLoggedEdit: string,
+): boolean {
+  if (code === lastLoggedEdit) return false;
+  if (!lastLoggedEdit && code.trim() === programmaticCode.trim()) return false;
+  return true;
+}
+
 const LIVE_SESSION_TEXT_RE = /Live session: ([a-z2-7]{16})\./;
 
 export function extractSessionFromResult(

@@ -26,7 +26,7 @@ import {
   SUPPORTED_DISPLAY_MODES,
   createDisplayController,
 } from "./strudel-app/display-controller";
-import { createLifecycleController } from "./strudel-app/lifecycle-controller";
+import { createLifecycleController, shouldLogHumanEdit } from "./strudel-app/lifecycle-controller";
 import {
   AUDIO_RESUME_TIMEOUT_MS,
   AUDIO_SETTLE_MS,
@@ -171,6 +171,7 @@ const playback = createPlaybackCoordinator<typeof sheet>({
   putCode,
   commitSwap(nextCode, sentCode) {
     lifecycle.programmaticCode = lifecycle.code = nextCode;
+    lastLoggedEdit = "";
     widgetState.setSentCode(sentCode);
   },
   clock: () => ({
@@ -247,6 +248,7 @@ const lifecycle = createLifecycleController({
   },
   commitCode(initialBeats) {
     playback.by = "piece";
+    lastLoggedEdit = "";
     controls.foot.classList.remove("empty");
     controls.show({ ready: true, saved: null });
     if (initialBeats && !isSchedulerStarted()) {
@@ -1084,7 +1086,7 @@ function logOwnSounds(list = ownSounds.sessionSounds()): void {
 
 function noteHumanEdit(code: string): void {
   if (!widgetState.session) return;
-  if (code.trim() === lifecycle.programmaticCode.trim() || code === lastLoggedEdit) return;
+  if (!shouldLogHumanEdit(code, lifecycle.programmaticCode, lastLoggedEdit)) return;
   lastLoggedEdit = code;
   const cycle = stageEnv.audibleCycle();
   widgetState.session.log({ t: "edit", cycle, code, chars: code.length }, true);
@@ -1125,6 +1127,7 @@ function startSession(id: string, origin: string, startRev = 0): void {
     widget: VERSION,
   });
   if (widgetState.lastReportText) widgetState.session!.log({ t: "report", text: widgetState.lastReportText }, true);
+  lastLoggedEdit = "";
   lastControlSurface = "";
   logControlSurface();
   ownSoundsSession.reset(ownSounds.sessionSounds());
