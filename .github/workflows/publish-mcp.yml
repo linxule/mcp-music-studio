@@ -10,6 +10,7 @@ jobs:
     permissions:
       id-token: write
       contents: read
+      actions: read
 
     steps:
       - name: Checkout code
@@ -39,12 +40,12 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Build package
-        run: bun run build
+      - name: Restore the same verified build used for the Worker
+        run: bun scripts/release-build.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
 
-      # A tag can be cut from a commit CI never saw. npm and the MCP Registry
-      # both reject a re-publish of the same version, so a broken publish is not
-      # fixable in place — test before, not after.
+      # Recheck the restored build before an immutable release.
       - name: Run tests
         run: bunx vitest run
         env:
@@ -64,20 +65,8 @@ jobs:
           path: test-results/
           retention-days: 7
 
-      # Each of the two sources of each engine pack stands in for the other, by a name with its hash. Nothing breaks
-      # if they differ, but then nobody stands in.
-      - name: Compare engine packs with the deployed Worker's
-        run: |
-          shopt -s nullglob
-          files=(dist/engine/*.js)
-          if [ "${#files[@]}" -eq 0 ]; then
-            echo "::warning::No engine packs found in dist/engine/"
-          fi
-          for path in "${files[@]}"; do
-            file=$(basename "$path")
-            curl -sf --max-time 60 "https://music-studio.linxule.com/engine/$file" | cmp - "$path" \
-              || echo "::warning::The deployed Worker does not have this build's $file. Is it deployed from this commit?"
-          done
+      - name: Require matching production widgets and engine bytes
+        run: bun scripts/worker-engines.mjs verify
 
       - name: Audit dependencies
         run: bun audit

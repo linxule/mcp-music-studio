@@ -29,6 +29,23 @@ tag publishing both run it; failed runs retain traces and screenshots. The harne
 sends the players the policy that the MCP Apps example host makes of our CSP lists. It does not
 reproduce every client's sandbox and audio policy.
 
+## Release from one build
+
+Push the version bump to main and let CI finish. From a clean checkout of that
+commit with both frozen installs, authenticated GitHub CLI and Cloudflare CLI,
+run `bun run deploy` **only for an approved production release**. This restores
+the verified widgets, server and engine packs from the successful main run
+instead of recompiling them. It also retains the pinned 0.17.0 engine URLs for
+cached players. Keep the previous players' immutable files and digests in
+`scripts/worker-engines.mjs` when changing packs. For development use
+`bun run build` and the local Worker instead.
+
+Check `bun scripts/worker-engines.mjs verify` before tagging that same commit.
+The tag job restores the same artifact and compares the live widget fingerprints
+and engine bytes again before publishing. The artifact lasts 30 days: if it
+expired, rerun main CI for that commit and deploy the renewed build before
+tagging. CI never deploys the Worker.
+
 ## How a score becomes a page and a sound
 
 ABC is read once, by abc2svg (vendored in `vendor/abc2svg`; `src/score/engine.ts` is the only file that touches it). The reading is a `Score`: notes, bars, voices and marks, with exact times. Everything else follows from it.

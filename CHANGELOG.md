@@ -2,6 +2,14 @@
 
 Notable changes per release, newest first. Nearly every release, including those not listed here, also has notes on [GitHub Releases](https://github.com/linxule/mcp-music-studio/releases).
 
+## 0.17.1 — Unreleased
+
+- The Worker and npm now take their widgets and engine packs from one verified
+  build. Publishing checks the live bytes. Cached 0.17.0 engine URLs still work.
+- Both players declare inline and fullscreen on UI resources as well as at
+  initialization for older hosts. The MCP handshake is unchanged.
+- Refresh Worker and development dependencies separately from the fast-check 5 migration.
+
 ## 0.17.0 — December 26, 2026
 
 **Own Sounds: write patterns with recordings of your own.**
