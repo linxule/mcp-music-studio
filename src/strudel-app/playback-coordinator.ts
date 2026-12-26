@@ -6,6 +6,7 @@ import {
 import { Back, type By } from "../pattern/back";
 import type { ApplyOutcome } from "../session-client";
 import { sourceLineNote } from "../shared/line-map";
+import { withoutSoundData } from "../shared/own-sound-shape";
 import { swapBar } from "../shared/session";
 import type { Piece, Problem } from "../strudel/engine";
 import type { StudioSwapHooks } from "../studio-session";
@@ -477,7 +478,7 @@ export function createPlaybackCoordinator<TEditor = unknown>(
       at: quantize > 0 ? bar : undefined,
       signal: own.signal,
     }).finally(() => clearInterval(watch));
-    if (mistake) return not(mistake.message + sourceLineNote(mistake.message, code, sent));
+    if (mistake) return not(withoutSoundData(mistake.message + sourceLineNote(mistake.message, code, sent)));
     if (arrived) {
       return {
         ok: true,

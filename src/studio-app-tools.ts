@@ -1,9 +1,50 @@
 import type { App } from "@modelcontextprotocol/ext-apps";
 import { z } from "zod";
+import { withoutSoundData } from "./shared/own-sound-shape";
 import { reviewResponseSchema } from "./studio-review";
 import {
-  STUDIO_SWAP_ANSWER_MS, STUDIO_SWAP_DEFAULT_QUANTIZE, type StudioCommand, type StudioSession,
+  STUDIO_SWAP_ANSWER_MS, STUDIO_SWAP_DEFAULT_QUANTIZE, type StudioCommand, type StudioSession, type StudioState,
 } from "./studio-session";
+
+function redactSwapOutcome<T extends { error?: string; report?: string }>(outcome: T): T {
+  return {
+    ...outcome,
+    ...(outcome.error !== undefined ? { error: withoutSoundData(outcome.error) } : {}),
+    ...(outcome.report !== undefined ? { report: withoutSoundData(outcome.report) } : {}),
+  };
+}
+
+/** Elide inline audio data URIs at the model-facing studio tool boundary without altering score state. */
+function redactStudioState(state: StudioState): StudioState {
+  if (state.mode !== "live") return state;
+  const args = typeof state.args.code === "string"
+    ? { ...state.args, code: withoutSoundData(state.args.code) }
+    : state.args;
+  const selection = state.selection
+    ? { ...state.selection, text: withoutSoundData(state.selection.text) }
+    : undefined;
+  const sharedReview = state.sharedReview
+    ? {
+        ...state.sharedReview,
+        passage: { ...state.sharedReview.passage, text: withoutSoundData(state.sharedReview.passage.text) },
+        ...(state.sharedReview.replacement !== undefined
+          ? { replacement: withoutSoundData(state.sharedReview.replacement) }
+          : {}),
+      }
+    : null;
+  const swap = state.swap && !("queued" in state.swap) ? redactSwapOutcome(state.swap) : state.swap;
+  const lastSwap = state.lastSwap ? redactSwapOutcome(state.lastSwap) : state.lastSwap;
+  return {
+    ...state,
+    args,
+    ...(selection !== undefined ? { selection } : {}),
+    sharedReview,
+    status: withoutSoundData(state.status),
+    error: state.error === null ? null : withoutSoundData(state.error),
+    ...(swap !== undefined ? { swap } : {}),
+    ...(lastSwap !== undefined ? { lastSwap } : {}),
+  };
+}
 
 const identity = {
   instanceId: z.string().min(1).describe("The instanceId returned by this widget's get-studio-state."),
@@ -27,14 +68,14 @@ export function registerStudioAppTools(app: App, session: StudioSession): void {
     execute({ action: "set", instanceId, mode, expectedRevision, settings, replace, args });
   async function execute(command: StudioCommand) {
     try {
-      const state = await session(command);
+      const state = redactStudioState(await session(command));
       return {
         ...(state.error && ["set", "swap", "play", "undo", "review-apply"].includes(command.action) ? { isError: true } : {}),
         content: [{ type: "text" as const, text: JSON.stringify(state) }],
         structuredContent: { ...state },
       };
     } catch (error) {
-      return { isError: true, content: [{ type: "text" as const, text: String(error) }] };
+      return { isError: true, content: [{ type: "text" as const, text: withoutSoundData(String(error)) }] };
     }
   }
   const annotations = { destructiveHint: false, openWorldHint: false };

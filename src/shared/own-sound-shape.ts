@@ -23,16 +23,53 @@ export const SESSION_SOUND_NAME_CHARS = 40;
 export const SESSION_SOUND_TITLE_CHARS = 80;
 export const SESSION_SOUND_LINE_CHARS = 160;
 const SOUND_SOURCES = new Set(["file", "microphone", "score"]);
-const AUDIO_DATA_URI_RE =
-  /(data:audio\/[a-z0-9.+-]+(?:[ \t]*;[ \t]*(?!base64,)[^;,'"`\s)=]+(?:=(?:[^;,'"`\s)]+|"[^"\r\n;]*"))?)*[ \t]*;[ \t]*base64,)([A-Za-z0-9+/=_-]+)/gi;
+const AUDIO_URI_HEAD =
+  "(data:audio\\/[a-z0-9.+-]+(?:[ \\t]*;[ \\t]*(?!base64,)[^;,'\"`\\s)=]+(?:=(?:[^;,'\"`\\s)]+|\"[^\"\\r\\n;]*\"))?){0,3}[ \\t]*;[ \\t]*base64,)";
+const AUDIO_DATA_URI_RE = new RegExp(`${AUDIO_URI_HEAD}([A-Za-z0-9+/=_-]+)`, "gi");
+const ELIDED_AUDIO_URI_RE = new RegExp(`${AUDIO_URI_HEAD}(?:…|\\.\\.\\.)\\((\\d+) chars\\)`, "gi");
 
 /**
- * Replace inline `data:audio/...;base64,<payload>` runs with an elided length marker so carried
- * recordings stay out of session logs, chat messages, and model context while keeping the rest of
- * the code intact. Non-audio data URIs and empty or non-base64 payloads are left untouched.
+ * Replace inline `data:audio/...;base64,<payload>` runs with an elided length marker at
+ * model-facing boundaries (session descriptions, studio tool results, chat messages, and
+ * model context/reports) while keeping the rest of the code intact. Stored/transported
+ * session code stays whole so live screens can play it. Non-audio data URIs and empty or
+ * non-base64 payloads are left untouched.
  */
 export function withoutSoundData(code: string): string {
   return code.replace(AUDIO_DATA_URI_RE, (_match, head: string, payload: string) => `${head}…(${payload.length} chars)`);
+}
+
+/** Whether `code` contains an elided audio data-URI marker produced by `withoutSoundData`. */
+export function hasElidedSoundData(code: string): boolean {
+  if (!code.includes(" chars)")) return false;
+  ELIDED_AUDIO_URI_RE.lastIndex = 0;
+  const hit = ELIDED_AUDIO_URI_RE.test(code);
+  ELIDED_AUDIO_URI_RE.lastIndex = 0;
+  return hit;
+}
+
+/**
+ * Restore elided `data:audio/...;base64,…(N chars)` markers in `incoming` from the full audio
+ * data URIs present in `current` (matching payload length N, first unused match, preferring a
+ * matching header). Unmatched markers stay as they are.
+ */
+export function restoreSoundData(incoming: string, current: string): string {
+  if (!current || !incoming.includes(" chars)")) return incoming;
+  const available: Array<{ full: string; head: string; len: number; used: boolean }> = [];
+  for (const match of current.matchAll(AUDIO_DATA_URI_RE)) {
+    available.push({ full: match[0], head: match[1]!.toLowerCase(), len: match[2]!.length, used: false });
+  }
+  if (!available.length) return incoming;
+  return incoming.replace(ELIDED_AUDIO_URI_RE, (fullMatch, head: string, chars: string) => {
+    const len = Number(chars);
+    const lowerHead = head.toLowerCase();
+    const pick =
+      available.find((entry) => !entry.used && entry.len === len && entry.head === lowerHead) ??
+      available.find((entry) => !entry.used && entry.len === len);
+    if (!pick) return fullMatch;
+    pick.used = true;
+    return pick.full;
+  });
 }
 
 /** One of the listener's own sounds on their device, bounded for session/studio state. */

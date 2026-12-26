@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { coerceSessionSounds, type SessionSound } from "./shared/own-sound-shape";
+import { coerceSessionSounds, restoreSoundData, type SessionSound } from "./shared/own-sound-shape";
 import { checkPassage, passageSchema, proposedArgs, samePassage, type Passage, type SharedReview } from "./studio-review";
 import type { StudioMode, StudioSnapshot } from "./studio-types";
 
@@ -224,11 +224,18 @@ export function createStudioSession(
     if (busy) throw new Error("Studio is busy. Read its state before retrying.");
     if (command.action === "review-stage") {
       const review = requireReview(command.requestId, before);
-      if (!command.passage || !samePassage(command.passage, review.passage)) throw new Error("Review passage does not match the frozen request.");
-      checkPassage(command.passage, before);
+      const currentCode = mode === "live" ? String(before.args.code ?? "") : "";
+      const passage = command.passage && mode === "live"
+        ? { ...command.passage, text: restoreSoundData(restoreSoundData(command.passage.text, review.passage.text), currentCode) }
+        : command.passage;
+      if (!passage || !samePassage(passage, review.passage)) throw new Error("Review passage does not match the frozen request.");
+      checkPassage(passage, before);
       if (!command.explanation) throw new Error("Missing review explanation.");
+      const replacement = command.replacement !== undefined && mode === "live"
+        ? restoreSoundData(restoreSoundData(command.replacement, review.passage.text), currentCode)
+        : command.replacement;
       sharedReview = { ...review, explanation: command.explanation,
-        ...(command.replacement !== undefined ? { replacement: command.replacement } : { replacement: undefined }) };
+        ...(replacement !== undefined ? { replacement } : { replacement: undefined }) };
       notifyReview(); return read();
     }
     if (command.expectedRevision !== before.revision) {
@@ -238,9 +245,12 @@ export function createStudioSession(
       // A swap waits for its bar without holding `busy`: a newer swap, edit,
       // undo, play or stop must be able to supersede it, and it answers then.
       if (mode !== "live" || !adapter.swap) throw new Error("swap-pattern is only available in a live (Strudel) widget.");
-      const code = command.args?.code;
-      if (typeof code !== "string" || !code.trim()) throw new Error("swap needs non-empty code.");
-      (schemas.args.shape.code as z.ZodType | undefined)?.parse(code);
+      const rawCode = command.args?.code;
+      if (typeof rawCode !== "string" || !rawCode.trim()) throw new Error("swap needs non-empty code.");
+      const codeSchema = schemas.args.shape.code as z.ZodType | undefined;
+      codeSchema?.parse(rawCode);
+      const code = restoreSoundData(rawCode, String(before.args.code ?? ""));
+      codeSchema?.parse(code);
       const quantize = command.quantize ?? STUDIO_SWAP_DEFAULT_QUANTIZE;
       const intent = ++playbackIntent;
       const swapId = ++swapCount;
@@ -290,7 +300,11 @@ export function createStudioSession(
       if (command.action === "review-apply") {
         const current = read();
         const review = requireReview(command.requestId, current);
-        const args: Record<string, unknown> = schemas.args.parse(proposedArgs(review, current));
+        const currentCode = mode === "live" ? String(current.args.code ?? "") : "";
+        const resolvedReview = mode === "live" && review.replacement !== undefined
+          ? { ...review, replacement: restoreSoundData(restoreSoundData(review.replacement, review.passage.text), currentCode) }
+          : review;
+        const args: Record<string, unknown> = schemas.args.parse(proposedArgs(resolvedReview, current));
         const draftSignature = signature;
         let committed = false;
         const isCancelled = () => disposed || sharedReview?.requestId !== review.requestId
@@ -316,7 +330,10 @@ export function createStudioSession(
         }
       } else if (command.action === "set") {
         if (!command.args) throw new Error("Missing music arguments.");
-        const args = schemas.args.parse(command.args);
+        const rawArgs = schemas.args.parse(command.args);
+        const args = mode === "live" && typeof rawArgs.code === "string"
+          ? schemas.args.parse({ ...rawArgs, code: restoreSoundData(rawArgs.code, String(before.args.code ?? "")) })
+          : rawArgs;
         const parsedSettings = command.settings === undefined ? undefined
           : schemas.settings.parse(command.settings);
         const settings = parsedSettings === undefined ? before.settings
