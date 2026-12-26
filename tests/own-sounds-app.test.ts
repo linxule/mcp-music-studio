@@ -1,12 +1,14 @@
 import fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MAX_SOURCE_CHARS } from "../src/shared/input-bounds";
+import { readJs } from "../src/shared/js";
 import {
   describeSession,
   ingestWidgetBatch,
   newSession,
   type SessionSound,
 } from "../src/shared/session";
+import { STRUDEL_GUIDES } from "../src/strudel-guide";
 import {
   applyCarryLine,
   CARRY_HEADROOM,
@@ -617,12 +619,17 @@ describe("tactile UI (createOwnSoundsPanel & controls visibility)", () => {
     row.querySelector(".own-use")!.click();
     expect(code).toBe('stack(s("bd*4"), s("mine"))');
 
-    // `.own-carry` detects tuned vs untuned, prepends carry line, and reports size only (no base64).
+    // `.own-carry` detects tuned vs untuned, prepends carry line, shows an honest notice, and reports size only (no base64).
     code = 'note("c3 e3").s("mine")';
     row.querySelector(".own-carry")!.click();
     expect(fake.carryCalls.at(-1)).toMatchObject({ name: "mine", tuned: true });
     expect(code.startsWith("samples({ mine: 'data:audio/wav;base64,")).toBe(true);
     expect(code.endsWith('\nnote("c3 e3").s("mine")')).toBe(true);
+    const carryNotice = mount.querySelector("#own-notice")!.textContent;
+    expect(carryNotice).toMatch(/Carried "mine" in the code \(~\d+ kB\)/);
+    expect(carryNotice).toContain("travels with the code");
+    expect(carryNotice).toMatch(/live session.*AI reads it/i);
+    expect(carryNotice).toContain("share links");
     expect(reports.at(-1)).toMatch(/^Strudel widget: carried 'mine' in the code \(\d+ kB\)$/);
     expect(reports.at(-1)).not.toContain("base64");
 
@@ -1028,5 +1035,49 @@ describe("tactile UI (createOwnSoundsPanel & controls visibility)", () => {
 
     panel1.dispose();
     panel2.dispose();
+  });
+});
+
+describe("F2: applyCarryLine terminates with a semicolon so following expressions stay separate", () => {
+  const CARRIED_UNTUNED = "samples({ mine: 'data:audio/wav;base64,UklGRiQAAABXQVZF' })";
+  const CARRIED_TUNED = "samples({ mine: { c4: 'data:audio/wav;base64,UklGRiQAAABXQVZF' } })";
+
+  it.each([
+    ["parenthesised pattern", '(s("mine*4"))'],
+    ["bracketed pattern", '[s("mine"), s("bd")][0]'],
+    ["template literal", "`mine`"],
+    ["tagged/multiline expression", '(\n  stack(s("mine"), s("bd*4"))\n)'],
+  ])("parses as 2 top-level statements in acorn for %s", (_label, body) => {
+    const carried = applyCarryLine(body, "mine", CARRIED_UNTUNED);
+    const { program } = readJs(carried);
+    expect(program, `expected valid JS:\n${carried}`).not.toBeNull();
+    expect(program!.body).toHaveLength(2);
+    expect(program!.body[0]!.type).toBe("ExpressionStatement");
+    expect(program!.body[1]!.type).toBe("ExpressionStatement");
+    expect(findOwnNames(carried)).toEqual([]);
+  });
+
+  it("stays idempotent across repeated carry calls and strips both bare and semicolon forms", () => {
+    const body = '(s("mine*4"))';
+    const once = applyCarryLine(body, "mine", CARRIED_UNTUNED);
+    const twice = applyCarryLine(once, "mine", CARRIED_UNTUNED);
+    expect(twice).toBe(once);
+    expect(twice.match(/samples\(\{/g)).toHaveLength(1);
+    expect(twice).not.toContain(";;");
+    expect(readJs(twice).program?.body).toHaveLength(2);
+
+    const preTerminated = applyCarryLine(body, "mine", `${CARRIED_UNTUNED};`);
+    expect(preTerminated).toBe(once);
+
+    expect(stripCarryLine(`${CARRIED_UNTUNED}\n${body}`, "mine")).toBe(body);
+    expect(stripCarryLine(`${CARRIED_UNTUNED};\n${body}`, "mine")).toBe(body);
+    expect(stripCarryLine(`${CARRIED_TUNED}\n${body}`, "mine")).toBe(body);
+    expect(stripCarryLine(`${CARRIED_TUNED};\n${body}`, "mine")).toBe(body);
+  });
+
+  it("documents carried data:audio URIs in the Strudel sounds guide", () => {
+    expect(STRUDEL_GUIDES.sounds).toContain("data:audio/...");
+    expect(STRUDEL_GUIDES.sounds).toMatch(/keep that line as it is/i);
+    expect(STRUDEL_GUIDES.sounds).not.toContain("…(N chars)");
   });
 });

@@ -222,7 +222,7 @@ put a samples() line with a data URI before the pattern (the player can write th
 samples({ mine: 'data:audio/wav;base64,...' })          // drum or one-shot
 samples({ mine: { c4: 'data:audio/wav;base64,...' } })  // pitched, keyed by its root note
 
-When the player shows you code with a carried sound, the audio appears as …(N chars) — keep that line as it is in your update, and the player restores the sound.`,
+A samples({...}) line with a data:audio/... URI is the listener's carried sound; keep that line as it is when editing around it.`,
 
   effects: String.raw`# Sound shaping and effects
 

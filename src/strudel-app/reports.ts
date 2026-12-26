@@ -1,6 +1,5 @@
 import type { App } from "@modelcontextprotocol/ext-apps";
 import type { PlaybackState } from "../audio-unlock";
-import { withoutSoundData } from "../shared/own-sound-shape";
 import { detectViz } from "../shared/viz-detect";
 import { sourceLineNote } from "../shared/line-map";
 import type { Piece } from "../strudel/engine";
@@ -76,12 +75,11 @@ function patternIsSilent(): boolean {
 export function reportToModel(text: string): void {
   // A live session hears every report, whatever the host does with them —
   // claude.ai had no tool to read widget context (2026-10-02 field test).
-  const safe = withoutSoundData(text);
-  widgetState.setLastReportText(safe);
-  widgetState.session?.log({ t: "report", text: safe }, true);
+  widgetState.setLastReportText(text);
+  widgetState.session?.log({ t: "report", text }, true);
   if (!widgetState.canUpdateModelContext) return;
   void app
-    .updateModelContext({ content: [{ type: "text", text: safe }] })
+    .updateModelContext({ content: [{ type: "text", text }] })
     .catch(() => { /* context updates are best-effort */ });
 }
 

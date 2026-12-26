@@ -502,7 +502,9 @@ export function createOwnSoundsPanel(host: OwnSoundsHost): OwnSoundsPanel {
     }
     host.applyEdit({ from: 0, to: code.length, insert: next, selectEnd: false });
     const kb = Math.max(1, Math.round(carried.line.length / 1024));
-    setNotice(`Carried "${sound.name}" in the code (${kb} kB) — the piece now plays anywhere.`);
+    setNotice(
+      `Carried "${sound.name}" in the code (~${kb} kB). It travels with the code: in a live session the AI reads it too, and share links carry it. Delete that line to take it out.`,
+    );
     host.reportToModel(formatCarryReport(sound.name, carried.line.length));
   };
 
