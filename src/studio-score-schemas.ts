@@ -1,14 +1,16 @@
 // The sheet (ABC) widget's studio schemas, injected into createStudioSession.
-import { z } from "zod";
-import { playSheetInputSchema } from "./mcp/play-sheet-schema";
+import {
+  setScoreSchema,
+  studioScoreArgsSchema as studioScoreArgsJsonSchema,
+  studioScoreSettingsSchema as studioScoreSettingsJsonSchema,
+} from "./generated/studio-tool-schemas";
+import { createValidator } from "./shared/json-schema-validate";
 import type { StudioSchemas } from "./studio-session";
 
-export const studioScoreSettingsSchema = z.object({
-  soundFont: z.enum(["default", "musyngkite", "dry"]).optional(),
-  room: z.boolean().optional(), instrumentOverride: z.boolean().optional(),
-  warp: z.number().min(1).max(1000).optional(), loop: z.boolean().optional(),
-  /** By the id of a voice in the ABC: what the listener has given its player. The first voice's is `instrument`. */
-  instruments: z.record(z.string(), z.string()).optional(),
-}).strict();
-export const studioScoreArgsSchema = playSheetInputSchema.strict();
-export const scoreStudioSchemas: StudioSchemas = { args: studioScoreArgsSchema, settings: studioScoreSettingsSchema };
+export const studioScoreSettingsSchema = createValidator<Record<string, unknown>>(studioScoreSettingsJsonSchema);
+export const studioScoreArgsSchema = createValidator<Record<string, unknown>>(studioScoreArgsJsonSchema);
+export const scoreStudioSchemas: StudioSchemas = {
+  args: studioScoreArgsSchema,
+  settings: studioScoreSettingsSchema,
+  setToolSchema: setScoreSchema,
+};

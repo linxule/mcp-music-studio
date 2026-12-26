@@ -46,7 +46,7 @@ import "./marks/marks";
 import "./strudel-app.css";
 import "./lanes/lanes.css";
 import "./stage/stage.css";
-import { App } from "@modelcontextprotocol/ext-apps";
+import { App } from "./shared/mcp-ui-app";
 import {
   applyHostThemeAndVars,
   enablePlaybackAudioSession,

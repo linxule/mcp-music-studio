@@ -1,4 +1,4 @@
-import type { App } from "@modelcontextprotocol/ext-apps";
+import type { App } from "../shared/mcp-ui-app";
 import { signed } from "../strudel/sounds/signed";
 import { soundsInFull } from "../strudel/sounds/used";
 import { audioBufferToWavBytesAsync } from "../wav-encoder";

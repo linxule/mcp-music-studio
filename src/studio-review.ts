@@ -1,19 +1,18 @@
 import type { StudioMode, StudioSnapshot } from './studio-types';
-import { z } from 'zod';
+import { createValidator } from './shared/json-schema-validate';
+import { passageSchema as passageJsonSchema, reviewResponseSchema as reviewResponseJsonSchema } from './generated/studio-tool-schemas';
 
 export type { StudioMode } from './studio-types';
 export type Passage = { instanceId: string; mode: StudioMode; revision: number; from: number; to: number; text: string };
 export type Review = { passage: Passage; explanation: string; replacement?: string };
 export type SharedReview = Review & { requestId: string; question: string; stale: boolean };
-export const passageSchema = z.object({
-  instanceId: z.string().min(1), mode: z.enum(['live', 'score']),
-  revision: z.number().int().nonnegative(), from: z.number().int().nonnegative(),
-  to: z.number().int().nonnegative(), text: z.string().max(65536),
-}).strict();
-export const reviewResponseSchema = z.object({
-  instanceId: z.string().min(1), requestId: z.string().min(1), passage: passageSchema,
-  explanation: z.string().min(1).max(6000),
-}).strict();
+export const passageSchema = createValidator<Passage>(passageJsonSchema);
+export const reviewResponseSchema = createValidator<{
+  instanceId: string;
+  requestId: string;
+  passage: Passage;
+  explanation: string;
+}>(reviewResponseJsonSchema);
 export function samePassage(a: Passage, b: Passage): boolean {
   return a.instanceId === b.instanceId && a.mode === b.mode && a.revision === b.revision
     && a.from === b.from && a.to === b.to && a.text === b.text;

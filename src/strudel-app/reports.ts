@@ -1,4 +1,4 @@
-import type { App } from "@modelcontextprotocol/ext-apps";
+import type { App } from "../shared/mcp-ui-app";
 import type { PlaybackState } from "../audio-unlock";
 import { detectViz } from "../shared/viz-detect";
 import { sourceLineNote } from "../shared/line-map";

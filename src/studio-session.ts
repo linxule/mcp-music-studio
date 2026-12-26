@@ -1,10 +1,11 @@
-import { z } from "zod";
+import { studioCommandSchema as studioCommandJsonSchema } from "./generated/studio-tool-schemas";
+import { createValidator, type JsonSchema, type SchemaValidator } from "./shared/json-schema-validate";
 import { coerceSessionSounds, type SessionSound } from "./shared/own-sound-shape";
-import { checkPassage, passageSchema, proposedArgs, samePassage, type Passage, type SharedReview } from "./studio-review";
-import type { StudioMode, StudioSnapshot } from "./studio-types";
+import { checkPassage, proposedArgs, samePassage, type Passage, type SharedReview } from "./studio-review";
+import { STUDIO_SWAP_DEFAULT_QUANTIZE, type StudioMode, type StudioSnapshot } from "./studio-types";
 
 export type { SessionSound } from "./shared/own-sound-shape";
-export type { StudioMode, StudioSnapshot } from "./studio-types";
+export { STUDIO_SWAP_DEFAULT_QUANTIZE, type StudioMode, type StudioSnapshot } from "./studio-types";
 
 /**
  * A mode's source arguments and settings. Injected (src/studio-live-schemas.ts,
@@ -13,24 +14,13 @@ export type { StudioMode, StudioSnapshot } from "./studio-types";
  * Strudel one, nor the Strudel widget the ABC defaults.
  */
 export interface StudioSchemas {
-  args: z.ZodObject<z.ZodRawShape>;
-  settings: z.ZodObject<z.ZodRawShape>;
+  args: SchemaValidator<Record<string, unknown>>;
+  settings: SchemaValidator<Record<string, unknown>>;
+  code?: SchemaValidator<string>;
+  setToolSchema: JsonSchema;
+  swapToolSchema?: JsonSchema;
 }
-const commandSchema = z.object({
-  action: z.enum(["get", "set", "swap", "play", "stop", "undo", "review-start", "review-stage", "review-clear", "review-apply"]),
-  instanceId: z.string().min(1).optional(),
-  mode: z.enum(["live", "score"]).optional(),
-  expectedRevision: z.number().int().nonnegative().optional(),
-  args: z.record(z.string(), z.unknown()).optional(),
-  settings: z.record(z.string(), z.unknown()).optional(),
-  replace: z.boolean().optional(),
-  quantize: z.number().int().min(0).max(32).optional(),
-  requestId: z.string().min(1).optional(),
-  question: z.string().max(6000).optional(),
-  passage: passageSchema.optional(),
-  explanation: z.string().min(1).max(6000).optional(),
-  replacement: z.string().max(65536).optional(),
-}).strict();
+const commandSchema = createValidator<StudioCommand>(studioCommandJsonSchema);
 
 /** What a quantized swap did: the cycle the new code took over at, or why it didn't. */
 export interface StudioSwapOutcome {
@@ -40,8 +30,6 @@ export interface StudioSwapOutcome {
   report?: string;
 }
 
-/** Default phrase for swap-pattern: one 4-cycle phrase (quantize = phrase length). */
-export const STUDIO_SWAP_DEFAULT_QUANTIZE = 4;
 /**
  * A swap still waiting for its bar after this long answers "queued" and keeps
  * going (q=32 at 120 bpm is ~64 s — past any caller's timeout). Its progress
@@ -240,7 +228,7 @@ export function createStudioSession(
       if (mode !== "live" || !adapter.swap) throw new Error("swap-pattern is only available in a live (Strudel) widget.");
       const code = command.args?.code;
       if (typeof code !== "string" || !code.trim()) throw new Error("swap needs non-empty code.");
-      (schemas.args.shape.code as z.ZodType | undefined)?.parse(code);
+      schemas.code?.parse(code);
       const quantize = command.quantize ?? STUDIO_SWAP_DEFAULT_QUANTIZE;
       const intent = ++playbackIntent;
       const swapId = ++swapCount;

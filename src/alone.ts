@@ -2,7 +2,7 @@
  * @file A player on a page of its own (src/shared/standalone.ts), with no host around it:
  * a file on somebody's disk. What a host does for a player is done here, by the browser.
  */
-import type { App } from "@modelcontextprotocol/ext-apps";
+import type { App } from "./shared/mcp-ui-app";
 import { base64ToBytes } from "./bytes-to-base64.js";
 import { PIECE_ID } from "./mcp/standalone.js";
 

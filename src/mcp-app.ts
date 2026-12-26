@@ -7,7 +7,7 @@
  * style, instrument, swing or tempo is a new arrangement of the same Score, and the
  * music goes on under it.
  */
-import { App, type McpUiHostContext } from "@modelcontextprotocol/ext-apps";
+import { App, type McpUiHostContext } from "./shared/mcp-ui-app";
 import { facesReady, press, type Choice, type Side } from "./marks/marks";
 import "./page/page.css";
 import "./stage/stage.css";
