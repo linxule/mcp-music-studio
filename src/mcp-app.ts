@@ -938,7 +938,7 @@ app.ontoolcancelled = async ({ reason }) => {
 app.onteardown = () => {
   lifecycle.teardown();
   stopRuntime();
-  stage.setVisible(false); // stops its frame loop; the preference is untouched
+  stage.dispose(); // stops its frame loop and cancels any pending deferred figures work; preference is untouched
   liveVoice.allOff();
   studio.dispose();
   playback.abortListening();

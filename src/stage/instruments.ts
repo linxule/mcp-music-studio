@@ -67,6 +67,14 @@ const madeFrom = (player: Player) => instrumentOf(player).from?.({ ...player, no
 export const keyOf = (player: Player): string => [instrumentOf(player).kind, ...madeFrom(player)].join(":");
 
 export const figures = new Shelf<Figure>();
+/** Runs `make` with the loaded figure pack's own `solids.ts` rounding tolerance so fetched packs honor FAR/FINE LOD. */
+export function madeWithinFigures<T>(cm: number, make: () => T): T {
+  if (!hydrate() || !activePack) {
+    throw new Error("Stage figures are not loaded yet");
+  }
+  return activePack.madeWithin(cm, make);
+}
+
 /** The figure a player plays on. `made`: how finely. */
 export function figureOf(player: Player, made = ""): { figure: Figure; key: string } {
   const key = `${keyOf(player)} ${made}`;

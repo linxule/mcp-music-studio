@@ -64,13 +64,20 @@ jobs:
           path: test-results/
           retention-days: 7
 
-      # Each of the two sources of Strudel stands in for the other, by a name with its hash. Nothing breaks
+      # Each of the two sources of each engine pack stands in for the other, by a name with its hash. Nothing breaks
       # if they differ, but then nobody stands in.
-      - name: Compare Strudel with the deployed Worker's
+      - name: Compare engine packs with the deployed Worker's
         run: |
-          FILE=$(ls dist/engine)
-          curl -sf --max-time 60 "https://music-studio.linxule.com/engine/$FILE" | cmp - "dist/engine/$FILE" \
-            || echo "::warning::The deployed Worker does not have this build's $FILE. Is it deployed from this commit?"
+          shopt -s nullglob
+          files=(dist/engine/*.js)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::warning::No engine packs found in dist/engine/"
+          fi
+          for path in "${files[@]}"; do
+            file=$(basename "$path")
+            curl -sf --max-time 60 "https://music-studio.linxule.com/engine/$file" | cmp - "$path" \
+              || echo "::warning::The deployed Worker does not have this build's $file. Is it deployed from this commit?"
+          done
 
       - name: Audit dependencies
         run: bun audit

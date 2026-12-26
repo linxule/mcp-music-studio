@@ -487,16 +487,18 @@ function findShortestImportChain(
 
 interface RuntimeEdgeRewrite {
   readonly from: string;
-  readonly replace: string;
+  readonly matchSpecifier: (specifier: string) => boolean;
   readonly with: string;
 }
 
 /**
- * Apply Vite `resolveId` rewrites (e.g. `apart` in `vite.config.ts`) to a
- * file-level runtime import graph so tests inspect the exact widget bundle graph.
+ * Build a file-level runtime import graph applying Vite `resolveId` rewrites
+ * (matching raw importer + specifier rules in `vite.config.ts`'s `apart` plugin)
+ * so equivalent-path regressions that Vite would NOT rewrite cannot slip past.
  */
 function applyRuntimeEdgeRewrites(
-  edges: ReadonlyMap<string, readonly string[]>,
+  runtimeSpecifiers: ReadonlyMap<string, readonly string[]>,
+  knownFiles: ReadonlySet<string>,
   rewrites: readonly RuntimeEdgeRewrite[],
 ): Map<string, readonly string[]> {
   const byFrom = new Map<string, RuntimeEdgeRewrite[]>();
@@ -507,17 +509,13 @@ function applyRuntimeEdgeRewrites(
   }
 
   const rewritten = new Map<string, readonly string[]>();
-  for (const [from, targets] of edges) {
+  for (const [from, specs] of runtimeSpecifiers) {
     const rules = byFrom.get(from);
-    if (!rules) {
-      rewritten.set(from, targets);
-      continue;
-    }
     const nextTargets: string[] = [];
-    for (const target of targets) {
-      const matched = rules.find((rule) => rule.replace === target);
-      const resolved = matched ? matched.with : target;
-      if (!nextTargets.includes(resolved)) nextTargets.push(resolved);
+    for (const spec of specs) {
+      const matched = rules?.find((rule) => rule.matchSpecifier(spec));
+      const resolved = matched ? matched.with : resolveRelativeTs(from, spec, knownFiles);
+      if (resolved && !nextTargets.includes(resolved)) nextTargets.push(resolved);
     }
     rewritten.set(from, nextTargets);
   }
@@ -885,20 +883,23 @@ describe("architecture & layer DAG invariants", () => {
 
     const figuresRewrite: RuntimeEdgeRewrite = {
       from: "src/stage/instruments.ts",
-      replace: "src/stage/figures-direct.ts",
+      matchSpecifier: (spec) => /^\.\/figures-direct(?:\.[jt]s)?$/.test(spec),
       with: "src/stage/figures-fetched.ts",
     };
     const strudelRewrite: RuntimeEdgeRewrite = {
       from: "src/strudel/engine.ts",
-      replace: "src/strudel/player.ts",
+      matchSpecifier: (spec) => spec === "./player.js",
       with: "src/strudel/fetched.ts",
     };
 
-    const mcpWidgetEdges = applyRuntimeEdgeRewrites(codebase.runtimeEdges, [figuresRewrite]);
-    const strudelWidgetEdges = applyRuntimeEdgeRewrites(codebase.runtimeEdges, [
+    const mcpWidgetEdges = applyRuntimeEdgeRewrites(codebase.runtimeSpecifiers, codebase.knownFiles, [
       figuresRewrite,
-      strudelRewrite,
     ]);
+    const strudelWidgetEdges = applyRuntimeEdgeRewrites(
+      codebase.runtimeSpecifiers,
+      codebase.knownFiles,
+      [figuresRewrite, strudelRewrite],
+    );
 
     // Sanity check: both widgets really traverse into their rewritten fetched loaders.
     expect(
@@ -1040,22 +1041,35 @@ describe("architecture & layer DAG invariants", () => {
     ).toEqual(["tests/a.test.ts", "tests/b.test.ts"]);
 
     // Invariant 8 synthetic detector checks:
-    // 1. Scoped edge rewrites redirect instruments.ts -> figures-fetched.ts while still exposing a rogue direct import.
-    const synthWidgetEdges = new Map<string, readonly string[]>([
-      ["src/mcp-app.ts", ["src/stage/instruments.ts", "src/sheet/helper.ts"]],
-      ["src/stage/instruments.ts", ["src/stage/figures-direct.ts"]],
-      ["src/stage/figures-direct.ts", ["src/stage/figures-whole.ts"]],
-      ["src/stage/figures-whole.ts", ["src/stage/figures/piano.ts"]],
-      ["src/stage/figures-fetched.ts", []],
-      ["src/sheet/helper.ts", ["src/stage/figures.ts"]],
-      ["src/stage/figures.ts", ["src/stage/figures/piano.ts"]],
-      ["src/stage/figures/piano.ts", []],
-      ["src/unrelated.ts", []],
+    // 1. Exact specifier rewrites redirect matching Vite `apart` spellings while exposing rogue/equivalent-path spellings.
+    const synthKnown = new Set([
+      "src/mcp-app.ts",
+      "src/strudel-app.ts",
+      "src/stage/instruments.ts",
+      "src/stage/figures-direct.ts",
+      "src/stage/figures-whole.ts",
+      "src/stage/figures-fetched.ts",
+      "src/stage/figures.ts",
+      "src/stage/figures/piano.ts",
+      "src/sheet/helper.ts",
+      "src/strudel/engine.ts",
+      "src/strudel/player.ts",
+      "src/strudel/fetched.ts",
     ]);
-    const synthRewritten = applyRuntimeEdgeRewrites(synthWidgetEdges, [
+    const synthSpecs = new Map<string, readonly string[]>([
+      ["src/mcp-app.ts", ["./stage/instruments.js", "./sheet/helper.js"]],
+      ["src/stage/instruments.ts", ["./figures-direct"]],
+      ["src/stage/figures-direct.ts", ["./figures-whole"]],
+      ["src/stage/figures-whole.ts", ["./figures/piano"]],
+      ["src/stage/figures-fetched.ts", []],
+      ["src/sheet/helper.ts", ["../stage/figures.js"]],
+      ["src/stage/figures.ts", ["./figures/piano.js"]],
+      ["src/stage/figures/piano.ts", []],
+    ]);
+    const synthRewritten = applyRuntimeEdgeRewrites(synthSpecs, synthKnown, [
       {
         from: "src/stage/instruments.ts",
-        replace: "src/stage/figures-direct.ts",
+        matchSpecifier: (spec) => /^\.\/figures-direct(?:\.[jt]s)?$/.test(spec),
         with: "src/stage/figures-fetched.ts",
       },
     ]);
@@ -1071,6 +1085,30 @@ describe("architecture & layer DAG invariants", () => {
           rel === "src/stage/figures-whole.ts",
       ),
     ).toEqual(["src/mcp-app.ts", "src/sheet/helper.ts", "src/stage/figures.ts"]);
+
+    // Equivalent-path spellings that Vite `apart` does NOT rewrite (`../stage/figures-direct`, `./player`) stay unrewritten and get caught.
+    const synthEquivSpecs = new Map<string, readonly string[]>([
+      ["src/mcp-app.ts", ["./stage/instruments.js"]],
+      ["src/stage/instruments.ts", ["../stage/figures-direct"]],
+      ["src/stage/figures-direct.ts", ["./figures-whole"]],
+      ["src/strudel-app.ts", ["./strudel/engine.js"]],
+      ["src/strudel/engine.ts", ["./player"]],
+      ["src/strudel/player.ts", []],
+    ]);
+    const synthEquivRewritten = applyRuntimeEdgeRewrites(synthEquivSpecs, synthKnown, [
+      {
+        from: "src/stage/instruments.ts",
+        matchSpecifier: (spec) => /^\.\/figures-direct(?:\.[jt]s)?$/.test(spec),
+        with: "src/stage/figures-fetched.ts",
+      },
+      {
+        from: "src/strudel/engine.ts",
+        matchSpecifier: (spec) => spec === "./player.js",
+        with: "src/strudel/fetched.ts",
+      },
+    ]);
+    expect(synthEquivRewritten.get("src/stage/instruments.ts")).toEqual(["src/stage/figures-direct.ts"]);
+    expect(synthEquivRewritten.get("src/strudel/engine.ts")).toEqual(["src/strudel/player.ts"]);
 
     // Also catches a non-rewritten direct import of figures-direct.ts or figures-whole.ts.
     expect(

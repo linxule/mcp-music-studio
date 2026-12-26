@@ -6,7 +6,7 @@ import type { Near } from "./camera";
 import { SLICE, another, lying, placing, type Place, type Slice } from "./ensemble";
 import type { Figure } from "./types";
 import { bowPose, inSpace, type Held } from "./hold";
-import { figureOf, figures, instrumentOf, type Instrument } from "./instruments";
+import { figureOf, figures, instrumentOf, madeWithinFigures, type Instrument } from "./instruments";
 import { add, cross, madeWithin, norm, scale, sub, type Part, type Vec3 } from "./solids";
 import type { Renderer, Thing } from "./ink/ink";
 import { meshing, type Mesh } from "./ink/mesh";
@@ -152,7 +152,9 @@ function turnedBy(face: number, outline: readonly Slice[]): Slice[] {
 
 /** Who plays on what, and where everybody stands in a picture of that shape. */
 export interface Seating { band: string; plays: Instrument[]; figures: { figure: Figure; key: string }[]; places: Place[]; rows: number; wide: number }
-const heldBy = (plays: Instrument, figure: Figure, sits: boolean, face = 0): Held => madeWithin(FAR, () => plays.hold(figure, { sits, face }));
+/** Applies `cm` tolerance to both the local `solids.ts` and the loaded Stage figures pack's `solids.ts`. */
+const within = <T>(cm: number, make: () => T): T => madeWithin(cm, () => madeWithinFigures(cm, make));
+const heldBy = (plays: Instrument, figure: Figure, sits: boolean, face = 0): Held => within(FAR, () => plays.hold(figure, { sits, face }));
 /** Makes everybody who has not been made yet, and finds their seats, one after another: it can be done while others play. `before`: who was here. The same band keeps its seats, whatever it plays, until the picture has quite another shape, or one of them has grown over another. */
 export function* seating(players: readonly Player[], wide: number, before?: Scene | null): Generator<void, Seating> {
   const plays = players.map(instrumentOf), figures: Seating["figures"] = [], outs: number[] = [], seen = players.map(() => [new Map<number, Slice[]>(), new Map<number, Slice[]>()] as const);
@@ -162,7 +164,7 @@ export function* seating(players: readonly Player[], wide: number, before?: Scen
     return mine.get(face) ?? mine.set(face, turnedBy(face, from(i, sits))).get(face)!;
   };
   for (const [i, player] of players.entries()) {
-    const { figure, key } = figures[i] = madeWithin(FAR, () => figureOf(player, "far"));
+    const { figure, key } = figures[i] = within(FAR, () => figureOf(player, "far"));
     outs[i] = figure.slide ? Math.ceil(Math.max(0, ...slidesOf(figure, player.notes).map((s) => s.at))) : 0;
     yield; yield* meshKept(key, () => figure.parts); yield; from(i, Boolean(plays[i]!.sits)); yield;
   }
@@ -246,7 +248,7 @@ export class Scene {
   /** The finer solids of a player somebody comes close to: at once, or one part after another. */
   refine(seat: Seat): void { atOnce(this.refining(seat)); }
   *refining(seat: Seat): Generator<void, void> {
-    const { figure } = madeWithin(FINE, () => figureOf(seat.player, "fine"));
+    const { figure } = within(FINE, () => figureOf(seat.player, "fine"));
     yield;
     this.things[seat.thing]!.fine = seat.fine = yield* meshKept(`${seat.key} fine`, () => figure.parts);
   }

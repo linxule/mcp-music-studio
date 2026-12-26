@@ -177,6 +177,10 @@ export class BandFigure {
     this.el.hidden = !on || !this.there;
   }
 
+  dispose(): void {
+    this.stage.dispose();
+  }
+
   /** The music has begun: do not wait for the next look. */
   wake(): void { if (this.stage.visible) this.stage.wake(); }
 }

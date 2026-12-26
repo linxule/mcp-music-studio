@@ -894,6 +894,206 @@ describe("JSON Schema validator <-> Zod v4 differential parity oracle", () => {
     expect(v.safeParse({ kind: "demo", score: 5, either: 2, exact: -1 }).success).toBe(true); // oneOf matched only maximum<=5
     expect(v.safeParse({ kind: "demo", score: 5, either: 2, exact: 10, tags: [""] }).success).toBe(false); // items minLength
   });
+
+  it("matches Zod v4 own __proto__ semantics on z.record (stripped) vs z.object().strict() (rejected)", () => {
+    const scoreValidator = createValidator<Record<string, unknown>>(generatedSchemas.setScoreSchema);
+    const scoreZod = STUDIO_ZOD_SCHEMAS.setScore;
+    const base = { abcNotation: "X:1\nK:C\nC", instanceId: "i1", expectedRevision: 0 };
+
+    for (const raw of [
+      '{"__proto__":null}',
+      '{"__proto__":"piano"}',
+      '{"__proto__":"piano","v1":"cello"}',
+    ]) {
+      const sample = { ...base, settings: { instruments: JSON.parse(raw) } };
+      const zRes = scoreZod.safeParse(sample);
+      const vRes = scoreValidator.safeParse(sample);
+      expect(vRes.success, `setScore record __proto__ mismatch for ${raw}`).toBe(zRes.success);
+      expect(vRes.success).toBe(true);
+      if (vRes.success && zRes.success) {
+        const zInst = ((zRes.data as { settings?: { instruments?: Record<string, string> } }).settings)?.instruments ?? {};
+        const vInst = (vRes.data.settings as { instruments?: Record<string, string> } | undefined)?.instruments ?? {};
+        expect(Object.keys(vInst)).toEqual(Object.keys(zInst));
+        expect(vInst).toEqual(zInst);
+      }
+    }
+
+    // Strict objects still reject own "__proto__" keys just like Zod v4.
+    const strictSample = Object.assign(JSON.parse('{"__proto__":null}'), base);
+    expect(scoreValidator.safeParse(strictSample).success).toBe(scoreZod.safeParse(strictSample).success);
+    expect(scoreValidator.safeParse(strictSample).success).toBe(false);
+  });
+});
+
+describe("MCP Apps wire-contract parity: initialize, notifications, -32602 envelopes, and cancellation", () => {
+  it("rejects invalid ui/initialize results without emitting ui/notifications/initialized (#1)", async () => {
+    for (const badResult of [
+      {},
+      { protocolVersion: LATEST_PROTOCOL_VERSION },
+      { protocolVersion: LATEST_PROTOCOL_VERSION, hostInfo: { name: "h" }, hostCapabilities: {}, hostContext: {} },
+      { protocolVersion: LATEST_PROTOCOL_VERSION, hostInfo: { name: "h", version: "1" }, hostCapabilities: {}, hostContext: { availableDisplayModes: "bad" } },
+    ]) {
+      const [tHost, tApp] = InMemoryTransport.createLinkedPair();
+      const sentByApp: Array<Record<string, unknown>> = [];
+      tHost.onmessage = (msg) => {
+        const rec = msg as Record<string, unknown>;
+        sentByApp.push(rec);
+        if (rec.method === "ui/initialize" && (typeof rec.id === "string" || typeof rec.id === "number")) {
+          void tHost.send({ jsonrpc: "2.0", id: rec.id, result: badResult });
+        }
+      };
+      await tHost.start();
+      const app = new App({ name: "View", version: "1.0.0" }, {}, { autoResize: false });
+      await expect(app.connect(tApp)).rejects.toThrow(/initialize|host/i);
+      expect(sentByApp.some((m) => m.method === "ui/notifications/initialized")).toBe(false);
+      await tHost.close();
+    }
+  });
+
+  it("rejects malformed incoming UI notifications via onerror without invoking handlers or mutating hostContext (#2)", async () => {
+    const { app } = await connectPair({
+      hostContext: { theme: "light", availableDisplayModes: ["inline", "fullscreen"] },
+    });
+    const dispatched: string[] = [];
+    const errors: string[] = [];
+    app.onerror = (e) => errors.push(e.message);
+    app.ontoolinput = () => dispatched.push("toolinput");
+    app.ontoolinputpartial = () => dispatched.push("toolinputpartial");
+    app.ontoolresult = () => dispatched.push("toolresult");
+    app.ontoolcancelled = () => dispatched.push("toolcancelled");
+    app.onhostcontextchanged = () => dispatched.push("hostcontextchanged");
+
+    // Inject raw malformed notifications directly onto the connected transport.
+    const transport = (app as unknown as { _transport: { onmessage?: (m: unknown) => void } })._transport;
+    for (const bad of [
+      { jsonrpc: "2.0", method: "ui/notifications/tool-input", params: { arguments: [] } },
+      { jsonrpc: "2.0", method: "ui/notifications/tool-input-partial", params: { arguments: null } },
+      { jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { content: "not-an-array" } },
+      { jsonrpc: "2.0", method: "ui/notifications/tool-cancelled", params: { reason: 42 } },
+      { jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: { availableDisplayModes: {} } },
+      { jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: { theme: "neon" } },
+    ]) {
+      transport.onmessage?.(bad);
+    }
+
+    expect(dispatched).toEqual([]);
+    expect(errors).toHaveLength(6);
+    expect(app.getHostContext()).toEqual({ theme: "light", availableDisplayModes: ["inline", "fullscreen"] });
+  });
+
+  it("returns JSON-RPC -32602 for malformed tools/list and tools/call envelopes (#3)", async () => {
+    const app = new App({ name: "View", version: "1.0.0" }, { tools: { listChanged: true } }, { autoResize: false });
+    const handler = vi.fn(async () => ({ content: [{ type: "text", text: "ok" }] }));
+    app.registerTool("demo", { inputSchema: { type: "object", properties: {} } }, handler);
+
+    const [tHost, tApp] = InMemoryTransport.createLinkedPair();
+    const replies: Array<{ id?: unknown; error?: { code: number; message: string }; result?: unknown }> = [];
+    const origSend = tApp.send.bind(tApp);
+    tApp.send = async (m) => {
+      replies.push(m as { id?: unknown; error?: { code: number; message: string }; result?: unknown });
+      return origSend(m);
+    };
+
+    const bridge = new AppBridge(null, { name: "Host", version: "1.0.0" }, {}, { hostContext: { theme: "light" } });
+    await bridge.connect(tHost);
+    await app.connect(tApp);
+    cleanups.push(async () => {
+      await app.close();
+      await bridge.close();
+    });
+    replies.length = 0;
+
+    for (const req of [
+      { jsonrpc: "2.0" as const, id: 201, method: "tools/list", params: { cursor: 123 } },
+      { jsonrpc: "2.0" as const, id: 202, method: "tools/call", params: {} },
+      { jsonrpc: "2.0" as const, id: 203, method: "tools/call", params: { name: "" } },
+      { jsonrpc: "2.0" as const, id: 204, method: "tools/call", params: { name: "demo", arguments: null } },
+      { jsonrpc: "2.0" as const, id: 205, method: "tools/call", params: { name: "demo", arguments: [] } },
+      { jsonrpc: "2.0" as const, id: 206, method: "tools/call", params: "not-an-object" },
+    ]) {
+      await tHost.send(req as unknown as Parameters<typeof tHost.send>[0]);
+    }
+    await vi.waitFor(() => expect(replies).toHaveLength(6));
+    expect(replies.map((r) => [r.id, r.error?.code])).toEqual([
+      [201, -32602],
+      [202, -32602],
+      [203, -32602],
+      [204, -32602],
+      [205, -32602],
+      [206, -32602],
+    ]);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("propagates bidirectional notifications/cancelled on outgoing timeout/abort and incoming tools/call cancel against real AppBridge (#4)", async () => {
+    const app = new App({ name: "View", version: "1.0.0" }, { tools: { listChanged: true } }, { autoResize: false });
+    let capturedSignal: AbortSignal | undefined;
+    let releaseHandler!: () => void;
+    app.registerTool("slow-tool", { inputSchema: { type: "object", properties: {} } }, async (_args, extra) => {
+      capturedSignal = extra.signal;
+      await new Promise<void>((resolve) => {
+        releaseHandler = resolve;
+      });
+      return { content: [{ type: "text", text: "late" }] };
+    });
+
+    const [tHost, tApp] = InMemoryTransport.createLinkedPair();
+    const sentByApp: Array<Record<string, unknown>> = [];
+    const origAppSend = tApp.send.bind(tApp);
+    tApp.send = async (m) => {
+      sentByApp.push(m as Record<string, unknown>);
+      return origAppSend(m);
+    };
+
+    const bridgeErrors: Error[] = [];
+    const bridge = new AppBridge(
+      null,
+      { name: "Host", version: "1.0.0" },
+      { openLinks: {} },
+      { hostContext: { theme: "light" } },
+    );
+    bridge.onerror = (e) => bridgeErrors.push(e);
+    bridge.onopenlink = async () => new Promise(() => {}); // intentionally hangs for timeout & abort tests
+
+    await bridge.connect(tHost);
+    await app.connect(tApp);
+    cleanups.push(async () => {
+      await app.close();
+      await bridge.close();
+    });
+    sentByApp.length = 0;
+
+    // (a) Outgoing timeout emits notifications/cancelled
+    await expect(app.openLink({ url: "https://example.com" }, { timeout: 25 })).rejects.toThrow(/timed out/i);
+    const timeoutCancel = sentByApp.find((m) => m.method === "notifications/cancelled");
+    expect(timeoutCancel).toBeDefined();
+    expect(typeof (timeoutCancel?.params as { requestId?: unknown })?.requestId).toBe("number");
+
+    // (b) Outgoing AbortSignal emits notifications/cancelled
+    sentByApp.length = 0;
+    const ac = new AbortController();
+    const abortPromise = app.openLink({ url: "https://example.com" }, { signal: ac.signal, timeout: 5000 });
+    ac.abort(new Error("user cancelled"));
+    await expect(abortPromise).rejects.toThrow(/user cancelled/);
+    expect(sentByApp.some((m) => m.method === "notifications/cancelled")).toBe(true);
+
+    // (c) Incoming tools/call cancelled by real AppBridge aborts extra.signal and suppresses late reply
+    sentByApp.length = 0;
+    const hostAc = new AbortController();
+    const callPromise = bridge.callTool({ name: "slow-tool", arguments: {} }, { signal: hostAc.signal });
+    await vi.waitFor(() => expect(capturedSignal).toBeDefined());
+    expect(capturedSignal!.aborted).toBe(false);
+
+    hostAc.abort(new Error("host cancelled"));
+    await expect(callPromise).rejects.toThrow();
+    await vi.waitFor(() => expect(capturedSignal!.aborted).toBe(true));
+
+    // Resolve handler after cancellation: must NOT send a late JSON-RPC response that triggers AppBridge.onerror.
+    releaseHandler();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(sentByApp.filter((m) => "result" in m || "error" in m)).toEqual([]);
+    expect(bridgeErrors).toEqual([]);
+  });
 });
 
 const builtWidgetsExist =

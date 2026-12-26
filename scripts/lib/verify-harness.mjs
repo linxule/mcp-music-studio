@@ -14,7 +14,16 @@ export const localWorkerNoise = (error, worker) => /127\.0\.0\.1|localhost/.test
 export const withStrudel = (page) => page.replace("</head>", () => `<script>${strudelFile().text}</script></head>`);
 /** Strudel as it was built: its name and what is in it. */
 export function strudelFile() {
-  const folder = new URL("../../dist/engine/", import.meta.url), [name] = readdirSync(folder);
+  const folder = new URL("../../dist/engine/", import.meta.url);
+  const name = readdirSync(folder).find((entry) => /^strudel-.*\.js$/.test(entry));
+  if (!name) throw new Error("No built strudel-*.js found in dist/engine/");
+  return { name, text: readFileSync(new URL(name, folder), "utf8") };
+}
+/** Stage figures as they were built: their name and what is in them. */
+export function stageFiguresFile() {
+  const folder = new URL("../../dist/engine/", import.meta.url);
+  const name = readdirSync(folder).find((entry) => /^stage-figures-.*\.js$/.test(entry));
+  if (!name) throw new Error("No built stage-figures-*.js found in dist/engine/");
   return { name, text: readFileSync(new URL(name, folder), "utf8") };
 }
 

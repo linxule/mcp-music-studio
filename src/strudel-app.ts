@@ -1221,6 +1221,7 @@ app.onteardown = () => {
     void engine?.dispose();
     stopGestureUnlock();
     stage.stop();
+    band.dispose();
     lanes.dispose();
     removeDrawLayers();
     watchedAudioContext?.removeEventListener("statechange", syncAudioState);

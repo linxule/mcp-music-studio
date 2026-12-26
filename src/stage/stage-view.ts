@@ -357,7 +357,15 @@ export class StageView {
       if (!wanted()) return;
       // Before an empty stage somebody waits: what draws gets ready first, for the chip can do that while they are made.
       if (waited()) this.picture.prepare();
-      if (!(await ensureStageFigures()) || !wanted()) return;
+      if (!(await ensureStageFigures())) {
+        if (wanted()) {
+          coming.failed = true;
+          this.caption();
+        }
+        return;
+      }
+      if (!wanted()) return;
+      coming.failed = false;
       if (coming.pending) {
         coming.signature = this.signatureOf(coming.title, coming.players);
         coming.pending = false;
@@ -370,8 +378,9 @@ export class StageView {
     }
   }
   /** Who has been called and is not there yet, and what those who were here are called by then. */
-  private coming: { players: readonly Player[]; title: string; signature: string; pending?: boolean; seated?: Seating } | null = null;
+  private coming: { players: readonly Player[]; title: string; signature: string; pending?: boolean; failed?: boolean; seated?: Seating } | null = null;
   private making = false;
+  private pendingJoin: string | null = null;
   private title = "";
   private renamed: ReadonlyMap<string, string> | undefined;
 
@@ -412,6 +421,11 @@ export class StageView {
     this.letters();
     this.turned();
     this.warmWindow();
+    if (this.pendingJoin !== null) {
+      const wantJoin = now?.get(this.pendingJoin) ?? this.pendingJoin;
+      this.pendingJoin = null;
+      if (this.visible && this.seatOf(wantJoin)) this.setJoined(wantJoin);
+    }
   }
 
   get visible(): boolean {
@@ -423,6 +437,7 @@ export class StageView {
     if (on === this.visible) return;
     this.room.hidden = !on;
     if (on) {
+      if (this.coming?.failed) this.coming.failed = false;
       if (!stageFiguresReady()) prepareStageFigures();
       if (this.coming && !this.seats.length && !this.making) void this.make(this.coming);
       this.caption();
@@ -436,6 +451,20 @@ export class StageView {
       this.setJoined(null);
       this.releaseAll();
     }
+  }
+
+  /** Stop animation, cancel any pending deferred figure work, and detach observers on widget teardown. */
+  dispose(): void {
+    this.coming = null;
+    this.renamed = undefined;
+    this.pendingJoin = null;
+    this.making = false;
+    clearTimeout(this.noticeTimer);
+    this.setVisible(false);
+    this.rest();
+    this.picture.leave();
+    this.releaseAll();
+    this.sized?.disconnect();
   }
 
   // ---------------------------------------------------------------------------
@@ -579,7 +608,7 @@ export class StageView {
     // As wide as they are there, where nobody says whose they are unless they are alone. Measured where they stand: a menu that is open must not be taken off the page.
     const wide = (item: HTMLElement) => (items.length > 1 ? ([...item.children] as HTMLElement[]).filter((it) => !it.classList.contains("whose")).reduce((sum, it) => sum + it.offsetWidth, 0) : item.offsetWidth), half = (item: HTMLElement) => (wide(item) + APART_PX) / 2;
     const feet = items.map((item) => ({ item, half: half(item), player: item.dataset.who!, stood: null }));
-    const under = this.visible && this.stays() && items.length > 0 && (!edge || sideBySide(feet.map(({ half }) => ({ half, at: 0 })), edge) !== null);
+    const under = this.visible && !this.coming?.failed && this.stays() && items.length > 0 && (!edge || sideBySide(feet.map(({ half }) => ({ half, at: 0 })), edge) !== null);
     if (under !== this.who.classList.contains("under")) {
       this.who.classList.toggle("under", under);
       if (under) this.room.append(this.who);
@@ -1019,8 +1048,16 @@ export class StageView {
   /** Take over `id`'s part, or hand it back (null). */
   setJoined(id: string | null): void {
     this.arrive();
+    if (id === null) {
+      this.pendingJoin = null;
+    } else if (!this.seats.length && this.coming && !stageFiguresReady()) {
+      const incoming = this.coming.players.find((p) => p.id === id);
+      if (incoming && (this.host.canJoin?.(incoming) ?? true)) this.pendingJoin = id;
+      return;
+    }
     const placed = id ? this.seatOf(id) : undefined;
     if (id && (!placed || !(this.host.canJoin?.(placed.player) ?? true))) return;
+    this.pendingJoin = null;
     if (id === this.joined) return;
     this.releaseAll();
     this.joined = this.picture.yours = id;
@@ -1047,7 +1084,8 @@ export class StageView {
   /** You take over the part of whoever is close, or of the first who can be joined; or hand it back. */
   playAlong(on: boolean): void {
     const can = (seat: Seat | undefined) => (seat && (this.host.canJoin?.(seat.player) ?? true) ? seat.player.id : null);
-    this.setJoined(on ? can(this.focused()) ?? this.seats.map(can).find(Boolean) ?? null : null);
+    const incoming = !this.seats.length ? this.here.find((p) => this.host.canJoin?.(p) ?? true)?.id ?? null : null;
+    this.setJoined(on ? can(this.focused()) ?? this.seats.map(can).find(Boolean) ?? incoming : null);
   }
 
   /** Each mapped key of the joined keyboard carries the character the user's own keyboard prints there. */

@@ -26,7 +26,11 @@ const COMPANY_MS = 5000;
 const PATIENCE_MS = 60_000;
 
 /** False when it could not be fetched, or does not match its sha384 digest. */
-function fetched(src: string, integrity: string): Promise<boolean> {
+function fetched(
+  src: string,
+  integrity: string,
+  activeScripts: Set<HTMLScriptElement>,
+): Promise<boolean> {
   return new Promise((resolve) => {
     const script = Object.assign(document.createElement("script"), {
       src,
@@ -34,7 +38,9 @@ function fetched(src: string, integrity: string): Promise<boolean> {
       crossOrigin: "anonymous",
       async: true,
     });
+    activeScripts.add(script);
     const done = (ok: boolean) => () => {
+      activeScripts.delete(script);
       script.remove();
       resolve(ok);
     };
@@ -57,19 +63,35 @@ export function createVerifiedScriptLoader<T>(spec: VerifiedScriptSpec): Verifie
       let asked = 0;
       let failed = 0;
       let settled = false;
+      const activeScripts = new Set<HTMLScriptElement>();
+      const timers = new Set<ReturnType<typeof setTimeout>>();
+      let loadListener: (() => void) | null = null;
       const finish = (fn: () => void) => {
         if (settled) return;
         settled = true;
         clearTimeout(patience);
+        for (const t of timers) clearTimeout(t);
+        timers.clear();
+        if (loadListener && typeof removeEventListener === "function") {
+          removeEventListener("load", loadListener);
+        }
+        loadListener = null;
+        for (const script of activeScripts) script.remove();
+        activeScripts.clear();
         fn();
       };
       const next = () => {
         if (settled) return;
         const src = sources[asked++];
         if (src === undefined) return;
-        const company = setTimeout(next, COMPANY_MS);
-        void fetched(src, spec.integrity).then((ok) => {
+        const company = setTimeout(() => {
+          timers.delete(company);
+          next();
+        }, COMPANY_MS);
+        timers.add(company);
+        void fetched(src, spec.integrity, activeScripts).then((ok) => {
           clearTimeout(company);
+          timers.delete(company);
           const value = peek();
           if (ok && value !== undefined) return finish(() => resolve(value));
           if (++failed === sources.length) {
@@ -87,7 +109,10 @@ export function createVerifiedScriptLoader<T>(spec: VerifiedScriptSpec): Verifie
       };
       // A script that nobody answers for would hold back the page's own `load`, and with it a host that waits for that.
       if (document.readyState === "complete") next();
-      else addEventListener("load", next, { once: true });
+      else {
+        loadListener = next;
+        addEventListener("load", next, { once: true });
+      }
       const patience = setTimeout(
         () => finish(() => reject(new Error(`${spec.label} did not come within a minute`))),
         PATIENCE_MS,

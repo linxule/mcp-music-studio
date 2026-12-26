@@ -113,18 +113,29 @@ function codePointLength(str: string): number {
   return count;
 }
 
-function checkNode(root: JsonSchema, node: JsonSchema, value: unknown, path: string, depth: number): string | null {
+interface CheckState {
+  stripProto: boolean;
+}
+
+function checkNode(
+  root: JsonSchema,
+  node: JsonSchema,
+  value: unknown,
+  path: string,
+  depth: number,
+  state: CheckState,
+): string | null {
   if (depth > 64) return fmt(path, "Schema recursion limit exceeded");
   if (node.$ref !== undefined) {
     const target = resolveRef(root, node.$ref);
     if (!target) return fmt(path, `Unresolved schema reference "${node.$ref}"`);
-    return checkNode(root, target, value, path, depth + 1);
+    return checkNode(root, target, value, path, depth + 1, state);
   }
 
   if (node.anyOf) {
     let firstErr: string | null = null;
     for (const branch of node.anyOf) {
-      const err = checkNode(root, branch, value, path, depth + 1);
+      const err = checkNode(root, branch, value, path, depth + 1, state);
       if (err === null) return null;
       if (firstErr === null) firstErr = err;
     }
@@ -135,7 +146,7 @@ function checkNode(root: JsonSchema, node: JsonSchema, value: unknown, path: str
     let matches = 0;
     let firstErr: string | null = null;
     for (const branch of node.oneOf) {
-      const err = checkNode(root, branch, value, path, depth + 1);
+      const err = checkNode(root, branch, value, path, depth + 1, state);
       if (err === null) matches++;
       else if (firstErr === null) firstErr = err;
     }
@@ -200,7 +211,7 @@ function checkNode(root: JsonSchema, node: JsonSchema, value: unknown, path: str
     }
     if (node.items) {
       for (let i = 0; i < value.length; i++) {
-        const err = checkNode(root, node.items, value[i], path ? `${path}[${i}]` : `[${i}]`, depth + 1);
+        const err = checkNode(root, node.items, value[i], path ? `${path}[${i}]` : `[${i}]`, depth + 1, state);
         if (err !== null) return err;
       }
     }
@@ -220,9 +231,14 @@ function checkNode(root: JsonSchema, node: JsonSchema, value: unknown, path: str
     }
 
     for (const key of Object.keys(obj)) {
+      // Match Zod v4 `z.record` semantics: ignore and strip own `"__proto__"` keys.
+      if (isRecordSchema && key === "__proto__") {
+        state.stripProto = true;
+        continue;
+      }
       const keyPath = path ? `${path}.${key}` : key;
       if (node.propertyNames) {
-        const keyErr = checkNode(root, node.propertyNames, key, keyPath, depth + 1);
+        const keyErr = checkNode(root, node.propertyNames, key, keyPath, depth + 1, state);
         if (keyErr !== null) return keyErr;
       }
       if (props && own.call(props, key)) {
@@ -230,12 +246,12 @@ function checkNode(root: JsonSchema, node: JsonSchema, value: unknown, path: str
         // Match Zod v4 `.optional()` semantics: a known optional property set to
         // `undefined` is valid, while a required property or unknown strict key is not.
         if (propVal === undefined && !reqSet?.has(key)) continue;
-        const propErr = checkNode(root, props[key]!, propVal, keyPath, depth + 1);
+        const propErr = checkNode(root, props[key]!, propVal, keyPath, depth + 1, state);
         if (propErr !== null) return propErr;
       } else if (node.additionalProperties === false) {
         return fmt(path, `Unrecognized key: "${key}"`);
       } else if (node.additionalProperties && typeof node.additionalProperties === "object") {
-        const addErr = checkNode(root, node.additionalProperties, obj[key], keyPath, depth + 1);
+        const addErr = checkNode(root, node.additionalProperties, obj[key], keyPath, depth + 1, state);
         if (addErr !== null) return addErr;
       }
     }
@@ -244,18 +260,82 @@ function checkNode(root: JsonSchema, node: JsonSchema, value: unknown, path: str
   return null;
 }
 
+/** Copy-on-write strip of own `"__proto__"` keys from validated `z.record` nodes (only runs when one was encountered). */
+function stripRecordProto(root: JsonSchema, node: JsonSchema, value: unknown, depth: number): unknown {
+  if (depth > 64 || value === null || typeof value !== "object") return value;
+  if (node.$ref !== undefined) {
+    const target = resolveRef(root, node.$ref);
+    return target ? stripRecordProto(root, target, value, depth + 1) : value;
+  }
+  if (node.anyOf) {
+    for (const branch of node.anyOf) {
+      if (checkNode(root, branch, value, "", depth + 1, { stripProto: false }) === null) {
+        return stripRecordProto(root, branch, value, depth + 1);
+      }
+    }
+    return value;
+  }
+  if (node.oneOf) {
+    for (const branch of node.oneOf) {
+      if (checkNode(root, branch, value, "", depth + 1, { stripProto: false }) === null) {
+        return stripRecordProto(root, branch, value, depth + 1);
+      }
+    }
+    return value;
+  }
+  if (Array.isArray(value)) {
+    if (!node.items) return value;
+    let changed = false;
+    const out = value.map((item) => {
+      const next = stripRecordProto(root, node.items!, item, depth + 1);
+      if (next !== item) changed = true;
+      return next;
+    });
+    return changed ? out : value;
+  }
+  const obj = value as Record<string, unknown>;
+  const isRecordSchema = node.propertyNames !== undefined && node.properties === undefined;
+  const props = node.properties;
+  const addSchema =
+    node.additionalProperties && typeof node.additionalProperties === "object"
+      ? node.additionalProperties
+      : undefined;
+  let changed = false;
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(obj)) {
+    if (isRecordSchema && key === "__proto__") {
+      changed = true;
+      continue;
+    }
+    const raw = obj[key];
+    let next = raw;
+    if (props && own.call(props, key)) {
+      next = stripRecordProto(root, props[key]!, raw, depth + 1);
+    } else if (addSchema) {
+      next = stripRecordProto(root, addSchema, raw, depth + 1);
+    }
+    if (next !== raw) changed = true;
+    Object.defineProperty(out, key, { value: next, enumerable: true, writable: true, configurable: true });
+  }
+  return changed ? out : value;
+}
+
 export function createValidator<T = unknown>(schema: JsonSchema): SchemaValidator<T> {
   return {
     schema,
     safeParse(value: unknown) {
-      const error = checkNode(schema, schema, value, "", 0);
+      const state: CheckState = { stripProto: false };
+      const error = checkNode(schema, schema, value, "", 0, state);
       if (error !== null) return { success: false, error: new Error(error) };
-      return { success: true, data: value as T };
+      const data = state.stripProto ? stripRecordProto(schema, schema, value, 0) : value;
+      return { success: true, data: data as T };
     },
     parse(value: unknown): T {
-      const error = checkNode(schema, schema, value, "", 0);
+      const state: CheckState = { stripProto: false };
+      const error = checkNode(schema, schema, value, "", 0, state);
       if (error !== null) throw new Error(error);
-      return value as T;
+      const data = state.stripProto ? stripRecordProto(schema, schema, value, 0) : value;
+      return data as T;
     },
   };
 }

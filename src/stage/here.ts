@@ -9,4 +9,5 @@ export interface StageFiguresPack {
   readonly sections: readonly number[];
   readonly sectionOf: (low: number, high: number, called?: number | null) => string;
   readonly brassOf: (low: number, high: number) => "trumpet" | "trombone";
+  readonly madeWithin: <T>(cm: number, make: () => T) => T;
 }
