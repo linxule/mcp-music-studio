@@ -112,13 +112,72 @@ describe("a recording as a sound", () => {
 class Buffer { readonly data: Float32Array[]; constructor(readonly numberOfChannels: number, readonly length: number, readonly sampleRate: number) { this.data = Array.from({ length: numberOfChannels }, () => new Float32Array(length)); } get duration() { return this.length / this.sampleRate; } getChannelData(c: number) { return this.data[c]!; } copyToChannel(from: Float32Array, c: number) { this.data[c]!.set(from); } }
 const wood = (seconds = 0.5) => { const b = new Buffer(1, Math.round(seconds * RATE), RATE); b.data[0]!.set(pluck(60, seconds)); return b as unknown as AudioBuffer; };
 Object.assign(globalThis, { AudioBuffer: globalThis.AudioBuffer ?? Buffer });
-function own(keep: Keep | null = null) {
+function own(
+  keep: Keep | null = null,
+  options?: { createBuffer?: (c: number, l: number, r: number) => Buffer },
+) {
   const registered = new Map<string, Instrument>();
-  const context = { createBuffer: (c: number, l: number, r: number) => new Buffer(c, l, r), decodeAudioData: async () => { throw new Error("no"); } } as unknown as BaseAudioContext;
+  const context = {
+    createBuffer: options?.createBuffer ?? ((c: number, l: number, r: number) => new Buffer(c, l, r)),
+    decodeAudioData: async () => { throw new Error("no"); },
+  } as unknown as BaseAudioContext;
   const sounds = new OwnSounds({ register: (name, it) => { expect(registered.has(name), `${name} registered twice`).toBe(false); registered.set(name, it); }, shaping: {} as never, context: () => context, keep });
   return { sounds, registered };
 }
-const memory = (): Keep & { kept: Map<string, Kept> } => { const kept = new Map<string, Kept>(); return { kept, all: async () => [...kept.values()], put: async (s) => void kept.set(s.name, structuredClone(s)), delete: async (n) => void kept.delete(n) }; };
+const memory = (): Keep & { kept: Map<string, Kept> } => { const kept = new Map<string, Kept>(); return { kept, all: async () => [...kept.values()].map((s) => structuredClone(s)), put: async (s) => void kept.set(s.name, structuredClone(s)), delete: async (n) => void kept.delete(n) }; };
+
+type KeepMode = "ok" | "reject" | "throw" | "hang";
+interface BackingKeep extends Keep {
+  kept: Map<string, Kept>;
+  allMode: KeepMode;
+  putMode: KeepMode;
+  deleteMode: KeepMode;
+  firstAllMode?: KeepMode;
+  allCalls: number;
+  putCalls: number;
+  deleteCalls: number;
+}
+/** Real backing `Map`-based `Keep` with controllable failure/hang modes and call counts. */
+function backingKeep(
+  kept = new Map<string, Kept>(),
+  modes: Partial<Pick<BackingKeep, "allMode" | "putMode" | "deleteMode" | "firstAllMode">> = {},
+): BackingKeep {
+  const store: BackingKeep = {
+    kept,
+    allMode: modes.allMode ?? "ok",
+    putMode: modes.putMode ?? "ok",
+    deleteMode: modes.deleteMode ?? "ok",
+    firstAllMode: modes.firstAllMode,
+    allCalls: 0,
+    putCalls: 0,
+    deleteCalls: 0,
+    all() {
+      store.allCalls++;
+      const mode = store.allCalls === 1 && store.firstAllMode ? store.firstAllMode : store.allMode;
+      if (mode === "throw") throw new Error("blocked");
+      if (mode === "reject") return Promise.reject(new Error("blocked"));
+      if (mode === "hang") return new Promise<Kept[]>(() => {});
+      return Promise.resolve([...kept.values()].map((s) => structuredClone(s)));
+    },
+    put(sound) {
+      store.putCalls++;
+      if (store.putMode === "throw") throw new Error("full");
+      if (store.putMode === "reject") return Promise.reject(new Error("full"));
+      if (store.putMode === "hang") return new Promise<void>(() => {});
+      kept.set(sound.name, structuredClone(sound));
+      return Promise.resolve();
+    },
+    delete(name) {
+      store.deleteCalls++;
+      if (store.deleteMode === "throw") throw new Error("blocked");
+      if (store.deleteMode === "reject") return Promise.reject(new Error("blocked"));
+      if (store.deleteMode === "hang") return new Promise<void>(() => {});
+      kept.delete(name);
+      return Promise.resolve();
+    },
+  };
+  return store;
+}
 
 describe("sounds of one's own", () => {
   it("have names that say whose they are, and never the same twice", () => {
@@ -233,39 +292,25 @@ describe("sounds of one's own", () => {
     expect(thirdAllCalls).toBe(1);
   });
 
-  describe("R4 & R5: unreadable or hanging storage never overwrites kept sounds or hangs memory operations", () => {
+  describe("R4, R5, S2 & S3: unreadable or hanging storage never overwrites or deletes kept sounds", () => {
     afterEach(() => {
       vi.useRealTimers();
     });
 
-    it("R4: never overwrites stored mine when first keep.all() fails and later calls work", async () => {
+    it("R4 & S2: failed keep.all() never overwrites or deletes stored mine, while a healthy remove() deletes it", async () => {
       const backing = memory();
       const seed = own(backing);
       await seed.sounds.add("door.wav", wood(0.5), "file");
       const originalChannels = backing.kept.get("mine")!.channels.map((c) => Int16Array.from(c));
 
       for (const failMode of ["reject", "throw"] as const) {
-        let allCalls = 0;
-        let putCalls = 0;
-        const deleted: string[] = [];
-        const flakyKeep: Keep = {
-          all: () => {
-            allCalls++;
-            if (allCalls === 1) {
-              if (failMode === "throw") throw new Error("blocked");
-              return Promise.reject(new Error("blocked"));
-            }
-            return backing.all();
-          },
-          put: async (s) => { putCalls++; return backing.put(s); },
-          delete: async (n) => { deleted.push(n); },
-        };
+        const flakyKeep = backingKeep(backing.kept, { firstAllMode: failMode });
 
         // Call add() directly (triggering restore()) without an explicit prior restore().
         const next = own(flakyKeep);
         const bell = await next.sounds.add("bell.wav", wood(0.7), "file");
         expect(bell).toMatchObject({ name: "mine", title: "bell.wav", kept: false });
-        expect(putCalls).toBe(0);
+        expect(flakyKeep.putCalls).toBe(0);
         expect(next.sounds.has("mine")).toBe(true);
         expect(next.sounds.list().map(({ name, title }) => [name, title])).toEqual([["mine", "bell.wav"]]);
         expect(next.sounds.take("mine")?.buffer.length).toBeGreaterThan(0);
@@ -273,84 +318,83 @@ describe("sounds of one's own", () => {
         // Subsequent add() also stays in memory only and never calls keep.put().
         const chime = await next.sounds.add("chime.wav", wood(0.4), "file");
         expect(chime).toMatchObject({ name: "my_chime", title: "chime.wav", kept: false });
-        expect(putCalls).toBe(0);
+        expect(flakyKeep.putCalls).toBe(0);
 
         // Backing storage still holds the original door.wav completely intact.
         expect(backing.kept.get("mine")?.title).toBe("door.wav");
         expect([...backing.kept.get("mine")!.channels[0]!]).toEqual([...originalChannels[0]!]);
 
-        // remove() removes from memory and forwards the explicit delete for that name.
+        // S2: removing the memory-only `mine` skips storage delete so the kept `mine` stays intact.
         await next.sounds.remove("mine");
         expect(next.sounds.has("mine")).toBe(false);
         expect(next.sounds.list().map((s) => s.name)).toEqual(["my_chime"]);
-        expect(deleted).toEqual(["mine"]);
+        expect(flakyKeep.deleteCalls).toBe(0);
+        expect(backing.kept.get("mine")?.title).toBe("door.wav");
+        expect([...backing.kept.get("mine")!.channels[0]!]).toEqual([...originalChannels[0]!]);
       }
+
+      // Healthy (readable) remove() DOES delete from the backing Map.
+      const healthyKeep = backingKeep(backing.kept);
+      const healthy = own(healthyKeep);
+      expect((await healthy.sounds.restore()).map(({ name, title }) => [name, title])).toEqual([["mine", "door.wav"]]);
+      await healthy.sounds.remove("mine");
+      expect(healthy.sounds.has("mine")).toBe(false);
+      expect(healthyKeep.deleteCalls).toBe(1);
+      expect(backing.kept.has("mine")).toBe(false);
     });
 
-    it("R5: bounds hanging all()/put()/delete() with KEEP_WAIT_MS so add() and remove() finish in memory", async () => {
+    it("R5 & S2: bounds hanging all() with KEEP_WAIT_MS and skips storage delete while unreadable", async () => {
       vi.useFakeTimers();
-      let putCalls = 0;
-      let deleteCalls = 0;
-      const neverSettlingKeep: Keep = {
-        all: () => new Promise<Kept[]>(() => {}),
-        put: () => { putCalls++; return new Promise<void>(() => {}); },
-        delete: () => { deleteCalls++; return new Promise<void>(() => {}); },
-      };
+      const backing = memory();
+      const seed = own(backing);
+      await seed.sounds.add("door.wav", wood(0.5), "file");
+      const originalChannels = backing.kept.get("mine")!.channels.map((c) => Int16Array.from(c));
 
-      const { sounds } = own(neverSettlingKeep);
+      const hungKeep = backingKeep(backing.kept, { allMode: "hang" });
+      const { sounds } = own(hungKeep);
       let added: (Awaited<ReturnType<OwnSounds["add"]>>) | undefined;
-      void sounds.add("door.wav", wood(0.5), "file").then((result) => { added = result; });
+      void sounds.add("bell.wav", wood(0.6), "file").then((result) => { added = result; });
 
       await vi.advanceTimersByTimeAsync(KEEP_WAIT_MS - 1);
       expect(added).toBeUndefined();
 
       await vi.advanceTimersByTimeAsync(1);
       expect(added).toBeDefined();
-      expect(added).toMatchObject({ name: "mine", title: "door.wav", kept: false });
-      expect(putCalls).toBe(0);
+      expect(added).toMatchObject({ name: "mine", title: "bell.wav", kept: false });
+      expect(hungKeep.putCalls).toBe(0);
       expect(sounds.has("mine")).toBe(true);
-      expect(sounds.list().map(({ name, title }) => [name, title])).toEqual([["mine", "door.wav"]]);
+      expect(sounds.list().map(({ name, title }) => [name, title])).toEqual([["mine", "bell.wav"]]);
       expect(sounds.take("mine")?.buffer.length).toBeGreaterThan(0);
 
       // A second add() does not pay another restore timeout because restore() already settled as unreadable.
       let secondAdded: (Awaited<ReturnType<OwnSounds["add"]>>) | undefined;
-      void sounds.add("bell.wav", wood(0.4), "file").then((result) => { secondAdded = result; });
+      void sounds.add("chime.wav", wood(0.4), "file").then((result) => { secondAdded = result; });
       await vi.advanceTimersByTimeAsync(0);
-      expect(secondAdded).toMatchObject({ name: "my_bell", kept: false });
-      expect(putCalls).toBe(0);
+      expect(secondAdded).toMatchObject({ name: "my_chime", kept: false });
+      expect(hungKeep.putCalls).toBe(0);
 
-      // remove() removes from memory immediately, then resolves after the bounded storage delete.
+      // S2: remove() drops from memory immediately, skips storage delete while unreadable, and leaves kept `mine` intact.
       let removed = false;
       void sounds.remove("mine").then(() => { removed = true; });
       expect(sounds.has("mine")).toBe(false);
-      expect(sounds.list().map((s) => s.name)).toEqual(["my_bell"]);
-      expect(deleteCalls).toBe(1);
-      expect(removed).toBe(false);
-
-      await vi.advanceTimersByTimeAsync(KEEP_WAIT_MS - 1);
-      expect(removed).toBe(false);
-
-      await vi.advanceTimersByTimeAsync(1);
+      expect(sounds.list().map((s) => s.name)).toEqual(["my_chime"]);
+      await vi.advanceTimersByTimeAsync(0);
       expect(removed).toBe(true);
-      expect(sounds.has("mine")).toBe(false);
+      expect(hungKeep.deleteCalls).toBe(0);
+      expect(backing.kept.get("mine")?.title).toBe("door.wav");
+      expect([...backing.kept.get("mine")!.channels[0]!]).toEqual([...originalChannels[0]!]);
     });
 
-    it("R5: bounds hanging put() and delete() even when all() succeeds quickly", async () => {
+    it("R5: bounds hanging put() and delete() when all() succeeds quickly", async () => {
       vi.useFakeTimers();
-      let putCalls = 0;
-      let deleteCalls = 0;
-      const slowWriteKeep: Keep = {
-        all: async () => [],
-        put: () => { putCalls++; return new Promise<void>(() => {}); },
-        delete: () => { deleteCalls++; return new Promise<void>(() => {}); },
-      };
+      const slowWriteKeep = backingKeep(new Map(), { allMode: "ok", putMode: "hang", deleteMode: "hang" });
 
       const { sounds } = own(slowWriteKeep);
       let added: (Awaited<ReturnType<OwnSounds["add"]>>) | undefined;
       void sounds.add("door.wav", wood(0.5), "file").then((result) => { added = result; });
 
       await vi.advanceTimersByTimeAsync(KEEP_WAIT_MS - 1);
-      expect(putCalls).toBe(1);
+      expect(slowWriteKeep.putCalls).toBe(1);
       expect(added).toBeUndefined();
       // Sound is already held in memory while put() is pending.
       expect(sounds.has("mine")).toBe(true);
@@ -362,8 +406,11 @@ describe("sounds of one's own", () => {
       let removed = false;
       void sounds.remove("mine").then(() => { removed = true; });
       expect(sounds.has("mine")).toBe(false);
-      expect(deleteCalls).toBe(1);
-      await vi.advanceTimersByTimeAsync(KEEP_WAIT_MS);
+      expect(slowWriteKeep.deleteCalls).toBe(1);
+      expect(removed).toBe(false);
+      await vi.advanceTimersByTimeAsync(KEEP_WAIT_MS - 1);
+      expect(removed).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
       expect(removed).toBe(true);
     });
 
@@ -373,14 +420,15 @@ describe("sounds of one's own", () => {
       const seed = own(backing);
       await seed.sounds.add("door.wav", wood(0.5), "file");
       const savedDoor = (await backing.all())[0]!;
+      const originalChannels = savedDoor.channels.map((c) => Int16Array.from(c));
 
-      // Late resolve after timeout: must not overwrite in-memory bell or unlock keep.put().
+      // Late resolve after timeout: must not overwrite or delete stored door.wav, nor unlock keep.put().
       let finishLate!: (items: Kept[]) => void;
-      let putCalls = 0;
+      const lateBacking = backingKeep(backing.kept);
       const lateResolveKeep: Keep = {
         all: () => new Promise<Kept[]>((resolve) => { finishLate = resolve; }),
-        put: async () => { putCalls++; },
-        delete: async () => {},
+        put: (s) => lateBacking.put(s),
+        delete: (n) => lateBacking.delete(n),
       };
       const first = own(lateResolveKeep);
       const pRestore = first.sounds.restore();
@@ -389,21 +437,25 @@ describe("sounds of one's own", () => {
 
       const bell = await first.sounds.add("bell.wav", wood(0.6), "file");
       expect(bell).toMatchObject({ name: "mine", title: "bell.wav", kept: false });
-      expect(putCalls).toBe(0);
+      expect(lateBacking.putCalls).toBe(0);
 
       finishLate([savedDoor]);
       await vi.advanceTimersByTimeAsync(0);
       expect(first.sounds.list().map(({ name, title }) => [name, title])).toEqual([["mine", "bell.wav"]]);
       const chime = await first.sounds.add("chime.wav", wood(0.3), "file");
       expect(chime.kept).toBe(false);
-      expect(putCalls).toBe(0);
+      expect(lateBacking.putCalls).toBe(0);
+      await first.sounds.remove("mine");
+      expect(lateBacking.deleteCalls).toBe(0);
+      expect(backing.kept.get("mine")?.title).toBe("door.wav");
+      expect([...backing.kept.get("mine")!.channels[0]!]).toEqual([...originalChannels[0]!]);
 
       // Late reject after timeout: must not emit an unhandled rejection.
       let rejectLate!: (err: Error) => void;
       const lateRejectKeep: Keep = {
         all: () => new Promise<Kept[]>((_, reject) => { rejectLate = reject; }),
-        put: async () => {},
-        delete: async () => {},
+        put: (s) => lateBacking.put(s),
+        delete: (n) => lateBacking.delete(n),
       };
       const second = own(lateRejectKeep);
       const pLate = second.sounds.restore();
@@ -429,6 +481,86 @@ describe("sounds of one's own", () => {
       expect(restored.map((s) => s.name)).toEqual(["my_bell"]);
       expect(third.sounds.has("mine")).toBe(false);
       expect(third.sounds.has("my_bell")).toBe(true);
+    });
+
+    it("S3: an individual kept entry failing restore() never gets overwritten or deleted, while other kept sounds restore and play", async () => {
+      const cases: Array<{
+        label: string;
+        corrupt(mine: Kept): void;
+        createBuffer?: (c: number, l: number, r: number) => Buffer;
+      }> = [
+        {
+          label: "createBuffer throws on stored mine",
+          corrupt(mine) {
+            mine.rate = 999_999; // outside Web Audio's supported sample rate range
+          },
+          createBuffer(c, l, r) {
+            if (r > 768_000) throw new RangeError("unsupported sample rate");
+            return new Buffer(c, l, r);
+          },
+        },
+        {
+          label: "copyToChannel throws on mismatched stereo channels",
+          corrupt(mine) {
+            const ch0 = mine.channels[0]!;
+            mine.channels = [ch0, new Int16Array(ch0.length + 16).fill(1234)];
+          },
+        },
+        {
+          label: "empty channels array",
+          corrupt(mine) {
+            mine.channels = [];
+          },
+        },
+      ];
+
+      for (const { label, corrupt, createBuffer } of cases) {
+        const backing = memory();
+        const seed = own(backing);
+        await seed.sounds.add("door.wav", wood(0.5), "file");
+        await seed.sounds.add("bell.wav", wood(0.7), "file");
+        const bellWave = Float32Array.from(seed.sounds.take("my_bell")!.buffer.getChannelData(0));
+
+        const storedMine = backing.kept.get("mine")!;
+        corrupt(storedMine);
+        const originalMine = structuredClone(storedMine);
+
+        const keep = backingKeep(backing.kept);
+        const next = own(keep, { createBuffer });
+
+        // restore() skips the broken `mine` without throwing and still restores playable `my_bell`.
+        const restored = await next.sounds.restore();
+        expect(restored.map(({ name, title }) => [name, title]), label).toEqual([["my_bell", "bell.wav"]]);
+        expect(next.sounds.has("mine"), label).toBe(false);
+        expect(next.sounds.has("my_bell"), label).toBe(true);
+        const restoredBell = next.sounds.take("my_bell")!.buffer.getChannelData(0);
+        expect(restoredBell.length, label).toBe(bellWave.length);
+        expect(Math.max(...bellWave.map((v, i) => Math.abs(v - restoredBell[i]!))), label).toBeLessThan(1 / 32_000);
+
+        // Next add() stays in memory only and NEVER overwrites stored `mine` in the backing Map.
+        const chime = await next.sounds.add("chime.wav", wood(0.4), "file");
+        expect(chime.kept, label).toBe(false);
+        expect(keep.putCalls, label).toBe(0);
+        const afterAdd = backing.kept.get("mine")!;
+        expect(afterAdd.title, label).toBe(originalMine.title);
+        expect(afterAdd.channels.length, label).toBe(originalMine.channels.length);
+        afterAdd.channels.forEach((ch, c) => {
+          expect([...ch], `${label} channel ${c}`).toEqual([...originalMine.channels[c]!]);
+        });
+
+        // Removing the memory-only `mine` also leaves the stored `mine` untouched in the backing Map.
+        await next.sounds.remove("mine");
+        expect(keep.deleteCalls, label).toBe(0);
+        const afterRemove = backing.kept.get("mine")!;
+        expect(afterRemove.title, label).toBe(originalMine.title);
+        afterRemove.channels.forEach((ch, c) => {
+          expect([...ch], `${label} after remove channel ${c}`).toEqual([...originalMine.channels[c]!]);
+        });
+
+        // `my_bell` remains held and playable throughout.
+        expect(next.sounds.has("my_bell"), label).toBe(true);
+        expect(next.sounds.take("my_bell")!.buffer.length, label).toBe(bellWave.length);
+      }
     });
   });
 });

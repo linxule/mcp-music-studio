@@ -67,7 +67,11 @@ export class OwnSounds {
   private readonly known = new Set<string>();
   private readonly removed = new Set<string>();
   private restored: Promise<OwnSound[]> | null = null;
-  /** True once `keep.all()` failed or timed out: never overwrite what we could not read. */
+  /**
+   * True once `keep.all()` fails or times out, or any kept entry fails to restore.
+   * Locking the whole store read-only is the simplest guarantee that neither `store()` nor
+   * `drop()` can ever overwrite or delete a stored sound we could not read.
+   */
   private unreadable = false;
 
   constructor(private readonly options: OwnSoundsOptions) {}
@@ -92,11 +96,22 @@ export class OwnSounds {
         return this.list();
       }
       for (const { rate, channels, at: _, ...sound } of [...kept].sort((a, b) => a.at - b.at)) {
-        if (this.here.has(sound.name) || this.removed.has(sound.name.toLowerCase()) || !channels?.[0]?.length || !(rate > 0)) continue;
+        const key = typeof sound.name === "string" ? sound.name.toLowerCase() : "";
+        if (!key) {
+          this.unreadable = true;
+          continue;
+        }
+        if (this.here.has(key) || this.removed.has(key)) continue;
+        if (!Array.isArray(channels) || !channels.length || channels.some((c) => !c?.length) || !(rate > 0) || !Number.isFinite(rate)) {
+          this.unreadable = true;
+          continue;
+        }
         try {
           this.put(sound, { rate, channels: channels.map((c) => Float32Array.from(c, (v) => v / 32767)) });
         } catch {
-          // Leave unreadable entries where they are rather than breaking restore.
+          // Leave unreadable entries where they are rather than breaking restore, and mark the
+          // store unreadable so later add()/remove() calls never overwrite or delete them.
+          this.unreadable = true;
         }
       }
       return this.list();
@@ -199,10 +214,10 @@ export class OwnSounds {
     }
   }
 
-  /** Removes one sound from storage without ever hanging or rejecting. */
+  /** Removes one sound from storage without ever hanging or rejecting; skipped when unreadable. */
   private async drop(name: string): Promise<void> {
     const { keep } = this.options;
-    if (!keep) return;
+    if (!keep || this.unreadable) return;
     try {
       await within(KEEP_WAIT_MS, keep.delete(name));
     } catch {

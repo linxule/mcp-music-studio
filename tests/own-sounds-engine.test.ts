@@ -33,7 +33,7 @@ function memoryKeep(): Keep & { kept: Map<string, Kept> } {
   const kept = new Map<string, Kept>();
   return {
     kept,
-    all: async () => [...kept.values()],
+    all: async () => [...kept.values()].map((sound) => structuredClone(sound)),
     put: async (sound) => void kept.set(sound.name, structuredClone(sound)),
     delete: async (name) => void kept.delete(name),
   };
@@ -65,7 +65,10 @@ const dummyOthers: Others = {
 };
 
 /** Stubs the engine's soundMap, register, shaping and audio context around `createEngineOwnSounds`. */
-function engineHarness(keep: Keep | null = null) {
+function engineHarness(
+  keep: Keep | null = null,
+  options?: { createBuffer?: (c: number, l: number, r: number) => StubBuffer },
+) {
   const soundMap: Record<string, SoundMapEntry> = {};
   const played: PlayedBuffer[] = [];
 
@@ -77,7 +80,7 @@ function engineHarness(keep: Keep | null = null) {
 
   const context = {
     currentTime: 0,
-    createBuffer: (c: number, l: number, r: number) => new StubBuffer(c, l, r),
+    createBuffer: options?.createBuffer ?? ((c: number, l: number, r: number) => new StubBuffer(c, l, r)),
     decodeAudioData: async () => { throw new Error("not audio"); },
     createGain: () => stubGain(),
     createBufferSource() {
@@ -329,12 +332,12 @@ describe("engine own-sound coordination (F3 & F4)", () => {
     expect(await next.playCue("mine")).toBe("ours");
   });
 
-  describe("R4 & R5 on engine.own", () => {
+  describe("R4, R5, S2 & S3 on engine.own", () => {
     afterEach(() => {
       vi.useRealTimers();
     });
 
-    it("R4: failed keep.all() keeps stored mine untouched while newly added sound plays in memory", async () => {
+    it("R4 & S2: failed keep.all() keeps stored mine untouched through add() and remove(), while a healthy remove() deletes it", async () => {
       const keep = memoryKeep();
       const seed = engineHarness(keep);
       await seed.own.add("door.wav", tone(60, 0.5), "file");
@@ -342,10 +345,11 @@ describe("engine own-sound coordination (F3 & F4)", () => {
 
       let allCalls = 0;
       let putCalls = 0;
+      let deleteCalls = 0;
       const flakyKeep: Keep = {
         all: () => (++allCalls === 1 ? Promise.reject(new Error("blocked")) : keep.all()),
         put: async (s) => { putCalls++; return keep.put(s); },
-        delete: (n) => keep.delete(n),
+        delete: async (n) => { deleteCalls++; return keep.delete(n); },
       };
 
       const { own, played, playCue } = engineHarness(flakyKeep);
@@ -360,16 +364,34 @@ describe("engine own-sound coordination (F3 & F4)", () => {
       expect(await playCue("mine")).toBe("ours");
       expect(played).toHaveLength(1);
       expect(played[0]!.buffer!.duration).toBeGreaterThan(0.4);
+
+      // S2: removing the memory-only `mine` skips storage delete so the kept `mine` stays intact.
+      await own.remove("mine");
+      expect(own.has("mine")).toBe(false);
+      expect(deleteCalls).toBe(0);
+      expect(keep.kept.get("mine")).toEqual(savedDoor);
+
+      // Healthy (readable) remove() deletes `mine` from the backing Map.
+      const healthy = engineHarness(keep);
+      expect((await healthy.own.restore()).map((s) => s.name)).toEqual(["mine"]);
+      await healthy.own.remove("mine");
+      expect(healthy.own.has("mine")).toBe(false);
+      expect(keep.kept.has("mine")).toBe(false);
     });
 
-    it("R5: hanging keep settles add() and remove() within KEEP_WAIT_MS and plays the added sound in memory", async () => {
+    it("R5 & S2: hanging keep.all() bounds add(), skips storage delete on remove(), and leaves kept mine untouched", async () => {
       vi.useFakeTimers();
+      const keep = memoryKeep();
+      const seed = engineHarness(keep);
+      await seed.own.add("door.wav", tone(60, 0.5), "file");
+      const savedDoor = structuredClone(keep.kept.get("mine")!);
+
       let putCalls = 0;
       let deleteCalls = 0;
       const hungKeep: Keep = {
         all: () => new Promise<Kept[]>(() => {}),
-        put: () => { putCalls++; return new Promise<void>(() => {}); },
-        delete: () => { deleteCalls++; return new Promise<void>(() => {}); },
+        put: (s) => { putCalls++; return keep.put(s); },
+        delete: (n) => { deleteCalls++; return keep.delete(n); },
       };
 
       const { own, played, playCue } = engineHarness(hungKeep);
@@ -389,15 +411,97 @@ describe("engine own-sound coordination (F3 & F4)", () => {
       expect(played).toHaveLength(1);
       expect(played[0]!.buffer!.duration).toBeGreaterThan(0.4);
 
-      // remove() drops from memory immediately and resolves after the bounded storage delete.
+      // S2: remove() drops from memory immediately without calling storage delete while unreadable.
       let removed = false;
       void own.remove("mine").then(() => { removed = true; });
       expect(own.has("mine")).toBe(false);
       expect(own.list()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(removed).toBe(true);
+      expect(deleteCalls).toBe(0);
+      expect(keep.kept.get("mine")).toEqual(savedDoor);
+      expect(changes).toEqual(["mine", "empty"]);
+    });
+
+    it("R5: readable store still bounds hanging put() and delete() within KEEP_WAIT_MS on engine.own", async () => {
+      vi.useFakeTimers();
+      let putCalls = 0;
+      let deleteCalls = 0;
+      const slowWriteKeep: Keep = {
+        all: async () => [],
+        put: () => { putCalls++; return new Promise<void>(() => {}); },
+        delete: () => { deleteCalls++; return new Promise<void>(() => {}); },
+      };
+
+      const { own } = engineHarness(slowWriteKeep);
+      let added: Awaited<ReturnType<typeof own.add>> | undefined;
+      void own.add("bell.wav", tone(67, 0.5), "file").then((result) => { added = result; });
+      await vi.advanceTimersByTimeAsync(KEEP_WAIT_MS);
+      expect(putCalls).toBe(1);
+      expect(added).toMatchObject({ name: "mine", kept: false });
+
+      let removed = false;
+      void own.remove("mine").then(() => { removed = true; });
       expect(deleteCalls).toBe(1);
+      expect(removed).toBe(false);
       await vi.advanceTimersByTimeAsync(KEEP_WAIT_MS);
       expect(removed).toBe(true);
-      expect(changes).toEqual(["mine", "empty"]);
+    });
+
+    it("S3: individual failed restore entry never gets overwritten or deleted while sibling kept sound restores and plays", async () => {
+      for (const mode of ["createBuffer-throw", "empty-channels"] as const) {
+        const keep = memoryKeep();
+        const seed = engineHarness(keep);
+        await seed.own.add("door.wav", tone(60, 0.5), "file");
+        await seed.own.add("bell.wav", tone(67, 0.7), "file");
+
+        const storedMine = keep.kept.get("mine")!;
+        if (mode === "createBuffer-throw") {
+          storedMine.rate = 999_999;
+        } else {
+          storedMine.channels = [];
+        }
+        const savedMine = structuredClone(storedMine);
+
+        let putCalls = 0;
+        let deleteCalls = 0;
+        const trackedKeep: Keep = {
+          all: () => keep.all(),
+          put: async (s) => { putCalls++; return keep.put(s); },
+          delete: async (n) => { deleteCalls++; return keep.delete(n); },
+        };
+
+        const { own, played, playCue } = engineHarness(trackedKeep, {
+          createBuffer(c, l, r) {
+            if (r > 768_000) throw new RangeError("unsupported sample rate");
+            return new StubBuffer(c, l, r);
+          },
+        });
+
+        const restored = await own.restore();
+        expect(restored.map((s) => s.name), mode).toEqual(["my_bell"]);
+        expect(own.has("mine"), mode).toBe(false);
+        expect(own.has("my_bell"), mode).toBe(true);
+
+        // The sibling sound is playable right away with its real audio buffer.
+        expect(await playCue("my_bell"), mode).toBe("ours");
+        expect(played, mode).toHaveLength(1);
+        expect(played[0]!.buffer!.duration, mode).toBeGreaterThan(0.5);
+
+        // Next add() and remove() never overwrite or delete the stored `mine` entry.
+        const added = await own.add("chime.wav", tone(72, 0.4), "file");
+        expect(added.kept, mode).toBe(false);
+        expect(putCalls, mode).toBe(0);
+        expect(keep.kept.get("mine"), mode).toEqual(savedMine);
+
+        await own.remove("mine");
+        expect(deleteCalls, mode).toBe(0);
+        expect(keep.kept.get("mine"), mode).toEqual(savedMine);
+
+        // Sibling remains playable.
+        expect(await playCue("my_bell"), mode).toBe("ours");
+        expect(played, mode).toHaveLength(2);
+      }
     });
   });
 });
