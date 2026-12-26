@@ -61,7 +61,7 @@ import { createBrowserStageEnv, createStage } from "./shared/stage-runtime";
 import { describeSung } from "./shared/sing";
 import { DEFAULT_SHARE_ORIGIN } from "./shared/share-url";
 import { SessionClient, type ApplyOutcome, type SessionStatus } from "./session-client";
-import { SESSION_ID_RE, withoutSoundData, type QueuedPattern } from "./shared/session";
+import { restoreSoundData, SESSION_ID_RE, withoutSoundData, type QueuedPattern } from "./shared/session";
 import { COMBINERS, Listener, Reading, type Trace } from "./lanes";
 import { rewrite } from "./lanes/editor";
 import { LanesView } from "./lanes/view";
@@ -1087,9 +1087,8 @@ function noteHumanEdit(code: string): void {
   if (code.trim() === lifecycle.programmaticCode.trim() || code === lastLoggedEdit) return;
   lastLoggedEdit = code;
   const cycle = stageEnv.audibleCycle();
-  const safeCode = withoutSoundData(code);
-  widgetState.session.log({ t: "edit", cycle, code: safeCode, chars: code.length }, true);
-  noteSetlistChange({ by: "you", cycle, code: safeCode });
+  widgetState.session.log({ t: "edit", cycle, code, chars: code.length }, true);
+  noteSetlistChange({ by: "you", cycle, code });
 }
 
 function startSession(id: string, origin: string, startRev = 0): void {
@@ -1134,15 +1133,17 @@ function startSession(id: string, origin: string, startRev = 0): void {
 }
 
 async function applySessionPattern(pattern: QueuedPattern): Promise<ApplyOutcome> {
-  const code = lifecycle.sessionCode(getLiveCode(), pattern.code);
+  const live = getLiveCode();
+  const sent = restoreSoundData(pattern.code, live);
+  const code = lifecycle.sessionCode(live, sent);
   const outcome = await playback.quantizedSwap(
     code,
     pattern.quantize,
     () => (widgetState.session ? null : "the player closed"),
     { onQueued: (boundary) => widgetState.session?.log({ t: "scheduled", rev: pattern.rev, boundary }, true) },
-    pattern.code,
+    sent,
   );
-  if (outcome.ok) noteSetlistChange({ by: "claude", rev: pattern.rev, cycle: outcome.cycle, code: withoutSoundData(code) });
+  if (outcome.ok) noteSetlistChange({ by: "claude", rev: pattern.rev, cycle: outcome.cycle, code });
   return outcome;
 }
 
@@ -1299,9 +1300,8 @@ const studioSession = createStudioSession({
         text: `swap-pattern (a tool on the user's page) swapped new code in${outcome.cycle !== null ? ` at cycle ${outcome.cycle.toFixed(1)}` : ""}.`,
       });
       lastLoggedEdit = code;
-      const safeCode = withoutSoundData(code);
-      widgetState.session.log({ t: "edit", cycle: outcome.cycle, code: safeCode, chars: code.length }, true);
-      noteSetlistChange({ by: "tool", cycle: outcome.cycle, code: safeCode });
+      widgetState.session.log({ t: "edit", cycle: outcome.cycle, code, chars: code.length }, true);
+      noteSetlistChange({ by: "tool", cycle: outcome.cycle, code });
     }
     return outcome;
   },
