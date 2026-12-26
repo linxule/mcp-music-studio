@@ -136,7 +136,13 @@ describe("resources/list parity", () => {
       expect(legacy.contents[0]?.uri).toBe(LEGACY_SHEET_RESOURCE_URI);
       expect(sheet.contents[0]?.mimeType).toBe("text/html;profile=mcp-app");
       expect(sheet.contents[0]?._meta).toEqual({
-        ui: { csp: { connectDomains: ["https://paulrosen.github.io", "https://music-studio.linxule.com"] }, prefersBorder: false },
+        ui: {
+          csp: {
+            resourceDomains: ["https://music-studio.linxule.com", "https://unpkg.com"],
+            connectDomains: ["https://paulrosen.github.io", "https://music-studio.linxule.com"],
+          },
+          prefersBorder: false,
+        },
       });
 
       const strudel = await client.readResource({ uri: STRUDEL_RESOURCE_URI });

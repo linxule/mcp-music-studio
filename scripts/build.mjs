@@ -67,6 +67,7 @@ await runPhase([
   ["sync-version", "bun", ["scripts/sync-version.mjs"]],
   ["build-home", "bun", ["scripts/build-home.ts"]],
 ]);
+await runPhase([["build-stage-figures", "node", ["scripts/build-stage-figures.mjs"]]]);
 
 // Each bundler writes down what it put in a file, for collect-licenses.
 const record = (file) => `--metafile=dist/bundled/${file}.json`;

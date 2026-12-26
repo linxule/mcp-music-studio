@@ -1,6 +1,6 @@
 /** @file The lanes as the Stage's players: who stands there, and what each of them plays. */
 import { DRUMS } from "../sound/gm";
-import { instrumentOf } from "../stage/instruments";
+import { rosterOf } from "../stage/roster";
 import { inChords, type Player } from "../stage/stage-model";
 import type { Note } from "../strudel/engine";
 import { litAt, type Lane } from "./lanes";
@@ -15,7 +15,7 @@ const plucks = (note: Note, program: number) => program === PIZZICATO || Boolean
 function playedBy(lane: Lane, note: Note) {
   const { word, program, key } = wordFor(note.sound, note.pitch !== null);
   if (program === null) return null;
-  const pitch = program === DRUMS ? key! : Math.round(note.pitch ?? unsaid(note.sound)), { kind, together } = instrumentOf({ program, low: pitch });
+  const pitch = program === DRUMS ? key! : Math.round(note.pitch ?? unsaid(note.sound)), { kind, together } = rosterOf({ program, low: pitch });
   // A grand and an electric piano are both a piano, and two that stand there.
   return { id: !together ? `${lane.id} ${program}` : program === DRUMS ? "drums" : `${word} ${kind}`, word, program, pitch };
 }

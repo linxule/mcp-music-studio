@@ -13,6 +13,7 @@ import { PLAYERS, smallPage, wholePage } from "./src/mcp/standalone.js";
 import { type StrudelGuideTopic } from "./src/strudel-guide.js";
 import { ABC_GUIDE_TOPICS, ABC_GUIDES } from "./src/abc-guide.js";
 import { openPageInBrowser } from "./src/open-in-browser.js";
+import { STAGE_FIGURES_FILE } from "./src/generated/stage-figures-file.js";
 import { STRUDEL_FILE } from "./src/generated/strudel-file.js";
 import { VERSION } from "./src/version.js";
 import {
@@ -215,8 +216,13 @@ export function createServer(options?: ServerOptions): McpServer {
         result.content = [{ type: "text", text }, { type: "resource", resource: { uri, mimeType: "text/html", text: smallPage(kind, args) } }];
       } else {
         const widget = await fs.readFile(path.join(DIST_DIR, PLAYERS[kind]), "utf-8");
+        const stageFigures = await fs.readFile(path.join(DIST_DIR, "engine", STAGE_FIGURES_FILE), "utf-8");
         const strudel = kind === "pattern" ? await fs.readFile(path.join(DIST_DIR, "engine", STRUDEL_FILE), "utf-8") : "";
-        const file = await openPageInBrowser(wholePage(widget, args, strudel), kind, outputDir);
+        const file = await openPageInBrowser(
+          wholePage(widget, args, [stageFigures, ...(kind === "pattern" ? [strudel] : [])]),
+          kind,
+          outputDir,
+        );
         result.content = [{ type: "text", text: `${text}\n\nMusic player saved to: file://${file}\n(Attempting to open it in your browser.)` }];
       }
     } catch (error) {

@@ -20,12 +20,23 @@ const isDevelopment = process.env.NODE_ENV === "development";
 
 const engine = strudel(import.meta.dirname);
 
-/** The live player fetches Strudel, a file of its own by then (scripts/build-strudel.mjs). */
+const WIDGET_PAGES = new Set(["mcp-app.html", "strudel-app.html"]);
+
+/** The chat widgets fetch large immutable packs on demand (scripts/build-strudel.mjs, scripts/build-stage-figures.mjs). */
 const apart: Plugin = {
-  name: "strudel-apart",
+  name: "assets-apart",
   enforce: "pre",
-  apply: () => INPUT === "strudel-app.html",
-  resolveId: (source, importer) => (source === "./player.js" && importer?.endsWith("src/strudel/engine.ts") ? resolve(import.meta.dirname, "src/strudel/fetched.ts") : null),
+  apply: () => WIDGET_PAGES.has(INPUT),
+  resolveId(source, importer) {
+    const from = importer?.replaceAll("\\", "/");
+    if (INPUT === "strudel-app.html" && source === "./player.js" && from?.endsWith("src/strudel/engine.ts")) {
+      return resolve(import.meta.dirname, "src/strudel/fetched.ts");
+    }
+    if (/^\.\/figures-direct(?:\.[jt]s)?$/.test(source) && from?.endsWith("src/stage/instruments.ts")) {
+      return resolve(import.meta.dirname, "src/stage/figures-fetched.ts");
+    }
+    return null;
+  },
 };
 
 /**

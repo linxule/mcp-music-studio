@@ -5,6 +5,7 @@ import { Client, InMemoryTransport, type CallToolResult } from "@modelcontextpro
 import { WIDGET_BUILD, createMusicServer } from "../worker/src/index";
 import { createServer } from "../server";
 import { VERSION } from "../src/version";
+import { STAGE_FIGURES_FILE } from "../src/generated/stage-figures-file";
 import { STRUDEL_FILE } from "../src/generated/strudel-file";
 import { encodeShareParam } from "../src/shared/share-url";
 import { readScore } from "../src/score/read";
@@ -16,6 +17,7 @@ import {
   PLAY_LINK_NAME,
   PLAY_LINK_PREFIX,
   SERVER_ICONS,
+  SHEET_RESOURCE_URI,
   STRUDEL_RESOURCE_URI,
   WEBSITE_URL,
   attachPlayLink,
@@ -56,6 +58,7 @@ describe("/health and /healthz", () => {
       abc: WIDGET_BUILD.abc,
       strudel: WIDGET_BUILD.strudel,
       engine: STRUDEL_FILE,
+      stageFigures: STAGE_FIGURES_FILE,
     });
     for (const fp of [body.widgets.abc, body.widgets.strudel]) {
       expect(fp).toMatch(/^[0-9a-f]{8}-\d+$/);
@@ -313,12 +316,27 @@ describe("GET /score", () => {
     expect(csp).toContain("frame-ancestors 'self'");
     expect(csp).toContain("default-src 'none'");
     // Where its sounds come from, as SHEET_CSP declares.
+    expect(csp).toMatch(/script-src[^;]*https:\/\/music-studio\.linxule\.com/);
+    expect(csp).toMatch(/script-src[^;]*https:\/\/unpkg\.com/);
     expect(csp).toMatch(/connect-src[^;]*https:\/\/paulrosen\.github\.io/);
     expect(csp).toMatch(/connect-src[^;]*https:\/\/music-studio\.linxule\.com/);
     expect(csp).not.toContain("jsdelivr");
     expect(csp).not.toMatch(/script-src[^;]*data:/);
     expect(res.headers.get("x-robots-tag")).toContain("noindex");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+
+  it("hands out a sheet player that fetches Stage figures from the Worker it came from: a lab has the file of its own build", async () => {
+    const built = (await (await get("/widget/sheet")).text()).includes(`${WEBSITE_URL}/engine/`);
+    const lab = "https://lab.example.workers.dev", server = createMusicServer({} as never, lab), client = new Client({ name: "t", version: "0" });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([client.connect(a), server.connect(b)]);
+    const { contents: [player] } = await client.readResource({ uri: SHEET_RESOURCE_URI });
+    if (built) expect(resourceText(player)).toContain(`${lab}/engine/`);
+    expect(resourceText(player)).not.toContain(`${WEBSITE_URL}/engine/`);
+    expect((player!._meta as { ui: { csp: { resourceDomains: string[]; connectDomains: string[] } } }).ui.csp.resourceDomains).toContain(lab);
+    expect((player!._meta as { ui: { csp: { resourceDomains: string[]; connectDomains: string[] } } }).ui.csp.connectDomains).toContain(lab);
+    await client.close();
   });
 
   it("400s on a malformed payload and 413s on an oversized one", async () => {

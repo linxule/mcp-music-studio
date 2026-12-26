@@ -32,6 +32,7 @@ import {
   PLAY_SHEET_EXT_APPS_SUFFIX,
   PLAY_TOOL_ANNOTATIONS,
   SERVER_INSTRUCTIONS,
+  SHEET_CSP,
   SHEET_RESOURCE_URI,
   STRUDEL_CSP,
   STRUDEL_RESOURCE_URI,
@@ -54,7 +55,7 @@ import {
   withOrigin,
   type Env,
 } from "./env.js";
-import { sheetMusicHtml, strudelFrom } from "./player-html.js";
+import { sheetFrom, strudelFrom } from "./player-html.js";
 import { handleSessionRoute } from "./session-routes.js";
 import { warmSayLines } from "./tts-routes.js";
 
@@ -182,9 +183,13 @@ export function createMusicServer(
         ? playSheetMusicResult(piece.args, readScore(piece.args.abcNotation))
         : buildPlayLiveResult(piece.args, checkPattern(piece.args.code)),
     readAbc: readScore,
-    readSheetHtml: () => sheetMusicHtml,
+    readSheetHtml: () => sheetFrom(origin),
     readStrudelHtml: () => strudelFrom(origin),
-    // A preview/lab deployment's widget joins sessions on ITS origin.
+    // A preview/lab deployment's widgets fetch packs and join sessions on ITS origin.
+    sheetCsp: {
+      resourceDomains: withOrigin(SHEET_CSP.resourceDomains, origin),
+      connectDomains: withOrigin(SHEET_CSP.connectDomains, origin),
+    },
     strudelCsp: {
       resourceDomains: withOrigin(STRUDEL_CSP.resourceDomains, origin),
       connectDomains: withOrigin(STRUDEL_CSP.connectDomains, origin),

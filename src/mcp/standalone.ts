@@ -9,9 +9,19 @@ export const PLAYERS = { score: "mcp-app.html", pattern: "strudel-app.html" } as
 
 const piece = (args: object) => `<script id="${PIECE_ID}" type="application/json">${safeJsonForScript(args)}</script>`;
 
-/** The whole player with the piece in it, and for a pattern with Strudel: one file, which needs the network only for its sounds. */
-export const wholePage = (widget: string, args: object, strudel = ""): string =>
-  widget.replace("</head>", () => `${strudel && `<script>${strudel.replace(/<\/(?=script)/gi, "<\\/")}</script>`}${piece(args)}</head>`);
+const inlineScript = (script: string) =>
+  script ? `<script>${script.replace(/<\/(?=script)/gi, "<\\/")}</script>` : "";
+
+/** The whole player with the piece in it, and any preloaded engine/figure packs: one file, which needs the network only for its sounds. */
+export const wholePage = (
+  widget: string,
+  args: object,
+  scripts: string | readonly string[] = "",
+): string => {
+  const list = typeof scripts === "string" ? [scripts] : scripts;
+  const tags = list.map(inlineScript).join("");
+  return widget.replace("</head>", () => `${tags}${piece(args)}</head>`);
+};
 
 /** A small page that fetches the player of this release. For HTML that travels in a tool result, where every byte is read by a model. */
 export const smallPage = (kind: keyof typeof PLAYERS, args: object): string => `<!DOCTYPE html>

@@ -34,13 +34,13 @@ import {
 } from "./env.js";
 import { filmFile, filmPage } from "./film.js";
 import {
-  SHEET_WIDGET_CSP,
   WIDGET_BUILD,
   damagedLink,
   noPiece,
   renderSessionPage,
   renderSharePayload,
   sheetMusicHtml,
+  sheetWidgetPageCsp,
   strudelHtml,
   widgetPageCsp,
   widgetResponse,
@@ -288,7 +288,7 @@ export default {
       return widgetResponse(strudelHtml, widgetPageCsp(url.origin));
     }
     if (url.pathname === "/widget/sheet") {
-      return widgetResponse(sheetMusicHtml, SHEET_WIDGET_CSP);
+      return widgetResponse(sheetMusicHtml, sheetWidgetPageCsp(url.origin));
     }
 
     // GET /s/<id> — a live session's second screen: the full player, joined.

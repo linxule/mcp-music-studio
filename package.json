@@ -56,6 +56,7 @@
     "scripts/build-reader.mjs",
     "scripts/build-hearing.mjs",
     "scripts/build-strudel.mjs",
+    "scripts/build-stage-figures.mjs",
     "scripts/lib/glsl.mjs",
     "scripts/lib/lanes.ts",
     "scripts/lib/strudel.mjs",

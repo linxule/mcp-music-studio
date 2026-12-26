@@ -6,7 +6,7 @@ import { choice, type Choice } from "../marks/marks";
 import { INSTRUMENTS } from "../music-logic";
 import { GM_PROGRAM_SOUNDS } from "../shared/gm-sounds";
 import { DRUMS } from "../sound/gm";
-import { instrumentOf } from "../stage/instruments";
+import { rosterOf } from "../stage/roster";
 import { inWords } from "../stage/stage-model";
 import { StageView } from "../stage/stage-view";
 import type { Note } from "../strudel/engine";
@@ -18,7 +18,7 @@ import { successors } from "./seats";
 import { lateBy } from "./when";
 
 /** What a computer keyboard is most like. */
-const hasKeys = (p: Performer) => { const { kind, together } = instrumentOf(p); return together && kind !== "drums"; };
+const hasKeys = (p: Performer) => { const { kind, together } = rosterOf(p); return together && kind !== "drums"; };
 const MIDDLE_C = 60;
 /** The drums of General MIDI that a kit may have. */
 const KIT = [35, 59] as const;

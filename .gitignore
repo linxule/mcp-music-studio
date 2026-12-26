@@ -10,6 +10,7 @@ src/generated/hearing-js.ts
 src/generated/score-js.ts
 src/generated/raster-js.ts
 src/generated/strudel-file.ts
+src/generated/stage-figures-file.ts
 .mcpregistry_*
 
 # Claude Code project config

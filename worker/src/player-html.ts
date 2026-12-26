@@ -15,6 +15,7 @@ import sheetMusicHtml from "../../dist/mcp-app.html";
 import privacyHtml from "../../dist/privacy.html";
 import shareHostHtml from "../../dist/share-host.html";
 import strudelHtml from "../../dist/strudel-app.html";
+import { STAGE_FIGURES_FILE } from "../../src/generated/stage-figures-file.js";
 import { STRUDEL_FILE } from "../../src/generated/strudel-file.js";
 import { fnv1a32, safeJsonForScript } from "../../src/shared/safe-json.js";
 import {
@@ -46,6 +47,10 @@ function widgetFingerprint(html: string): string {
   return `${fnv1a32(html)}-${html.length}`;
 }
 
+/** The sheet player for a chat, which fetches Stage figures from the Worker that hands it out: a lab has a file of its own. */
+export const sheetFrom = (origin: string): string =>
+  sheetMusicHtml.replaceAll(`${WEBSITE_URL}/engine/`, () => `${origin}/engine/`);
+
 /** The live player for a chat, which fetches Strudel from the Worker that hands it out: a lab has a file of its own. */
 export const strudelFrom = (origin: string): string =>
   strudelHtml.replaceAll(`${WEBSITE_URL}/engine/`, () => `${origin}/engine/`);
@@ -55,6 +60,8 @@ export const WIDGET_BUILD = {
   strudel: widgetFingerprint(strudelHtml),
   /** The file that the live player asks for: /engine/<this> must answer after a deploy. */
   engine: STRUDEL_FILE,
+  /** The Stage figures pack that both widgets ask for: /engine/<this> must answer after a deploy. */
+  stageFigures: STAGE_FIGURES_FILE,
 } as const;
 
 // =============================================================================
@@ -108,11 +115,18 @@ export function widgetPageCsp(origin: string): string {
   );
 }
 
-/** The sheet widget's CSP, from SHEET_CSP: it fetches only its recorded sounds. */
-export const SHEET_WIDGET_CSP = buildPlayerCsp(
-  { connectDomains: SHEET_CSP.connectDomains },
-  { frameAncestors: "'self'" },
-);
+/** The sheet widget's CSP, from SHEET_CSP: its Stage figures pack and its recorded sounds. */
+export function sheetWidgetPageCsp(origin: string): string {
+  return buildPlayerCsp(
+    {
+      resourceDomains: SHEET_CSP.resourceDomains,
+      connectDomains: withOrigin(SHEET_CSP.connectDomains, origin),
+    },
+    { frameAncestors: "'self'" },
+  );
+}
+
+export const SHEET_WIDGET_CSP = sheetWidgetPageCsp(WEBSITE_URL);
 
 /** A widget page for the full player to frame (same origin). */
 export function widgetResponse(html: string, csp: string): Response {

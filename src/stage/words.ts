@@ -6,7 +6,7 @@
 import { add, dot, scale, sub, type Vec3 } from "./solids";
 import { inSpace } from "./hold";
 import { aimed, axesOf, placed, type Pose, type Shot } from "./ink/space";
-import type { Figure } from "./figures";
+import type { Figure } from "./types";
 import type { Struck } from "./playing";
 
 /** Where something may be written: in the figure's space, as large as `size` centimetres. */

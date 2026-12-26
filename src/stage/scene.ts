@@ -4,7 +4,7 @@
  */
 import type { Near } from "./camera";
 import { SLICE, another, lying, placing, type Place, type Slice } from "./ensemble";
-import type { Figure } from "./figures";
+import type { Figure } from "./types";
 import { bowPose, inSpace, type Held } from "./hold";
 import { figureOf, figures, instrumentOf, type Instrument } from "./instruments";
 import { add, cross, madeWithin, norm, scale, sub, type Part, type Vec3 } from "./solids";

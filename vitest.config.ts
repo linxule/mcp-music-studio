@@ -113,6 +113,7 @@ const ISOLATED_TESTS = [
   "tests/stage-arrival.test.ts",
   "tests/stage-bows.test.ts",
   "tests/stage-faults.test.ts",
+  "tests/stage-figures-fetched.test.ts",
   "tests/stage-reach.test.ts",
   "tests/strudel-app-modules.test.ts",
   "tests/strudel-fetched.test.ts",

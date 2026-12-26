@@ -208,7 +208,9 @@ const SEARCH_TOOL_ANNOTATIONS = {
 // CSP _meta for the UI resources
 // -----------------------------------------------------------------------------
 
-export const SHEET_CSP: { connectDomains: string[] } = {
+export const SHEET_CSP: { resourceDomains: string[]; connectDomains: string[] } = {
+  // Stage figures pack: from our Worker, and from our npm package if that does not answer.
+  resourceDomains: [WEBSITE_URL, "https://unpkg.com"],
   // The General MIDI banks, and the recordings of real instruments (src/sound/recorded.ts).
   connectDomains: ["https://paulrosen.github.io", WEBSITE_URL],
 };
@@ -897,6 +899,7 @@ export interface SharedCapabilityHooks {
   readAbc: (abc: string) => Score | Promise<Score>;
   readSheetHtml: () => Promise<string> | string;
   readStrudelHtml: () => Promise<string> | string;
+  sheetCsp?: { resourceDomains: string[]; connectDomains: string[] };
   strudelCsp?: { resourceDomains: string[]; connectDomains: string[] };
 }
 
@@ -1013,7 +1016,8 @@ export function registerSharedCapabilities(
   }
 
   // The players stand on the conversation itself: no box around them.
-  const sheetMeta = () => ({ ui: { csp: { ...SHEET_CSP }, prefersBorder: false } });
+  const sheetCsp = hooks.sheetCsp ?? SHEET_CSP;
+  const sheetMeta = () => ({ ui: { csp: { ...sheetCsp }, prefersBorder: false } });
   const strudelCsp = hooks.strudelCsp ?? STRUDEL_CSP;
   const strudelMeta = () => ({ ui: { csp: { ...strudelCsp }, prefersBorder: false } });
 

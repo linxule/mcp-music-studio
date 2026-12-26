@@ -1,10 +1,17 @@
 // Strudel and its editor as one script, named by what is in it: dist/engine/strudel-<version>-<hash>.js. The Worker
 // serves it, the npm package has it, and the page that asks for it knows its hash (src/generated/strudel-file.ts).
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { build } from "vite";
 import { strudel } from "./lib/strudel.mjs";
+
+function unlinkMatching(dir, pattern) {
+  mkdirSync(dir, { recursive: true });
+  for (const entry of readdirSync(dir)) {
+    if (pattern.test(entry)) unlinkSync(join(dir, entry));
+  }
+}
 
 const root = resolve(import.meta.dirname, ".."), engine = strudel(root), inside = [];
 const [{ output }] = await build({
@@ -26,11 +33,10 @@ const version = /VERSION = "([\d.]+)"/.exec(readFileSync(join(root, "src/strudel
 const text = `/*! Strudel ${version} (https://strudel.cc) as changed and built by Music Studio. AGPL-3.0-or-later. Source and notices: https://github.com/linxule/mcp-music-studio, THIRD_PARTY_NOTICES.md. */\n"use strict";\nif (!globalThis[Symbol.for("${HERE}")]) {\n${output[0].code}\n}`;
 const name = `strudel-${version}-${createHash("sha256").update(text).digest("hex").slice(0, 12)}.js`;
 for (const folder of ["dist/engine", "worker/static/engine"]) {
-  rmSync(join(root, folder), { recursive: true, force: true });
-  mkdirSync(join(root, folder), { recursive: true });
+  unlinkMatching(join(root, folder), /^strudel-.*\.js$/);
   writeFileSync(join(root, folder, name), text);
 }
-mkdirSync(join(root, "dist/bundled/engine"), { recursive: true });
+unlinkMatching(join(root, "dist/bundled/engine"), /^strudel-.*\.js\.json$/);
 writeFileSync(join(root, `dist/bundled/engine/${name}.json`), JSON.stringify([...inside, ...engine.api.inside]));
 writeFileSync(join(root, "src/generated/strudel-file.ts"), `// Written by scripts/build-strudel.mjs.\nexport const STRUDEL_FILE = "${name}";\nexport const STRUDEL_INTEGRITY = "sha384-${createHash("sha384").update(text).digest("base64")}";\n`);
 console.log(`${name}, ${text.length} characters`);

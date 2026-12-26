@@ -12,14 +12,22 @@ const files = new Set(pack.files.map(({ path }) => path));
 for (const path of ["LICENSE", "LICENSES/MIT.txt", "SOURCE.md", "THIRD_PARTY_NOTICES.md",
   "dist/THIRD_PARTY_LICENSES.txt", "src/mcp-app.ts", "src/strudel-app.ts", "src/source-info.ts",
   "src/sealed/strudel-validate-child.ts", "vendor/abc2svg/COPYING.LESSER", "vendor/abc2svg/OFL.txt", "vendor/abc2svg/core/parse.js", "scripts/build-engine.mjs", "scripts/build-sealed.mjs", "dist/strudel-validate-child.js", "dist/sealed.txt", "dist/quickjs.wasm", "scripts/build-home.ts", "home.html", "listen.html", "server.ts", "main.ts", "mcp-app.html", "strudel-app.html",
-  "privacy.html", "scripts/sync-version.mjs", "scripts/build.mjs", "scripts/build-reader.mjs", "scripts/build-hearing.mjs", "scripts/build-strudel.mjs", "scripts/lib/strudel.mjs", "scripts/collect-licenses.mjs", "tsconfig.json",
+  "privacy.html", "scripts/sync-version.mjs", "scripts/build.mjs", "scripts/build-reader.mjs", "scripts/build-hearing.mjs", "scripts/build-strudel.mjs", "scripts/build-stage-figures.mjs", "scripts/lib/strudel.mjs", "scripts/collect-licenses.mjs", "tsconfig.json",
   "tsconfig.server.json", "vite.config.ts", "bun.lock", "worker/src/index.ts",
   "worker/bun.lock", "worker/cloudflare.config.ts", "worker/wrangler.config.ts", "server.json", "kimi.plugin.json"])
   assert(files.has(path), `Published package is missing ${path}`);
-// The live player asks for this file by its name and its hash, here when our Worker does not answer.
-const [, strudel] = /[`"'/](strudel-[\d.]+-[0-9a-f]{12}\.js)/.exec(readFileSync("dist/strudel-app.html", "utf8")), [integrity] = /sha384-[\w+/=]{64}/.exec(readFileSync("dist/strudel-app.html", "utf8"));
-assert(files.has(`dist/engine/${strudel}`), `Published package is missing dist/engine/${strudel}`);
-for (const folder of ["dist", "worker/static"]) assert.equal(`sha384-${createHash("sha384").update(readFileSync(`${folder}/engine/${strudel}`)).digest("base64")}`, integrity, `${folder}/engine/${strudel} is not the file that the player will accept`);
+// The widgets ask for these packs by name and sha384 hash, from npm when our Worker does not answer.
+const strudelWidget = readFileSync("dist/strudel-app.html", "utf8");
+const sheetWidget = readFileSync("dist/mcp-app.html", "utf8");
+const [, strudel] = /[`"'/](strudel-[\d.]+-[0-9a-f]{12}\.js)/.exec(strudelWidget);
+const [, stageFigures] = /[`"'/](stage-figures-[\d.]+-[0-9a-f]{12}\.js)/.exec(sheetWidget);
+assert(strudelWidget.includes(stageFigures), `dist/strudel-app.html is missing ${stageFigures}`);
+for (const [asset, pages] of [[strudel, [strudelWidget]], [stageFigures, [sheetWidget, strudelWidget]]]) {
+  assert(files.has(`dist/engine/${asset}`), `Published package is missing dist/engine/${asset}`);
+  const expected = `sha384-${createHash("sha384").update(readFileSync(`dist/engine/${asset}`)).digest("base64")}`;
+  for (const page of pages) assert(page.includes(expected), `Widget is missing expected integrity ${expected} for ${asset}`);
+  assert.equal(`sha384-${createHash("sha384").update(readFileSync(`worker/static/engine/${asset}`)).digest("base64")}`, expected, `worker/static/engine/${asset} does not match dist/engine/${asset}`);
+}
 assert.equal(JSON.parse(readFileSync("package.json", "utf8")).license, "AGPL-3.0-or-later");
 assert.equal(JSON.parse(readFileSync("kimi.plugin.json", "utf8")).license, "AGPL-3.0-or-later");
 assert.match(readFileSync("LICENSE", "utf8"), /GNU AFFERO GENERAL PUBLIC LICENSE/);

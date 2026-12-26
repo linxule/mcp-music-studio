@@ -26,9 +26,9 @@ import { press } from "../marks/marks";
 import { PORTION, WHILE_IT_IS_EMPTY, WHILE_IT_PLAYS, inPortions, others } from "./pace";
 import { el } from "../widget-host";
 import { DRUM_NAMES } from "../sound/gm";
-import { noteName } from "./figures";
+import { noteName } from "./note-name";
 import { inSpace } from "./hold";
-import { keyOf } from "./instruments";
+import { ensureStageFigures, keyOf, prepareStageFigures, stageFiguresReady } from "./instruments";
 import { placed as inRoom } from "./ink/space";
 import type { Vec3 } from "./solids";
 import type { Near } from "./camera";
@@ -318,6 +318,10 @@ export class StageView {
   // Content
   // ---------------------------------------------------------------------------
 
+  private signatureOf(title: string, players: readonly Player[]): string {
+    return JSON.stringify([title, players.map((p) => [p.id, p.program, p.label, p.seat, p.low, p.high, keyOf(p)])]);
+  }
+
   /**
    * The players to show (src/stage/stage-model.ts). The band is rebuilt only
    * when something that is drawn changes; new notes for the same band
@@ -332,31 +336,53 @@ export class StageView {
     this.renamed = now ?? renamed;
     // There is room for them first, and then they take their seats in it. (Nobody has come yet: there is none.)
     this.el.hidden = !players.length;
-    const coming: typeof this.coming = (this.coming = { players, title, signature: JSON.stringify([title, players.map((p) => [p.id, p.program, p.label, p.seat, p.low, p.high, keyOf(p)])]) });
-    if (!players.length || coming.signature === this.signature) return this.arrive();
+    const ready = stageFiguresReady();
+    const signature = ready
+      ? this.signatureOf(title, players)
+      : JSON.stringify([title, "?pending", players.map((p) => [p.id, p.program, p.label, p.seat, p.low, p.high])]);
+    const coming: typeof this.coming = (this.coming = { players, title, signature, pending: !ready });
+    if (!players.length || (ready && coming.signature === this.signature)) return this.arrive();
     // Their names have their room as soon as the page is seen: the music under them must not move when they are there.
     if (!this.seats.length) requestAnimationFrame(() => { if (coming === this.coming) this.caption(); });
+    if (this.visible && !ready) prepareStageFigures();
     void this.make(coming);
   }
   /** Whoever is new is made before they come, a little at a time, while the others play on. If others are called meanwhile, those come. */
   private async make(coming: NonNullable<StageView["coming"]>): Promise<void> {
     const wanted = () => coming === this.coming, waited = () => this.visible && !this.seats.length && !this.host.sight?.away;
-    // The music on the page is seen first.
-    await others();
-    if (!wanted()) return;
-    // Before an empty stage somebody waits: what draws gets ready first, for the chip can do that while they are made.
-    if (waited()) this.picture.prepare();
-    const steps = this.picture.seating(coming.players), kept = (function* () { coming.seated = yield* steps; })();
-    if (await inPortions(kept, wanted, () => (this.host.position().running && !waited() ? WHILE_IT_PLAYS : 0), () => (waited() ? WHILE_IT_IS_EMPTY : PORTION))) this.arrive();
+    this.making = true;
+    try {
+      // The music on the page is seen first.
+      await others();
+      if (!wanted()) return;
+      // Before an empty stage somebody waits: what draws gets ready first, for the chip can do that while they are made.
+      if (waited()) this.picture.prepare();
+      if (!(await ensureStageFigures()) || !wanted()) return;
+      if (coming.pending) {
+        coming.signature = this.signatureOf(coming.title, coming.players);
+        coming.pending = false;
+        if (coming.signature === this.signature) return this.arrive();
+      }
+      const steps = this.picture.seating(coming.players), kept = (function* () { coming.seated = yield* steps; })();
+      if (await inPortions(kept, wanted, () => (this.host.position().running && !waited() ? WHILE_IT_PLAYS : 0), () => (waited() ? WHILE_IT_IS_EMPTY : PORTION))) this.arrive();
+    } finally {
+      if (wanted()) this.making = false;
+    }
   }
   /** Who has been called and is not there yet, and what those who were here are called by then. */
-  private coming: { players: readonly Player[]; title: string; signature: string; seated?: Seating } | null = null;
+  private coming: { players: readonly Player[]; title: string; signature: string; pending?: boolean; seated?: Seating } | null = null;
+  private making = false;
   private title = "";
   private renamed: ReadonlyMap<string, string> | undefined;
 
   /** Everybody who is coming takes their seat, now. */
   private arrive(): void {
     if (!this.coming) return;
+    if (this.coming.players.length > 0 && !stageFiguresReady()) return;
+    if (this.coming.pending) {
+      this.coming.signature = this.signatureOf(this.coming.title, this.coming.players);
+      this.coming.pending = false;
+    }
     const { players, title, signature, seated } = this.coming, now = this.renamed, { sight } = this.picture;
     this.coming = null; this.renamed = undefined;
     // The same people as before, in the same piece: where each of them is now.
@@ -397,6 +423,8 @@ export class StageView {
     if (on === this.visible) return;
     this.room.hidden = !on;
     if (on) {
+      if (!stageFiguresReady()) prepareStageFigures();
+      if (this.coming && !this.seats.length && !this.making) void this.make(this.coming);
       this.caption();
       this.letters();
       this.wake();

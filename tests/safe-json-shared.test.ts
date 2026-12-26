@@ -50,4 +50,10 @@ describe("the escaping the pages actually rely on", () => {
     expect(page).toContain('const s = "<\\/script><b>$&", t = "<\\/SCRIPT>";');
     expect(wholePage("<head></head>", { title: "x" }).match(/<\/script>/gi)).toHaveLength(1);
   });
+
+  it("carries multiple preloaded scripts in order, skipping empty entries and escaping breakout tags", () => {
+    const page = wholePage("<head></head>", { title: "x" }, ['const a = "</script>$&";', "", "const b = 2;"]);
+    expect(page.match(/<\/script>/gi)).toHaveLength(3);
+    expect(page).toContain('<script>const a = "<\\/script>$&";</script><script>const b = 2;</script><script id="piece"');
+  });
 });
