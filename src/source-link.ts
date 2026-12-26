@@ -1,4 +1,4 @@
-import type { App } from "@modelcontextprotocol/ext-apps";
+import type { App } from "./shared/mcp-ui-app";
 import { SOURCE_URL } from "./source-info.js";
 
 export function bindSourceLink(app: App): void {

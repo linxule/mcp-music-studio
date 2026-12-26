@@ -65,6 +65,7 @@ await runPhase([["build-hearing", "node", ["scripts/build-hearing.mjs"]]]);
 
 await runPhase([
   ["sync-version", "bun", ["scripts/sync-version.mjs"]],
+  ["build-studio-schemas", "bun", ["scripts/build-studio-schemas.mjs"]],
   ["build-home", "bun", ["scripts/build-home.ts"]],
 ]);
 await runPhase([["build-stage-figures", "node", ["scripts/build-stage-figures.mjs"]]]);

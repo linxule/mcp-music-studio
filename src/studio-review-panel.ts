@@ -1,4 +1,4 @@
-import type { App } from "@modelcontextprotocol/ext-apps";
+import type { App } from "./shared/mcp-ui-app";
 import type { StudioSession, StudioState } from "./studio-session";
 import type { SharedReview } from "./studio-review";
 import { askAboutSelectionMessage, chatHandoff, lineRange } from "./studio-handoff";

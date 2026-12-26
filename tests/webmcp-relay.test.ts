@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
 import {
   createWidgetToolRelay, findModelContext, registerWebMcpTool, toWebMcpValue,
   type WebMcpContext, type WebMcpTool, type WidgetTool, type WidgetToolBridge, type WidgetToolResult,
@@ -392,7 +391,12 @@ describe("relaying the real studio app tools over App/AppBridge", () => {
 
     const swap = app.registerTool("late-tool", {
       description: "A tool registered after the widget initialised.",
-      inputSchema: z.object({ code: z.string() }).strict(),
+      inputSchema: {
+        type: "object",
+        properties: { code: { type: "string" } },
+        required: ["code"],
+        additionalProperties: false,
+      },
     }, async ({ code }) => ({ content: [{ type: "text" as const, text: `late ${code}` }] }));
     await vi.waitFor(() => expect(web.names()).toContain("late-tool"));
     expect(changed).toHaveBeenCalled();

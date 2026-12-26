@@ -11,7 +11,7 @@ import {
   applyDocumentTheme,
   applyHostStyleVariables,
   type McpUiHostContext,
-} from "@modelcontextprotocol/ext-apps";
+} from "./shared/mcp-ui-app";
 
 export type WidgetDisplayMode = "inline" | "fullscreen" | "pip";
 

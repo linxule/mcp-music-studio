@@ -11,6 +11,7 @@ src/generated/score-js.ts
 src/generated/raster-js.ts
 src/generated/strudel-file.ts
 src/generated/stage-figures-file.ts
+src/generated/studio-tool-schemas.ts
 .mcpregistry_*
 
 # Claude Code project config
@@ -39,7 +40,7 @@ playwright-report/
 # Recorded instruments and the sounds of the shelf (scripts/recordings/files.mjs puts them here)
 worker/static/recordings/
 worker/static/sounds/*/*/
-# Built by scripts/build-strudel.mjs
+# Built by scripts/build-strudel.mjs and scripts/build-stage-figures.mjs
 worker/static/engine/
 # Built from src/strudel/elsewhere.ts
 worker/static/strudel.js

@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { App } from "@modelcontextprotocol/ext-apps";
+import { App } from "../../src/shared/mcp-ui-app";
 import { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { InMemoryTransport } from "@modelcontextprotocol/client";
 import { registerStudioAppTools } from "../../src/studio-app-tools";

@@ -1,4 +1,4 @@
-import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps";
+import type { McpUiHostContext } from "../shared/mcp-ui-app";
 import {
   INLINE_CAP,
   resolveFrameSize,

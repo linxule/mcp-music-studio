@@ -1,6 +1,9 @@
 /** Each mounted widget owns one live document, revision, and undo history. */
 export type StudioMode = "live" | "score";
 
+/** Default phrase for swap-pattern: one 4-cycle phrase (quantize = phrase length). */
+export const STUDIO_SWAP_DEFAULT_QUANTIZE = 4;
+
 export interface StudioSnapshot {
   args: Record<string, unknown>;
   playback: string;
