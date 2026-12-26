@@ -55,7 +55,7 @@ const built = existsSync(file("dist/strudel-app.html")) && existsSync(file("dist
 // sounds (src/strudel-app/own-sounds.ts), drag-and-drop and microphone controls, carry-in-code editing, and the
 // session's `sounds` event. Everything on the engine side (mine/carry/prepare/recording, IndexedDB, WAV, mu-law)
 // stays in the fetched strudel-<ver>-<hash>.js — 0 bytes in this page.
-// 0.17: 1,332k → 965k for the sheet (946,973 measured) and 1,115k → 745k for the live player (727,658 measured) —
+// 0.17: 1,332k → 965k for the sheet (946,989 measured) and 1,115k → 745k for the live player (727,673 measured) —
 // ~764k cut across the pair (~17-18k headroom each): Stage 3D figures moved to a shared SRI-verified script pack
 // (stage-figures-<ver>-<hash>.js via src/shared/verified-script.ts), studio Zod schemas project to static JSON Schema
 // at build time (scripts/build-studio-schemas.mjs), and both widgets speak MCP Apps via zero-dep src/shared/mcp-ui-app.ts.

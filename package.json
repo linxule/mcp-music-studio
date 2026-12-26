@@ -1,6 +1,6 @@
 {
   "name": "mcp-music-studio",
-  "version": "0.16.1",
+  "version": "0.17.0",
   "type": "module",
   "description": "Ask for music in a chat, and a band comes to play it. An MCP server for sheet music (ABC notation) and live coding (Strudel), with a player you can see, change and play along with.",
   "keywords": [

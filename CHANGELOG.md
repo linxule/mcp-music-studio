@@ -2,7 +2,7 @@
 
 Notable changes per release, newest first. Nearly every release, including those not listed here, also has notes on [GitHub Releases](https://github.com/linxule/mcp-music-studio/releases).
 
-## 0.17.0 — unreleased
+## 0.17.0 — December 26, 2026
 
 **Own Sounds: write patterns with recordings of your own.**
 
@@ -14,7 +14,7 @@ Notable changes per release, newest first. Nearly every release, including those
 **Lighter chat players (~764 KB cut across the pair).**
 
 - **Shared, SRI-verified Stage figures pack (`stage-figures-<version>-<hash>.js`).** Instrument geometry (`src/stage/figures/**`) now ships once as a content-addressed, `sha384`-verified script fetched on demand through the generalized `src/shared/verified-script.ts` loader (joining `strudel-<version>-<hash>.js` across both our hosted Worker `/engine/` and `unpkg.com`). Both widgets keep lightweight roster metadata (`src/stage/roster.ts`) inline so seating, names, notation, and playback remain immediate and degrade cleanly when offline or blocked by CSP.
-- **Build-time schema projection and zero-dependency MCP UI runtime.** `scripts/build-studio-schemas.mjs` projects canonical studio Zod v4 schemas into static draft-2020-12 JSON Schema (`src/generated/studio-tool-schemas.ts`) validated by `src/shared/json-schema-validate.ts`, and both chat widgets now speak the MCP Apps protocol via `src/shared/mcp-ui-app.ts` (parity-tested against upstream `@modelcontextprotocol/ext-apps` `AppBridge` and Zod v4 in `tests/mcp-ui-protocol-parity.test.ts`). Eliminating `zod` and `@modelcontextprotocol/*` alongside the Stage figures pack cuts `dist/mcp-app.html` from `1,329,674` to `946,973` chars (-382,701) and `dist/strudel-app.html` from `1,108,730` to `727,658` chars (-381,072).
+- **Build-time schema projection and zero-dependency MCP UI runtime.** `scripts/build-studio-schemas.mjs` projects canonical studio Zod v4 schemas into static draft-2020-12 JSON Schema (`src/generated/studio-tool-schemas.ts`) validated by `src/shared/json-schema-validate.ts`, and both chat widgets now speak the MCP Apps protocol via `src/shared/mcp-ui-app.ts` (parity-tested against upstream `@modelcontextprotocol/ext-apps` `AppBridge` and Zod v4 in `tests/mcp-ui-protocol-parity.test.ts`). Eliminating `zod` and `@modelcontextprotocol/*` alongside the Stage figures pack cuts `dist/mcp-app.html` from `1,329,674` to `946,989` chars (-382,685) and `dist/strudel-app.html` from `1,108,730` to `727,673` chars (-381,057).
 - **Architecture Invariant 8 and packaging lock.** `tests/architecture.test.ts` models Vite's `apart` widget runtime graph to forbid transitive runtime imports of Stage figure modules and `zod` / `@modelcontextprotocol/*` packages in both widgets, `tests/widget-bundle-size.test.ts` locks negative bundle markers and ratchets widget budgets to `965,000` (sheet) and `745,000` (Strudel), and `scripts/check-package.mjs` verifies both build scripts, both SRI asset packs, and clean-room regeneration of generated build artifacts.
 
 ## 0.16.1 — December 25, 2026
