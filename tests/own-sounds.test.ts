@@ -1,10 +1,10 @@
 import { met } from "./helpers/met";
 import fc from "fast-check";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { evalStrudel } from "../src/sealed/strudel-eval";
 import type { Cue, Instrument, Voice } from "../src/strudel/engine";
 import { atRate, carried, muLaw } from "../src/strudel/sounds/carry";
-import { createOwnSoundsApi, isOwnName, nameFor, OwnSounds, type Keep, type Kept } from "../src/strudel/sounds/mine";
+import { createOwnSoundsApi, isOwnName, KEEP_WAIT_MS, nameFor, OwnSounds, type Keep, type Kept } from "../src/strudel/sounds/mine";
 import { barsOf, firstLine, folded, loudness, prepare, type Raw } from "../src/strudel/sounds/prepare";
 import { reading } from "../src/strudel/sounds/recording";
 
@@ -231,6 +231,205 @@ describe("sounds of one's own", () => {
     expect(keep.kept.get("mine")?.title).toBe("door.wav");
     await third.sounds.restore();
     expect(thirdAllCalls).toBe(1);
+  });
+
+  describe("R4 & R5: unreadable or hanging storage never overwrites kept sounds or hangs memory operations", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("R4: never overwrites stored mine when first keep.all() fails and later calls work", async () => {
+      const backing = memory();
+      const seed = own(backing);
+      await seed.sounds.add("door.wav", wood(0.5), "file");
+      const originalChannels = backing.kept.get("mine")!.channels.map((c) => Int16Array.from(c));
+
+      for (const failMode of ["reject", "throw"] as const) {
+        let allCalls = 0;
+        let putCalls = 0;
+        const deleted: string[] = [];
+        const flakyKeep: Keep = {
+          all: () => {
+            allCalls++;
+            if (allCalls === 1) {
+              if (failMode === "throw") throw new Error("blocked");
+              return Promise.reject(new Error("blocked"));
+            }
+            return backing.all();
+          },
+          put: async (s) => { putCalls++; return backing.put(s); },
+          delete: async (n) => { deleted.push(n); },
+        };
+
+        // Call add() directly (triggering restore()) without an explicit prior restore().
+        const next = own(flakyKeep);
+        const bell = await next.sounds.add("bell.wav", wood(0.7), "file");
+        expect(bell).toMatchObject({ name: "mine", title: "bell.wav", kept: false });
+        expect(putCalls).toBe(0);
+        expect(next.sounds.has("mine")).toBe(true);
+        expect(next.sounds.list().map(({ name, title }) => [name, title])).toEqual([["mine", "bell.wav"]]);
+        expect(next.sounds.take("mine")?.buffer.length).toBeGreaterThan(0);
+
+        // Subsequent add() also stays in memory only and never calls keep.put().
+        const chime = await next.sounds.add("chime.wav", wood(0.4), "file");
+        expect(chime).toMatchObject({ name: "my_chime", title: "chime.wav", kept: false });
+        expect(putCalls).toBe(0);
+
+        // Backing storage still holds the original door.wav completely intact.
+        expect(backing.kept.get("mine")?.title).toBe("door.wav");
+        expect([...backing.kept.get("mine")!.channels[0]!]).toEqual([...originalChannels[0]!]);
+
+        // remove() removes from memory and forwards the explicit delete for that name.
+        await next.sounds.remove("mine");
+        expect(next.sounds.has("mine")).toBe(false);
+        expect(next.sounds.list().map((s) => s.name)).toEqual(["my_chime"]);
+        expect(deleted).toEqual(["mine"]);
+      }
+    });
+
+    it("R5: bounds hanging all()/put()/delete() with KEEP_WAIT_MS so add() and remove() finish in memory", async () => {
+      vi.useFakeTimers();
+      let putCalls = 0;
+      let deleteCalls = 0;
+      const neverSettlingKeep: Keep = {
+        all: () => new Promise<Kept[]>(() => {}),
+        put: () => { putCalls++; return new Promise<void>(() => {}); },
+        delete: () => { deleteCalls++; return new Promise<void>(() => {}); },
+      };
+
+      const { sounds } = own(neverSettlingKeep);
+      let added: (Awaited<ReturnType<OwnSounds["add"]>>) | undefined;
+      void sounds.add("door.wav", wood(0.5), "file").then((result) => { added = result; });
+
+      await vi.advanceTimersByTimeAsync(KEEP_WAIT_MS - 1);
+      expect(added).toBeUndefined();
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(added).toBeDefined();
+      expect(added).toMatchObject({ name: "mine", title: "door.wav", kept: false });
+      expect(putCalls).toBe(0);
+      expect(sounds.has("mine")).toBe(true);
+      expect(sounds.list().map(({ name, title }) => [name, title])).toEqual([["mine", "door.wav"]]);
+      expect(sounds.take("mine")?.buffer.length).toBeGreaterThan(0);
+
+      // A second add() does not pay another restore timeout because restore() already settled as unreadable.
+      let secondAdded: (Awaited<ReturnType<OwnSounds["add"]>>) | undefined;
+      void sounds.add("bell.wav", wood(0.4), "file").then((result) => { secondAdded = result; });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(secondAdded).toMatchObject({ name: "my_bell", kept: false });
+      expect(putCalls).toBe(0);
+
+      // remove() removes from memory immediately, then resolves after the bounded storage delete.
+      let removed = false;
+      void sounds.remove("mine").then(() => { removed = true; });
+      expect(sounds.has("mine")).toBe(false);
+      expect(sounds.list().map((s) => s.name)).toEqual(["my_bell"]);
+      expect(deleteCalls).toBe(1);
+      expect(removed).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(KEEP_WAIT_MS - 1);
+      expect(removed).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(removed).toBe(true);
+      expect(sounds.has("mine")).toBe(false);
+    });
+
+    it("R5: bounds hanging put() and delete() even when all() succeeds quickly", async () => {
+      vi.useFakeTimers();
+      let putCalls = 0;
+      let deleteCalls = 0;
+      const slowWriteKeep: Keep = {
+        all: async () => [],
+        put: () => { putCalls++; return new Promise<void>(() => {}); },
+        delete: () => { deleteCalls++; return new Promise<void>(() => {}); },
+      };
+
+      const { sounds } = own(slowWriteKeep);
+      let added: (Awaited<ReturnType<OwnSounds["add"]>>) | undefined;
+      void sounds.add("door.wav", wood(0.5), "file").then((result) => { added = result; });
+
+      await vi.advanceTimersByTimeAsync(KEEP_WAIT_MS - 1);
+      expect(putCalls).toBe(1);
+      expect(added).toBeUndefined();
+      // Sound is already held in memory while put() is pending.
+      expect(sounds.has("mine")).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(added).toMatchObject({ name: "mine", kept: false });
+      expect(sounds.list().map((s) => s.name)).toEqual(["mine"]);
+
+      let removed = false;
+      void sounds.remove("mine").then(() => { removed = true; });
+      expect(sounds.has("mine")).toBe(false);
+      expect(deleteCalls).toBe(1);
+      await vi.advanceTimersByTimeAsync(KEEP_WAIT_MS);
+      expect(removed).toBe(true);
+    });
+
+    it("R5: ignores late resolve or late reject from keep.all() after timeout and never resurrects a sound removed mid-restore", async () => {
+      vi.useFakeTimers();
+      const backing = memory();
+      const seed = own(backing);
+      await seed.sounds.add("door.wav", wood(0.5), "file");
+      const savedDoor = (await backing.all())[0]!;
+
+      // Late resolve after timeout: must not overwrite in-memory bell or unlock keep.put().
+      let finishLate!: (items: Kept[]) => void;
+      let putCalls = 0;
+      const lateResolveKeep: Keep = {
+        all: () => new Promise<Kept[]>((resolve) => { finishLate = resolve; }),
+        put: async () => { putCalls++; },
+        delete: async () => {},
+      };
+      const first = own(lateResolveKeep);
+      const pRestore = first.sounds.restore();
+      await vi.advanceTimersByTimeAsync(KEEP_WAIT_MS);
+      expect(await pRestore).toEqual([]);
+
+      const bell = await first.sounds.add("bell.wav", wood(0.6), "file");
+      expect(bell).toMatchObject({ name: "mine", title: "bell.wav", kept: false });
+      expect(putCalls).toBe(0);
+
+      finishLate([savedDoor]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(first.sounds.list().map(({ name, title }) => [name, title])).toEqual([["mine", "bell.wav"]]);
+      const chime = await first.sounds.add("chime.wav", wood(0.3), "file");
+      expect(chime.kept).toBe(false);
+      expect(putCalls).toBe(0);
+
+      // Late reject after timeout: must not emit an unhandled rejection.
+      let rejectLate!: (err: Error) => void;
+      const lateRejectKeep: Keep = {
+        all: () => new Promise<Kept[]>((_, reject) => { rejectLate = reject; }),
+        put: async () => {},
+        delete: async () => {},
+      };
+      const second = own(lateRejectKeep);
+      const pLate = second.sounds.restore();
+      await vi.advanceTimersByTimeAsync(KEEP_WAIT_MS);
+      expect(await pLate).toEqual([]);
+      rejectLate(new Error("too late"));
+      await vi.advanceTimersByTimeAsync(0);
+
+      // remove() during an in-flight restore(): removed sound is not resurrected, sibling still restores.
+      vi.useRealTimers();
+      await seed.sounds.add("bell.wav", wood(0.6), "file");
+      let release!: () => void;
+      const inFlightKeep: Keep = {
+        all: () => new Promise<Kept[]>((resolve) => { release = () => resolve(backing.all()); }),
+        put: (s) => backing.put(s),
+        delete: (n) => backing.delete(n),
+      };
+      const third = own(inFlightKeep);
+      const restoring = third.sounds.restore();
+      await third.sounds.remove("mine");
+      release();
+      const restored = await restoring;
+      expect(restored.map((s) => s.name)).toEqual(["my_bell"]);
+      expect(third.sounds.has("mine")).toBe(false);
+      expect(third.sounds.has("my_bell")).toBe(true);
+    });
   });
 });
 

@@ -35,6 +35,21 @@ export interface Keep {
 
 /** 200 MB is what a phone gives without asking; ours are to leave room for others. */
 export const MOST_BYTES = 80_000_000;
+/** How long we wait on the browser's database before carrying on in memory alone (matches the shelf's restore bound). */
+export const KEEP_WAIT_MS = 2500;
+
+const TIMED_OUT = Symbol("timed-out");
+
+/** Waits at most `ms` for `work`, clearing its timer on settlement and ignoring any late rejection. */
+function within<T>(ms: number, work: Promise<T>): Promise<T | typeof TIMED_OUT> {
+  const settled = Promise.resolve(work);
+  void settled.catch(() => {});
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    settled,
+    new Promise<typeof TIMED_OUT>((resolve) => { timer = setTimeout(resolve, ms, TIMED_OUT); }),
+  ]).finally(() => clearTimeout(timer));
+}
 
 export { isOwnName, nameFor };
 
@@ -50,7 +65,10 @@ export interface OwnSoundsOptions {
 export class OwnSounds {
   private readonly here = new Map<string, { sound: OwnSound; take: Take; bytes: number }>();
   private readonly known = new Set<string>();
+  private readonly removed = new Set<string>();
   private restored: Promise<OwnSound[]> | null = null;
+  /** True once `keep.all()` failed or timed out: never overwrite what we could not read. */
+  private unreadable = false;
 
   constructor(private readonly options: OwnSoundsOptions) {}
 
@@ -60,14 +78,21 @@ export class OwnSounds {
   /** All that was kept. Reads once and never rejects; what cannot be read is left where it is. */
   restore(): Promise<OwnSound[]> {
     return (this.restored ??= (async () => {
-      let kept: Kept[];
+      const { keep } = this.options;
+      if (!keep) return this.list();
+      let kept: Kept[] | typeof TIMED_OUT;
       try {
-        kept = await (this.options.keep?.all() ?? []);
+        kept = await within(KEEP_WAIT_MS, keep.all());
       } catch {
+        this.unreadable = true;
+        return this.list();
+      }
+      if (kept === TIMED_OUT) {
+        this.unreadable = true;
         return this.list();
       }
       for (const { rate, channels, at: _, ...sound } of [...kept].sort((a, b) => a.at - b.at)) {
-        if (this.here.has(sound.name) || !channels?.[0]?.length || !(rate > 0)) continue;
+        if (this.here.has(sound.name) || this.removed.has(sound.name.toLowerCase()) || !channels?.[0]?.length || !(rate > 0)) continue;
         try {
           this.put(sound, { rate, channels: channels.map((c) => Float32Array.from(c, (v) => v / 32767)) });
         } catch {
@@ -102,9 +127,10 @@ export class OwnSounds {
   }
 
   async remove(name: string): Promise<void> {
-    await this.restore();
-    this.here.delete(name.toLowerCase());
-    await this.options.keep?.delete(name.toLowerCase()).catch(() => {});
+    const key = name.toLowerCase();
+    this.removed.add(key);
+    this.here.delete(key);
+    await this.drop(key);
   }
 
   /** For a rendering, a picture of its wave, or to send it along with a piece. */
@@ -126,6 +152,7 @@ export class OwnSounds {
   private put(sound: OwnSound, { channels, rate }: Pick<Prepared, "channels" | "rate">): void {
     const buffer = this.options.context().createBuffer(channels.length, channels[0]!.length, rate);
     channels.forEach((channel, c) => buffer.copyToChannel(channel as Float32Array<ArrayBuffer>, c));
+    this.removed.delete(sound.name.toLowerCase());
     this.here.set(sound.name, { sound, take: { buffer, pitch: sound.pitch }, bytes: channels.length * channels[0]!.length * 2 });
     this.know(sound.name);
   }
@@ -156,16 +183,30 @@ export class OwnSounds {
     return this.knocking;
   }
 
-  /** False when it is not kept: no room, or a frame that may keep nothing. */
+  /** False when it is not kept: no room, unreadable storage, or a frame that may keep nothing. */
   private async store(sound: OwnSound, { channels, rate }: Prepared): Promise<boolean> {
     const { keep } = this.options;
-    if (!keep) return false;
+    if (!keep || this.unreadable) return false;
     if ([...this.here.values()].reduce((sum, { bytes }) => sum + bytes, 0) > MOST_BYTES) return false;
     try {
-      await keep.put({ ...sound, rate, channels: channels.map((c) => Int16Array.from(c, (v) => Math.round(Math.max(-1, Math.min(1, v)) * 32767))), at: Date.now() });
-      return true;
+      const result = await within(
+        KEEP_WAIT_MS,
+        keep.put({ ...sound, rate, channels: channels.map((c) => Int16Array.from(c, (v) => Math.round(Math.max(-1, Math.min(1, v)) * 32767))), at: Date.now() }),
+      );
+      return result !== TIMED_OUT;
     } catch {
       return false;
+    }
+  }
+
+  /** Removes one sound from storage without ever hanging or rejecting. */
+  private async drop(name: string): Promise<void> {
+    const { keep } = this.options;
+    if (!keep) return;
+    try {
+      await within(KEEP_WAIT_MS, keep.delete(name));
+    } catch {
+      // Storage failure does not undo removing a sound from memory.
     }
   }
 }
